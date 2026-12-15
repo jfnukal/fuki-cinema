@@ -5,9 +5,7 @@ on:
   push:
     branches: [main]
     paths: [nastaveni.json, katalog.mjs]
-  # Obnoví seznam i po výměně příloh bez události release.
-  schedule:
-    - cron: '17 */6 * * *'
+  workflow_call:
   workflow_dispatch:
 permissions:
   contents: write

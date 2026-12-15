@@ -75,9 +75,14 @@ test('spuštění ze souboru: chyba nastavení nechá starý cinema.json', (t) =
   assert.equal(readFileSync(join(d, 'cinema.json'), 'utf8'), stary)
 })
 
-test('chybějící vydání a rozpracovaná výměna nesmažou katalog, prázdné vydání ano', (t) => {
+function api(t, puvodni = [], nastaveni = {}) {
   const d = priprav(t)
-  const spust = (odpovedi) => {
+  const cesta = join(d, 'cinema.json')
+  // Záměrně jiné formátování, ať odhalíme i přepsání stejným obsahem.
+  const stary = JSON.stringify(puvodni)
+  writeFileSync(cesta, stary)
+  writeFileSync(join(d, 'nastaveni.json'), JSON.stringify(nastaveni))
+  function spust(...odpovedi) {
     writeFileSync(join(d, 'api.mjs'), `const data = ${JSON.stringify(odpovedi)}
       globalThis.fetch = async () => {
         const [status, body] = data.shift()
@@ -87,15 +92,94 @@ test('chybějící vydání a rozpracovaná výměna nesmažou katalog, prázdn�
       cwd: d, env: { GITHUB_REPOSITORY: 'test/test' }, encoding: 'utf8'
     })
   }
-  const obsah = () => readFileSync(join(d, 'cinema.json'), 'utf8')
-  const vydani = [200, { id: 8 }]
-  for (const data of [[[404, {}]], [vydani, [500, {}]], [vydani, [200, [s('Storm.mp4', '', { state: 'starter' })]]]]) {
-    const r = spust(data)
-    assert.equal(r.status, 1, r.stdout + r.stderr)
-    assert.equal(obsah(), 'původní')
+  return { spust, stary, obsah: () => readFileSync(cesta, 'utf8') }
+}
+
+const vydani = [200, { id: 8 }]
+const rozpracovany = (jmeno) => s(jmeno, '', { state: 'starter' })
+const puvodniKlip = sestav([s('Storm.mp4')], { popisky: { Storm: 'Bouřka' } }).katalog
+
+test('404 před prvním vydáním uspěje bez zápisu, 404 příloh zůstane chybou', (t) => {
+  const { spust, obsah, stary } = api(t)
+  const r = spust([404, {}])
+  assert.equal(r.status, 0, r.stderr)
+  assert.match(r.stdout, /Vydání videa zatím neexistuje/)
+  assert.equal(obsah(), stary)
+  assert.equal(spust(vydani, [404, {}]).status, 1)
+  assert.equal(obsah(), stary)
+})
+
+test('404 a 500 chrání neprázdný katalog, skutečně prázdné vydání ho vymaže', (t) => {
+  const { spust, obsah, stary } = api(t, puvodniKlip)
+  for (const data of [[[404, {}]], [vydani, [500, {}]]]) {
+    const r = spust(...data)
+    assert.equal(r.status, 1)
+    assert.match(r.stderr, /404|500/)
+    assert.equal(obsah(), stary)
   }
-  assert.equal(spust([vydani, [200, []]]).status, 0)
+  assert.equal(spust(vydani, [200, []]).status, 0)
   assert.deepEqual(JSON.parse(obsah()), [])
+})
+
+test('rozpracovaný nový klip neblokuje změny filtru ani ostatní videa', (t) => {
+  for (const nastaveni of [{}, { jen: 'Storm' }, { vypnute: ['Novy'] }]) {
+    const { spust, obsah } = api(t, puvodniKlip, nastaveni)
+    const r = spust(vydani, [200, [s('Storm.mp4'), s('Beacon.mp4'), rozpracovany('Novy.mp4')]])
+    assert.equal(r.status, 0, r.stderr)
+    assert.match(r.stdout, /Novy.mp4.*přeskočeno/)
+    assert.deepEqual(JSON.parse(obsah()).map(p => p.title), nastaveni.jen ? ['Storm'] : ['Beacon', 'Storm'])
+  }
+})
+
+test('výměnu chrání přesné jméno z obou adres i s jiným popiskem', (t) => {
+  const nazvy = ['Storm.mp4', 'Storm-1080p.mp4']
+  const klipy = sestav(nazvy.map(j => s(j)), { popisky: { Storm: 'Bouřka' } }).katalog
+  for (const jmeno of nazvy) {
+    const { spust, obsah, stary } = api(t, klipy)
+    const r = spust(vydani, [200, nazvy.map(j => j === jmeno ? rozpracovany(j) : s(j))])
+    assert.equal(r.status, 1)
+    assert.match(r.stderr, /nedokončený soubor smaž/)
+    assert.equal(obsah(), stary)
+  }
+})
+
+test('přidání nové varianty 1080p neblokuje výměnu hotové 4K', (t) => {
+  const { spust, obsah } = api(t, puvodniKlip)
+  const nove = s('Storm.mp4', 'nový obsah')
+  const r = spust(vydani, [200, [nove, rozpracovany('Storm-1080p.mp4')]])
+  assert.equal(r.status, 0, r.stderr)
+  assert.deepEqual(JSON.parse(obsah()), sestav([nove]).katalog)
+})
+
+test('výměna dříve zobrazeného klipu nebrání jeho vypnutí', (t) => {
+  for (const nastaveni of [{ jen: 'Beacon' }, { vypnute: ['Storm'] }]) {
+    const { spust, obsah } = api(t, puvodniKlip, nastaveni)
+    const r = spust(vydani, [200, [rozpracovany('Storm.mp4'), s('Beacon.mp4')]])
+    assert.equal(r.status, 0, r.stderr)
+    assert.deepEqual(JSON.parse(obsah()).map(p => p.title), ['Beacon'])
+  }
+})
+
+test('plán je oddělený a volá hlavní workflow se zápisem', () => {
+  const hlavni = readFileSync('.github/workflows/katalog.yml', 'utf8')
+  const zaloha = readFileSync('.github/workflows/zaloha.yml', 'utf8')
+  assert.doesNotMatch(hlavni, /^  schedule:/m)
+  for (const udalost of ['workflow_call', 'release', 'workflow_dispatch']) {
+    assert.match(hlavni, new RegExp('^  ' + udalost + ':', 'm'))
+  }
+  assert.match(zaloha, /^  schedule:/m)
+  assert.match(zaloha, /cron: ['"]17 [*]\/6 [*] [*] [*]['"]/)
+  assert.match(zaloha, /^  contents: write/m)
+  assert.match(zaloha, /^    uses: \.\/\.github\/workflows\/katalog\.yml$/m)
+})
+
+test('odpověď bez assets vysvětlí chybu a zachová katalog', (t) => {
+  const d = priprav(t)
+  writeFileSync(join(d, 'v.json'), '{}')
+  const r = spawnSync(process.execPath, ['katalog.mjs', 'v.json'], { cwd: d, encoding: 'utf8' })
+  assert.equal(r.status, 1)
+  assert.match(r.stderr, /chybí seznam souborů/)
+  assert.equal(readFileSync(join(d, 'cinema.json'), 'utf8'), 'původní')
 })
 
 test('chybná nastavení nezmění výběr potichu', () => {

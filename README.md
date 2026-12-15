@@ -9,8 +9,18 @@ Videa na pozadí projektoru (Projectivy + plugin Overflight). Ikony, tlačítka 
 3. **Update release**. Seznam `cinema.json` se přepíše sám, výsledek je v záložce **Actions**.
    Když se tam do minuty nic nespustí: Actions → Katalog → **Run workflow**.
 
-Každých šest hodin je naplánovaná záložní kontrola seznamu bez stahování videí z vydání.
-Když vydání chybí nebo se některý klip ještě nahrává, zůstane starý katalog.
+Při výměně nejdřív nahraj nový klip pod jiným jménem a teprve potom smaž starý.
+Pokud používáš `jen`, přepni ho před smazáním na nový název.
+Prázdné vydání mezi smazáním a nahráním může dočasně vyprázdnit katalog.
+Nedokončený nový soubor se přeskočí. Při výměně používaného souboru pod stejným
+jménem se zachová starý seznam, dokud nahrávání nedokončíš nebo soubor neodebereš.
+Chybějící vydání před prvním klipem nevadí. Pokud už katalog obsahuje videa, ohlásí se chyba.
+
+Samostatná **Záloha katalogu** kontroluje seznam každých šest hodin bez stahování videí z vydání.
+Po 60 dnech bez aktivity ve veřejném repozitáři GitHub plán vypne.
+Znovu ho zapneš v **Actions → Záloha katalogu → Enable workflow**.
+Ruční spuštění a události vydání zůstávají v samostatném workflow **Katalog**.
+
 Pro vyprázdnění seznamu odeber všechny klipy a ponech vydání `videa`.
 
 Jen jedna tapeta: v `nastaveni.json` napiš `"jen": "Storm"`. Zpět na všechny: `"jen": null`.

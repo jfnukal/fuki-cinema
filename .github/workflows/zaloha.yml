@@ -1,0 +1,9 @@
+name: Záloha katalogu
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+permissions:
+  contents: write
+jobs:
+  kontrola:
+    uses: ./.github/workflows/katalog.yml
