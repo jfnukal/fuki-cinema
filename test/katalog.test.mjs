@@ -1,0 +1,92 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import http from 'node:http'
+import { mkdtempSync, readFileSync, writeFileSync, cpSync, statSync, createReadStream } from 'node:fs'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { sestav, posud } from '../katalog.mjs'
+import { coUkazeOverflight } from './overflight.mjs'
+
+const s = (name, obsah = name, dalsi = {}) => ({ id: 1, name, state: 'uploaded', digest: 'sha256:' + createHash('sha256').update(obsah).digest('hex'), browser_download_url: `https://example.test/videa/${name}`, ...dalsi })
+const adresy = (k) => k.map((p) => p.url_4k)
+
+test('přidání videa nezmění adresy ostatních', () => {
+  const a = sestav([s('Storm.mp4')]).katalog, b = sestav([s('Storm.mp4'), s('Beacon.mp4')]).katalog
+  assert.deepEqual(b.map((p) => p.title), ['Beacon', 'Storm'])
+  assert.ok(adresy(b).includes(adresy(a)[0]))
+})
+test('jiný obsah pod stejným názvem = jiná adresa, stejný obsah = stejná', () => {
+  const [a, b, c] = ['1', '2', '1'].map((o) => adresy(sestav([s('Storm.mp4', o)]).katalog)[0])
+  assert.notEqual(a, b); assert.equal(a, c)
+})
+test('bez otisku rozhoduje ID souboru', () => {
+  const [a, b] = [7, 8].map((id) => adresy(sestav([s('Storm.mp4', '', { digest: null, id })]).katalog)[0])
+  assert.notEqual(a, b)
+})
+test('odebrání a prázdný katalog', () => {
+  assert.equal(sestav([s('Storm.mp4')]).katalog.length, 1)
+  const { katalog, varovani } = sestav([])
+  assert.deepEqual(katalog, []); assert.match(varovani.join(), /prázdný/)
+})
+test('jedna zvolená tapeta, vypnuté video, překlep v nastavení', () => {
+  const v = [s('Storm.mp4'), s('Beacon.mp4')]
+  assert.deepEqual(sestav(v, { jen: 'Storm' }).katalog.map((p) => p.title), ['Storm'])
+  assert.deepEqual(sestav(v, { vypnute: ['Storm'] }).katalog.map((p) => p.title), ['Beacon'])
+  assert.throws(() => sestav(v, { jen: 'Strom' }), /Strom.*Beacon|Strom.*Storm/)
+})
+test('nevhodná jména a nedokončené nahrávání se přeskočí s varováním', () => {
+  const { katalog, varovani } = sestav([s('Maják.mp4'), s('a.mov'), s('Storm.mp4', '', { state: 'starter' })])
+  assert.equal(katalog.length, 0); assert.ok(varovani.length >= 3)
+})
+test('Overflight ukáže video se zapnutou i vypnutou volbou 4K a bez náhrad', () => {
+  const j = JSON.stringify(sestav([s('Storm.mp4')]).katalog)
+  for (const video4k of [true, false]) for (const nahrada of [true, false]) assert.equal(coUkazeOverflight(j, { video4k, nahrada }).length, 1)
+})
+test('původní tvar jen s url_4k při vypnuté volbě 4K neukáže nic (důvod změny)', () => {
+  const j = JSON.stringify([{ title: 'Storm', url_4k: 'https://example.test/Storm.mp4' }])
+  assert.equal(coUkazeOverflight(j, { video4k: false }).length, 0)
+  assert.equal(coUkazeOverflight(j, { video4k: true }).length, 1)
+})
+test('menší verze -1080p se použije při vypnutém 4K', () => {
+  const j = JSON.stringify(sestav([s('Storm.mp4'), s('Storm-1080p.mp4')]).katalog)
+  assert.match(coUkazeOverflight(j, { video4k: false })[0], /-1080p/)
+  assert.doesNotMatch(coUkazeOverflight(j, { video4k: true })[0], /-1080p/)
+})
+test('spuštění ze souboru: chyba nastavení nechá starý cinema.json', () => {
+  const d = mkdtempSync(join(tmpdir(), 'fc-')); cpSync(resolve('katalog.mjs'), join(d, 'katalog.mjs'))
+  writeFileSync(join(d, 'v.json'), JSON.stringify({ assets: [s('Storm.mp4')] }))
+  writeFileSync(join(d, 'nastaveni.json'), '{}')
+  execFileSync('node', ['katalog.mjs', 'v.json'], { cwd: d })
+  const stary = readFileSync(join(d, 'cinema.json'), 'utf8')
+  writeFileSync(join(d, 'nastaveni.json'), '{"jen":"Neni"}')
+  assert.equal(spawnSync('node', ['katalog.mjs', 'v.json'], { cwd: d }).status, 1)
+  assert.equal(readFileSync(join(d, 'cinema.json'), 'utf8'), stary)
+})
+
+const maFfmpeg = spawnSync('ffprobe', ['-version']).status === 0 && spawnSync('ffmpeg', ['-version']).status === 0
+test('skutečné klipy přes HTTP s přesměrováním a po částech (206)', { skip: !maFfmpeg && 'není ffmpeg' }, async () => {
+  const d = mkdtempSync(join(tmpdir(), 'fc-')), f = join(d, 'Klip.mp4')
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=3840x2160:r=24:d=1', '-f', 'lavfi', '-i', 'sine=d=1', '-c:v', 'libx265', '-preset', 'ultrafast', '-x265-params', 'log-level=error', '-pix_fmt', 'yuv420p', '-tag:v', 'hvc1', '-c:a', 'aac', '-ac', '2', '-movflags', '+faststart', f])
+  const velikost = statSync(f).size
+  const srv = http.createServer((q, o) => {
+    if (q.url.startsWith('/stahnout')) { o.writeHead(302, { location: '/soubor' }); return o.end() }
+    const m = /bytes=(\d+)-(\d*)/.exec(q.headers.range ?? ''), od = m ? +m[1] : 0, po = m?.[2] ? +m[2] : velikost - 1
+    o.writeHead(m ? 206 : 200, { 'content-type': 'video/mp4', 'accept-ranges': 'bytes', 'content-length': po - od + 1, ...(m && { 'content-range': `bytes ${od}-${po}/${velikost}` }) })
+    createReadStream(f, { start: od, end: po }).pipe(o)
+  }).listen(0)
+  await new Promise((r) => srv.once('listening', r))
+  try {
+    const { katalog } = sestav([s('Klip.mp4', '', { browser_download_url: `http://localhost:${srv.address().port}/stahnout/Klip.mp4` })])
+    const cast = await fetch(katalog[0].url_4k, { headers: { range: 'bytes=100-199' } })
+    assert.equal(cast.status, 206); assert.equal((await cast.arrayBuffer()).byteLength, 100)
+    const vety = posud(JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_streams', '-show_format', '-of', 'json', f], { encoding: 'utf8' })))
+    assert.match(vety[0], /3840 × 2160, hevc, 24/); assert.ok(!vety.some((x) => x.startsWith('CHYBA'))); assert.match(vety.at(-1), /aac, 2/)
+  } finally { srv.close(); srv.closeAllConnections() }
+})
+test('posouzení zachytí, co projektor neumí', () => {
+  const i = (codec_name, height, fps) => ({ streams: [{ codec_type: 'video', codec_name, width: 3840, height, avg_frame_rate: `${fps}/1` }], format: { bit_rate: '9000000' } })
+  assert.match(posud(i('vp9', 2160, 24)).join(), /CHYBA/); assert.match(posud(i('h264', 2160, 60)).join(), /CHYBA/)
+  assert.doesNotMatch(posud(i('hevc', 2160, 60)).join(), /CHYBA/); assert.match(posud({ streams: [] }).join(), /CHYBA/)
+})

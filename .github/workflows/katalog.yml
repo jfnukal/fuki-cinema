@@ -1,0 +1,36 @@
+name: Katalog
+on:
+  release:
+    types: [published, edited]
+  push:
+    branches: [main]
+    paths: [nastaveni.json, katalog.mjs]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: katalog
+jobs:
+  katalog:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+      - run: node katalog.mjs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          KONTROLA_VIDEI: '1'
+      - name: Ulozit katalog
+        run: |
+          git add cinema.json
+          git diff --cached --quiet && echo "Beze zmeny" && exit 0
+          git config user.name "fuki-cinema"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git commit -m "katalog: nova videa"
+          git push
