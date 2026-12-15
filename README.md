@@ -9,6 +9,10 @@ Videa na pozadí projektoru (Projectivy + plugin Overflight). Ikony, tlačítka 
 3. **Update release**. Seznam `cinema.json` se přepíše sám, výsledek je v záložce **Actions**.
    Když se tam do minuty nic nespustí: Actions → Katalog → **Run workflow**.
 
+Každých šest hodin je naplánovaná záložní kontrola seznamu bez stahování videí z vydání.
+Když vydání chybí nebo se některý klip ještě nahrává, zůstane starý katalog.
+Pro vyprázdnění seznamu odeber všechny klipy a ponech vydání `videa`.
+
 Jen jedna tapeta: v `nastaveni.json` napiš `"jen": "Storm"`. Zpět na všechny: `"jen": null`.
 Menší verze pro vypnuté 4K (nepovinná): `Storm-1080p.mp4`.
 

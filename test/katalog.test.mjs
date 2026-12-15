@@ -1,8 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import http from 'node:http'
-import { mkdtempSync, readFileSync, writeFileSync, cpSync, statSync, createReadStream } from 'node:fs'
-import { execFileSync, spawnSync } from 'node:child_process'
+import { mkdtempSync, readFileSync, writeFileSync, cpSync, statSync, createReadStream, rmSync } from 'node:fs'
+import { execFile, execFileSync, spawnSync } from 'node:child_process'
+import { promisify } from 'node:util'
 import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -54,8 +55,17 @@ test('menší verze -1080p se použije při vypnutém 4K', () => {
   assert.match(coUkazeOverflight(j, { video4k: false })[0], /-1080p/)
   assert.doesNotMatch(coUkazeOverflight(j, { video4k: true })[0], /-1080p/)
 })
-test('spuštění ze souboru: chyba nastavení nechá starý cinema.json', () => {
-  const d = mkdtempSync(join(tmpdir(), 'fc-')); cpSync(resolve('katalog.mjs'), join(d, 'katalog.mjs'))
+function priprav(t) {
+  const d = mkdtempSync(join(tmpdir(), 'fc-'))
+  t.after(() => rmSync(d, { recursive: true, force: true }))
+  cpSync(resolve('katalog.mjs'), join(d, 'katalog.mjs'))
+  writeFileSync(join(d, 'nastaveni.json'), '{}')
+  writeFileSync(join(d, 'cinema.json'), 'původní')
+  return d
+}
+
+test('spuštění ze souboru: chyba nastavení nechá starý cinema.json', (t) => {
+  const d = priprav(t)
   writeFileSync(join(d, 'v.json'), JSON.stringify({ assets: [s('Storm.mp4')] }))
   writeFileSync(join(d, 'nastaveni.json'), '{}')
   execFileSync('node', ['katalog.mjs', 'v.json'], { cwd: d })
@@ -65,24 +75,74 @@ test('spuštění ze souboru: chyba nastavení nechá starý cinema.json', () =>
   assert.equal(readFileSync(join(d, 'cinema.json'), 'utf8'), stary)
 })
 
+test('chybějící vydání a rozpracovaná výměna nesmažou katalog, prázdné vydání ano', (t) => {
+  const d = priprav(t)
+  const spust = (odpovedi) => {
+    writeFileSync(join(d, 'api.mjs'), `const data = ${JSON.stringify(odpovedi)}
+      globalThis.fetch = async () => {
+        const [status, body] = data.shift()
+        return Response.json(body, { status })
+      }`)
+    return spawnSync(process.execPath, ['--import', './api.mjs', 'katalog.mjs'], {
+      cwd: d, env: { GITHUB_REPOSITORY: 'test/test' }, encoding: 'utf8'
+    })
+  }
+  const obsah = () => readFileSync(join(d, 'cinema.json'), 'utf8')
+  const vydani = [200, { id: 8 }]
+  for (const data of [[[404, {}]], [vydani, [500, {}]], [vydani, [200, [s('Storm.mp4', '', { state: 'starter' })]]]]) {
+    const r = spust(data)
+    assert.equal(r.status, 1, r.stdout + r.stderr)
+    assert.equal(obsah(), 'původní')
+  }
+  assert.equal(spust([vydani, [200, []]]).status, 0)
+  assert.deepEqual(JSON.parse(obsah()), [])
+})
+
+test('chybná nastavení nezmění výběr potichu', () => {
+  const v = [s('Storm.mp4'), s('Sto.mp4')]
+  for (const nastaveni of [{ vypnute: 'Storm' }, { jen: false }, { popisky: { Sto: 5 } }, []]) {
+    assert.throws(() => sestav(v, nastaveni), /nastaveni.json/)
+  }
+  assert.equal(sestav([s('constructor.mp4')]).katalog[0].title, 'constructor')
+})
+
+test('selhání zápisu souhrnu zachová starý katalog', (t) => {
+  const d = priprav(t)
+  writeFileSync(join(d, 'v.json'), '[]')
+  const r = spawnSync(process.execPath, ['katalog.mjs', 'v.json'], { cwd: d, env: { GITHUB_STEP_SUMMARY: d } })
+  assert.equal(r.status, 1)
+  assert.equal(readFileSync(join(d, 'cinema.json'), 'utf8'), 'původní')
+})
+
 const maFfmpeg = spawnSync('ffprobe', ['-version']).status === 0 && spawnSync('ffmpeg', ['-version']).status === 0
-test('skutečné klipy přes HTTP s přesměrováním a po částech (206)', { skip: !maFfmpeg && 'není ffmpeg' }, async () => {
-  const d = mkdtempSync(join(tmpdir(), 'fc-')), f = join(d, 'Klip.mp4')
-  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=3840x2160:r=24:d=1', '-f', 'lavfi', '-i', 'sine=d=1', '-c:v', 'libx265', '-preset', 'ultrafast', '-x265-params', 'log-level=error', '-pix_fmt', 'yuv420p', '-tag:v', 'hvc1', '-c:a', 'aac', '-ac', '2', '-movflags', '+faststart', f])
+test('skutečné klipy přes HTTP s přesměrováním a po částech (206)', { skip: !maFfmpeg && 'není ffmpeg' }, async (t) => {
+  const d = priprav(t), f = join(d, 'Klip.mp4')
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=3840x2160:r=24:d=1', '-f', 'lavfi', '-i', 'sine=d=1', '-c:v', 'libx265', '-preset', 'ultrafast', '-x265-params', 'pools=none:log-level=error', '-pix_fmt', 'yuv420p', '-tag:v', 'hvc1', '-c:a', 'aac', '-ac', '2', '-movflags', '+faststart', f])
   const velikost = statSync(f).size
+  const pozadavky = []
   const srv = http.createServer((q, o) => {
-    if (q.url.startsWith('/stahnout')) { o.writeHead(302, { location: '/soubor' }); return o.end() }
+    if (q.url.startsWith('/stahnout')) { pozadavky.push(q.url); o.writeHead(302, { location: '/soubor' }); return o.end() }
     const m = /bytes=(\d+)-(\d*)/.exec(q.headers.range ?? ''), od = m ? +m[1] : 0, po = m?.[2] ? +m[2] : velikost - 1
     o.writeHead(m ? 206 : 200, { 'content-type': 'video/mp4', 'accept-ranges': 'bytes', 'content-length': po - od + 1, ...(m && { 'content-range': `bytes ${od}-${po}/${velikost}` }) })
     createReadStream(f, { start: od, end: po }).pipe(o)
-  }).listen(0)
+  }).listen(0, '127.0.0.1')
   await new Promise((r) => srv.once('listening', r))
   try {
-    const { katalog } = sestav([s('Klip.mp4', '', { browser_download_url: `http://localhost:${srv.address().port}/stahnout/Klip.mp4` })])
+    const { katalog } = sestav([s('Klip.mp4', '', { browser_download_url: `http://127.0.0.1:${srv.address().port}/stahnout/Klip.mp4` })])
     const cast = await fetch(katalog[0].url_4k, { headers: { range: 'bytes=100-199' } })
     assert.equal(cast.status, 206); assert.equal((await cast.arrayBuffer()).byteLength, 100)
-    const vety = posud(JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_streams', '-show_format', '-of', 'json', f], { encoding: 'utf8' })))
-    assert.match(vety[0], /3840 × 2160, hevc, 24/); assert.ok(!vety.some((x) => x.startsWith('CHYBA'))); assert.match(vety.at(-1), /aac, 2/)
+    const klip = (name) => s(name, '', { browser_download_url: `http://127.0.0.1:${srv.address().port}/stahnout/${name}` })
+    for (const jmena of [['Klip.mp4'], ['Klip.mp4', 'Klip-1080p.mp4']]) {
+      pozadavky.length = 0
+      writeFileSync(join(d, 'v.json'), JSON.stringify(jmena.map(klip)))
+      const { stdout } = await promisify(execFile)(process.execPath, ['katalog.mjs', 'v.json'], {
+        cwd: d, env: { PATH: process.env.PATH, KONTROLA_VIDEI: '1' }, timeout: 20000
+      })
+      assert.match(stdout, /3840 × 2160, hevc, 24/)
+      assert.doesNotMatch(stdout, /CHYBA|nepodařilo/)
+      assert.match(stdout, /aac, 2/)
+      assert.deepEqual(pozadavky.map((url) => url.split('?')[0]), jmena.map((j) => '/stahnout/' + j))
+    }
   } finally { srv.close(); srv.closeAllConnections() }
 })
 test('posouzení zachytí, co projektor neumí', () => {

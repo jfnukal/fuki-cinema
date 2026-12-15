@@ -1,7 +1,7 @@
 // Sestaví cinema.json pro plugin Overflight ze souborů ve vydání (Release) na GitHubu.
 // Použití: node katalog.mjs            (v GitHub Actions)
 //          node katalog.mjs vydani.json (nasucho nad uloženou odpovědí API)
-import { readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync, writeFileSync, renameSync, rmSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
 
@@ -16,7 +16,13 @@ export function verze(soubor) {
 
 /** Čistá funkce: soubory vydání + nastavení -> { katalog, varovani }. Při chybě nastavení vyhodí. */
 export function sestav(soubory, nastaveni = {}) {
+  const objekt = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
+  const text = (v) => typeof v === 'string' && v.trim().length > 0
+  if (!objekt(nastaveni)) throw new Error('nastaveni.json musí obsahovat objekt')
   const { jen = null, vypnute = [], popisky = {} } = nastaveni
+  if (jen !== null && !text(jen)) throw new Error('nastaveni.json: jen musí být název nebo null')
+  if (!Array.isArray(vypnute) || !vypnute.every(text)) throw new Error('nastaveni.json: vypnute musí být pole názvů')
+  if (!objekt(popisky) || !Object.values(popisky).every(text)) throw new Error('nastaveni.json: popisky musí být objekt s texty')
   const varovani = []
   const videa = new Map()
 
@@ -41,7 +47,7 @@ export function sestav(soubory, nastaveni = {}) {
     .filter(([j]) => (jen ? j === jen : !vypnute.includes(j)))
     .sort(([a], [b]) => a.localeCompare(b, 'en'))
     .map(([j, v]) => ({
-      title: popisky[j] ?? j.replace(/[-_]+/g, ' '),
+      title: Object.hasOwn(popisky, j) ? popisky[j] : j.replace(/[-_]+/g, ' '),
       location: 'Fuki Cinema',
       author: 'Fuki',
       // Overflight má volbu 4K ve výchozím stavu VYPNUTOU a pak url_4k nečte.
@@ -55,7 +61,7 @@ export function sestav(soubory, nastaveni = {}) {
 }
 
 /** Posouzení jednoho videa pro projektor (výstup ffprobe) -> seznam vět. */
-export function posud(info) {
+export function posud(info, ocekavam4k = true) {
   const v = info.streams?.find((s) => s.codec_type === 'video')
   const z = info.streams?.find((s) => s.codec_type === 'audio')
   if (!v) return ['CHYBA: v souboru není obraz']
@@ -66,7 +72,7 @@ export function posud(info) {
   if (!['hevc', 'h264'].includes(v.codec_name)) vety.push(`CHYBA: formát ${v.codec_name} projektor hardwarově neumí, použij HEVC`)
   if (v.codec_name === 'h264' && v.height > 1080 && fps > 30.5) vety.push('CHYBA: H.264 ve 4K zvládá projektor jen do 30 sn./s, použij HEVC')
   if (mbps > 20) vety.push('POZOR: přes 20 Mb/s, zbytečně velký přenos')
-  if (v.height < 2160) vety.push('POZOR: není to 4K')
+  if (ocekavam4k && v.height < 2160) vety.push('POZOR: není to 4K')
   vety.push(z ? `zvuk: ${z.codec_name}, ${z.channels} kanály` : 'bez zvuku')
   return vety
 }
@@ -77,12 +83,10 @@ async function nactiVydani() {
   const hlavicky = { accept: 'application/vnd.github+json', ...(token && { authorization: `Bearer ${token}` }) }
   const ziskej = async (cesta) => {
     const o = await fetch(`https://api.github.com/repos/${repo}/${cesta}`, { headers: hlavicky, signal: AbortSignal.timeout(20000) })
-    if (o.status === 404 && cesta.startsWith('releases/tags/')) return null
     if (!o.ok) throw new Error(`GitHub ${cesta}: ${o.status}`)
     return o.json()
   }
   const vydani = await ziskej(`releases/tags/${VYDANI}`)
-  if (!vydani) { console.log(`Vydání „${VYDANI}“ zatím neexistuje, beru ho jako prázdné.`); return [] }
   const { id } = vydani
   const vse = []
   for (let strana = 1; ; strana++) {
@@ -97,23 +101,39 @@ async function hlavni() {
   const data = soubor ? JSON.parse(readFileSync(soubor, 'utf8')) : await nactiVydani()
   const nastaveni = JSON.parse(readFileSync('nastaveni.json', 'utf8'))
   // Při jakékoli chybě výš se sem nedojde a starý cinema.json zůstane.
-  const { katalog, varovani } = sestav(Array.isArray(data) ? data : data.assets, nastaveni)
-  writeFileSync('cinema.json', JSON.stringify(katalog, null, 2) + '\n')
+  const soubory = Array.isArray(data) ? data : data.assets
+  const rozpracovany = soubory.find((s) => JMENO.test(s.name) && s.state && s.state !== 'uploaded')
+  if (rozpracovany) throw new Error(`${rozpracovany.name}: nahrávání není dokončené. Po dokončení spusť Katalog znovu.`)
+  const { katalog, varovani } = sestav(soubory, nastaveni)
 
   const zprava = ['## Katalog Fuki Cinema', '']
   for (const p of katalog) {
     zprava.push(`**${p.title}**`)
     if (process.env.KONTROLA_VIDEI === '1') {
-      try {
-        const info = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_streams', '-show_format', '-of', 'json', p.url_4k], { encoding: 'utf8', timeout: 60000 }))
-        zprava.push(...posud(info).map((x) => `- ${x}`))
-      } catch (e) { zprava.push(`- POZOR: video se nepodařilo zkontrolovat (${String(e.message).split('\n')[0]})`) }
+      const adresy = new Set([p.url_4k, p.url_1080p])
+      for (const url of adresy) {
+        const mensi = url !== p.url_4k
+        if (adresy.size > 1) zprava.push(mensi ? 'Varianta 1080p' : 'Varianta 4K')
+        try {
+          const info = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_streams', '-show_format', '-of', 'json', url], { encoding: 'utf8', timeout: 60000 }))
+          zprava.push(...posud(info, !mensi).map((x) => `- ${x}`))
+        } catch (e) { zprava.push(`- POZOR: video se nepodařilo zkontrolovat (${String(e.message).split('\n')[0]})`) }
+      }
     }
     zprava.push('')
   }
   zprava.push(...varovani.map((x) => `- POZOR: ${x}`))
   console.log(zprava.join('\n'))
   if (process.env.GITHUB_STEP_SUMMARY) writeFileSync(process.env.GITHUB_STEP_SUMMARY, zprava.join('\n') + '\n', { flag: 'a' })
+  // Atomická výměna ve stejném adresáři až po úspěšném zápisu souhrnu.
+  const docasny = `cinema.json.${process.pid}.tmp`
+  try {
+    writeFileSync(docasny, JSON.stringify(katalog, null, 2) + '\n')
+    renameSync(docasny, 'cinema.json')
+  } catch (e) {
+    rmSync(docasny, { force: true })
+    throw e
+  }
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
