@@ -24,6 +24,8 @@ class SynchronizaceTest {
     private var nastaveni: String? = "{}"
     private val rozsahy = mutableListOf<String?>()
     private var utni = -1
+    private var dotazuApi = 0
+    private var limitZa: Long? = null
     private val slozka get() = File(docasna.root, "videa")
 
     @Before fun start() {
@@ -31,11 +33,17 @@ class SynchronizaceTest {
         api = "http://127.0.0.1:${server.address.port}"
         server.createContext("/") { v ->
             val cesta = v.requestURI.path
+            if (cesta.startsWith("/repos/")) dotazuApi++
             fun posli(kod: Int, b: ByteArray) { v.sendResponseHeaders(kod, if (b.isEmpty()) -1 else b.size.toLong()); v.responseBody.use { it.write(b) } }
             when {
-                cesta.endsWith("/releases/tags/videa") -> if (soubory == null) posli(404, "{}".toByteArray()) else posli(200, "{\"id\":7}".toByteArray())
-                cesta.endsWith("/releases/7/assets") -> posli(200, soubory.toString().toByteArray())
-                cesta.endsWith("/contents/nastaveni.json") -> nastaveni?.let { posli(200, it.toByteArray()) } ?: posli(404, "{}".toByteArray())
+                limitZa != null -> {
+                    v.responseHeaders.add("X-RateLimit-Remaining", "0")
+                    v.responseHeaders.add("X-RateLimit-Reset", "${System.currentTimeMillis() / 1000 + limitZa!!}")
+                    posli(403, "{}".toByteArray())
+                }
+                cesta.endsWith("/releases/tags/videa") -> if (soubory == null) posli(404, "{}".toByteArray()) else posli(200, JSONObject().put("id", 7).put("assets", JSONArray(soubory!!.take(100))).toString().toByteArray())
+                cesta.endsWith("/releases/7/assets") -> posli(200, JSONArray(soubory!!.drop(100 * (v.requestURI.query.substringAfter("&page=").toInt() - 1)).take(100)).toString().toByteArray())
+                cesta.endsWith("/main/nastaveni.json") -> nastaveni?.let { posli(200, it.toByteArray()) } ?: posli(404, "{}".toByteArray())
                 cesta.startsWith("/v/") -> {
                     val b = obsah.getValue(cesta.removePrefix("/v/"))
                     val r = v.requestHeaders.getFirst("Range"); rozsahy += r
@@ -284,6 +292,25 @@ class SynchronizaceTest {
         assertTrue(sync().spust().zmena)
         assertEquals("bytes=$cast-", rozsahy.last())
         assertEquals(listOf("Dlouhe=$data"), hraje())
+    }
+
+    @Test fun jednaKontrolaStojiJedenDotaz() {
+        vydani(video("A.mp4", "aaa"), video("B.mp4", "bbb"))
+        sync().spust()
+        assertEquals(1, dotazuApi)
+        // Přes sto souborů se čte po stránkách, nic se neztratí.
+        vydani(*(0 until 130).map { video("V$it.mp4", "v$it") }.toTypedArray())
+        sync().spust()
+        assertEquals(130, hraje().size)
+    }
+
+    @Test fun limitGitHubuSeVysvetli() {
+        vydani(video("A.mp4", "aaa"))
+        sync().spust()
+        limitZa = 23 * 60 + 30
+        val e = assertThrows(LimitException::class.java) { sync().spust() }
+        assertTrue(e.message!!, e.message!!.endsWith("uvolní se asi za 24 min"))
+        assertEquals(listOf("A=aaa"), hraje())
     }
 
     @Test fun maloMista() {

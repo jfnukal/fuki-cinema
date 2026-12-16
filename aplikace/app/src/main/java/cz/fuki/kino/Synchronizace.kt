@@ -115,7 +115,7 @@ class Synchronizace(
             ?: return Vysledek(false, "Na GitHubu zatím není vydání s videi")
         // Chybějící nastavení je chyba. Prázdné by potichu zapnulo vypnutá videa.
         val nastaveni = try {
-            JSONObject(sit.text(zdroj.nastaveni, "application/vnd.github.raw+json"))
+            JSONObject(sit.text(zdroj.nastaveni, "*/*"))
         } catch (e: NenalezenoException) { throw IOException("Na GitHubu chybí nastaveni.json") }
 
         // null = seznam je poškozený. Pak se za hrající bere každé video v projektoru a seznam se zapíše znovu.

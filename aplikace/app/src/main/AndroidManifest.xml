@@ -27,6 +27,10 @@
             </intent-filter>
         </activity>
 
+        <receiver android:name=".PoInstalaci" android:exported="false">
+            <intent-filter><action android:name="android.intent.action.MY_PACKAGE_REPLACED" /></intent-filter>
+        </receiver>
+
         <service
             android:name=".Kontrola"
             android:exported="true"

@@ -79,10 +79,24 @@ class NaZarizeniTest {
         assertEquals(nova.velikost, jinaAplikacePrecte(apk).length.toLong())
     }
 
+    @Test fun novaVerzeZahodiStaryVysledek() {
+        val planovac = c.getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler
+        val pamet = c.getSharedPreferences("kino", Context.MODE_PRIVATE)
+        pamet.edit().putInt("verze", BuildConfig.VERSION_CODE - 1).putLong("kdy", System.currentTimeMillis()).putString("zprava", "stará chyba").commit()
+        assertTrue(Kino.posledni(c).contains("stará chyba"))
+        Kino.poAktualizaci(c, planovac)
+        assertEquals("Ještě neproběhla", Kino.posledni(c))
+        assertTrue(planovac.allPendingJobs.isEmpty())
+        pamet.edit().putLong("kdy", System.currentTimeMillis()).putString("zprava", "nový výsledek").commit()
+        Kino.poAktualizaci(c, planovac)
+        assertTrue("jen jednou", Kino.posledni(c).contains("nový výsledek"))
+    }
+
     /** Celá cesta: Projectivy dostane náhradní pozadí, pak první video, pak po výměně druhé. */
     @Test fun vymenaVideaDojdeAzKProjectivy() {
         // Kontroly na pozadí by sem míchaly skutečný GitHub. Místa v plánovači obsadí úlohy na zítra.
         val planovac = c.getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler
+        Kino.poAktualizaci(c, planovac)
         planovac.cancelAll()
         for (id in listOf(Kino.PRAVIDELNE, Kino.HNED)) planovac.schedule(
             JobInfo.Builder(id, ComponentName(c, Kontrola::class.java)).setMinimumLatency(TimeUnit.DAYS.toMillis(1)).build())
@@ -146,9 +160,9 @@ class NaZarizeniTest {
                     while (cteni.readLine().isNotEmpty()) Unit
                     val sha = MessageDigest.getInstance("SHA-256").digest(video).joinToString("") { "%02x".format(it) }
                     val b = when {
-                        cesta.endsWith("/tags/videa") -> "{\"id\":7}".toByteArray()
-                        cesta.contains("/7/assets") -> JSONArray().put(JSONObject().put("id", 1).put("name", "Zkouska.mp4").put("state", "uploaded")
-                            .put("size", video.size).put("digest", "sha256:$sha").put("browser_download_url", "$api/v")).toString().toByteArray()
+                        cesta.endsWith("/tags/videa") -> JSONObject().put("id", 7).put("assets", JSONArray().put(JSONObject().put("id", 1)
+                            .put("name", "Zkouska.mp4").put("state", "uploaded").put("size", video.size).put("digest", "sha256:$sha")
+                            .put("browser_download_url", "$api/v"))).toString().toByteArray()
                         cesta.endsWith("/nastaveni.json") -> "{\"jen\":null}".toByteArray()
                         else -> video
                     }
