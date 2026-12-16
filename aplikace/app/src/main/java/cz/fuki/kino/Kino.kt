@@ -28,6 +28,10 @@ object Kino {
     fun slozka(c: Context): File? =
         c.getExternalFilesDir("videa")?.takeIf { Environment.getExternalStorageState(it) == Environment.MEDIA_MOUNTED }
 
+    /** Videa pro Projectivy. Zapíše si, co předalo, aby se to nesmazalo pod rukama. */
+    fun predej(c: Context): List<Uri> = slozka(c)?.let { Seznam(it).predej().map(Uri::fromFile) } ?: emptyList()
+
+    /** Jen k zobrazení. */
     fun videa(c: Context): List<Uri> =
         slozka(c)?.let { Seznam(it).hraje().map(Uri::fromFile) } ?: emptyList()
 

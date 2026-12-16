@@ -101,6 +101,7 @@ class NaZarizeniTest {
             assertTrue(Kino.posledni(c), Kino.zkontroluj(c, Zdroj(g.api), c.packageName))
             val druhe = sluzba.getWallpapers(Event.TimeElapsed).single()
             assertNotEquals(prvni.uri, druhe.uri)
+            assertTrue("první může ještě dohrávat", File(Uri.parse(prvni.uri).path!!).isFile)
             assertEquals("druhe", File(Uri.parse(druhe.uri).path!!).readText())
             cekejZprav(2)
         }
