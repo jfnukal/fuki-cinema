@@ -200,6 +200,70 @@ class SynchronizaceTest {
         assertEquals(1, hraje().size)
     }
 
+    private fun poskod(soubor: String, obsah: String) = File(slozka, soubor).writeText(obsah)
+
+    @Test fun poskozenaEvidencePredanychVideiNicNesmaze() {
+        for (smeti in listOf("", "{", "{}", "[]", """{"ted":"A","drive":[],"prevzato":false}""", """{"ted":[],"drive":[1],"prevzato":false}""")) {
+            slozka.deleteRecursively()
+            vymen("A")
+            val a = projectivy().single()
+            vymen("B")
+            poskod("vydano.json", smeti)
+            assertFalse(sync().spust().zmena)
+            assertEquals("evidence '$smeti'", "A", a.readText())
+            assertEquals("evidence '$smeti'", listOf("V=B"), hraje())
+
+            // Evidence se obnoví opatrně: dokud se Projectivy nezeptá znovu, chrání se všechno.
+            assertEquals("B", projectivy().single().readText())
+            sync().spust()
+            assertTrue("evidence '$smeti'", a.isFile)
+            projectivy()
+            sync().spust()
+            assertFalse("nic nezůstane navždy", a.exists())
+        }
+    }
+
+    @Test fun poskozenySeznamHrajicichNicNesmaze() {
+        vymen("A")
+        val a = projectivy().single()
+        vymen("B")
+        val b = Seznam(slozka).hraje().single()
+        poskod("stav.json", "{")
+        vydani(video("V.mp4", "podvrh", otisk = "0".repeat(64)))
+        assertThrows(IOException::class.java) { sync().spust() }
+        assertTrue("nepředaná aktuální sada zůstala", b.isFile)
+        assertEquals("Projectivy dostane dál to, co měla", listOf(a), projectivy())
+        vydani(video("V.mp4", "nove", stav = "starter"), video("W.mp4", "www"))
+        assertThrows("i teď se čeká na dokončení výměny", IllegalStateException::class.java) { sync().spust() }
+        vymen("C")
+        assertEquals(listOf("V=C"), hraje())
+        assertEquals("C", projectivy().single().readText())
+    }
+
+    @Test fun priChybeHrajeDalTotez() {
+        vydani(video("Storm.mp4", "dobre"))
+        sync().spust()
+        val zaskodnici = listOf<() -> Unit>(
+            { vydani(video("Storm.mp4", "podvrh", otisk = "0".repeat(64))) },
+            { vydani(video("Storm.mp4", "nove", stav = "starter")) },
+            { vydani(video("Storm.mp4", "nove")); nastaveni = "neni json" },
+            { vydani(video("Storm.mp4", "nove")); nastaveni = """{"jen":"Neni"}""" },
+            { vydani(video("Storm.mp4", "nove")); nastaveni = """{"jen":5}""" },
+            { vydani(video("Storm.mp4", "nove")); nastaveni = """{"vypnute":"Storm"}""" },
+        )
+        zaskodnici.forEachIndexed { i, pokaz ->
+            nastaveni = "{}"; pokaz()
+            assertThrows("případ $i", Exception::class.java) { sync().spust() }
+            assertEquals("případ $i", listOf("Storm=dobre"), hraje())
+        }
+        nastaveni = "{}"
+        vydani()
+        assertFalse(sync().spust().zmena)
+        soubory = null
+        assertFalse(sync().spust().zmena)
+        assertEquals(listOf("Storm=dobre"), hraje())
+    }
+
     @Test fun druheVideoNestazeneNezmeniSeznam() {
         vydani(video("A.mp4", "aaa"))
         sync().spust()

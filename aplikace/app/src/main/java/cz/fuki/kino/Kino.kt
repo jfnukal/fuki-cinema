@@ -11,6 +11,7 @@ import android.net.Uri
 import android.os.Environment
 import tv.projectivy.plugin.wallpaperprovider.api.WallpaperProviderContract
 import java.io.File
+import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -32,8 +33,9 @@ object Kino {
     fun predej(c: Context): List<Uri> = slozka(c)?.let { Seznam(it).predej().map(Uri::fromFile) } ?: emptyList()
 
     /** Jen k zobrazení. */
-    fun videa(c: Context): List<Uri> =
+    fun videa(c: Context): List<Uri> = try {
         slozka(c)?.let { Seznam(it).hraje().map(Uri::fromFile) } ?: emptyList()
+    } catch (e: IOException) { emptyList() }
 
     /** Jedna kontrola GitHubu. Nikdy nevyhodí chybu, jen ji zapíše pro obrazovku aplikace. */
     fun zkontroluj(c: Context, zdroj: Zdroj = Zdroj(), komu: String = PROJECTIVY, stop: () -> Boolean = { false }): Boolean {

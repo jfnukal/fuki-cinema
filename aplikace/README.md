@@ -18,6 +18,7 @@ do projektoru a řekne Projectivy, že se tapeta změnila. Android 6 a novějš�
 - Chybějící nebo neplatné `nastaveni.json` je chyba, ne prázdné nastavení. Jinak by se zapnula vypnutá videa.
 - Opuštěná stahování se mažou před kontrolou místa.
 - Soubor, který Projectivy dostala, se smaže, až když si převezme jiný seznam a zeptá se znovu. Rozhodují dotazy, ne hodiny projektoru.
+- Nečitelný `stav.json` nebo `vydano.json` je chyba, ne prázdný seznam. Nic se nemaže, dokud se evidence neobnoví.
 - Jiný obsah = jiné jméno souboru, jinak Projectivy přehrává starou verzi z paměti.
 - Služba pro Projectivy nikdy nečeká na internet.
 - Kontrola certifikátů se nevypíná. Android 6 nezná novější kořeny, proto jsou v `res/raw/koreny.pem`.
