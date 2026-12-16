@@ -1,6 +1,9 @@
 package cz.fuki.kino
 
 import android.app.Instrumentation
+import android.app.job.JobInfo
+import android.app.job.JobScheduler
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -33,6 +36,7 @@ import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 /** Vlastní plocha a nastavení z telefonu na Androidu 6. Plex, počasí i kalendář nahrazuje malý server přímo v projektoru. */
@@ -46,8 +50,19 @@ class PlochaTest {
         for (p in listOf("volby", "pojistka", "kino")) c.getSharedPreferences(p, Context.MODE_PRIVATE).edit().clear().commit()
         File(c.filesDir, "kalendar.ics").delete()
         Kino.slozka(c).deleteRecursively()
+        bezKontrol(c)
         domov = Domov(i.context)
     }
+    companion object {
+        /** Skutečná kontrola GitHubu by zkušební videa přepsala. Místa v plánovači obsadí úlohy na zítra. */
+        fun bezKontrol(c: Context) {
+            val p = c.getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler
+            Kino.poAktualizaci(c, p)
+            p.cancelAll()
+            for (id in listOf(Kino.PRAVIDELNE, Kino.HNED)) p.schedule(JobInfo.Builder(id, ComponentName(c, Kontrola::class.java)).setMinimumLatency(TimeUnit.DAYS.toMillis(1)).build())
+        }
+    }
+
     @After fun uklid() = domov.close()
 
     private fun otevri(): Plocha = (i.startActivitySync(Intent(c, Plocha::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as Plocha).also { i.waitForIdleSync() }
