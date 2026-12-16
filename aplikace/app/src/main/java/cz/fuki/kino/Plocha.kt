@@ -317,7 +317,7 @@ class Plocha : Activity() {
     }
 
     companion object {
-        private val CESKY = Locale("cs", "CZ")
+        private val CESKY = Locale.forLanguageTag("cs-CZ")
         private val SCENA = Any()
     }
 }

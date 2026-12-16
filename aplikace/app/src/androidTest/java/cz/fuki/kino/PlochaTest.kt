@@ -60,15 +60,15 @@ class PlochaTest {
     /** Snímky si prohlíží člověk, zkouška na nich nestojí. */
     private fun snimek(jmeno: String) {
         SystemClock.sleep(1_500)
-        val s = File("/sdcard/fuki-snimky").apply { mkdirs() }
-        try { i.uiAutomation.takeScreenshot()?.let { b -> File(s, "$jmeno.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 90, it) } } } catch (e: java.io.IOException) { /* emulátor bez úložiště */ }
+        val s = File(c.filesDir, "snimky").apply { mkdirs() }
+        try { i.uiAutomation.takeScreenshot()?.let { b -> File(s, "$jmeno.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 90, it) } } } catch (e: java.io.IOException) { /* nevadí */ }
     }
 
     /** Videa do projektoru, jako by je stáhla synchronizace. Obsah dodá zkouška snímků, jinak jen prázdné soubory. */
     private fun videa(vararg jmena: String) {
         val s = Kino.slozka(c)
         Seznam(s).uloz(jmena.map { j ->
-            val zdroj = File("/sdcard/fuki-videa/$j.mp4")
+            val zdroj = File("/data/local/tmp/fuki-videa/$j.mp4")
             "$j.000000000000.mp4".also { n -> File(s, n).writeBytes(if (zdroj.canRead()) zdroj.readBytes() else j.toByteArray()) }
         })
     }
@@ -251,7 +251,7 @@ class PlochaTest {
         private fun obraz(u: Uri): ByteArray {
             val w = u.getQueryParameter("width")!!.toInt(); val h = u.getQueryParameter("height")!!.toInt()
             val n = u.getQueryParameter("url")!!.substringAfterLast('/').toInt()
-            val hotove = File("/sdcard/fuki-videa/${listOf("more", "kinosal", "dest", "tunel")[n % 4]}.jpg")
+            val hotove = File("/data/local/tmp/fuki-videa/${listOf("more", "kinosal", "dest", "tunel")[n % 4]}.jpg")
             val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             Canvas(b).apply {
                 val o = n * 47f % 360
