@@ -97,8 +97,11 @@ class PlochaTest {
         cekej("filmy se neukázaly") { na { texty(p.window.decorView) }.contains("Rozkoukané") }
         val t = na { texty(p.window.decorView) }
         assertTrue("$t", t.containsAll(listOf("Dnes", "Nově přidané", "a ještě 1")) && t.any { it.endsWith("Pizza s dětmi") })
+        fun scena(jmeno: String) = cekej("video k lístku: $jmeno") { na { p.video.scena }?.let { Video.popis(it.lastPathSegment!!) } == jmeno }
+        scena("Kinosal")
         snimek("2-plocha")
         klavesa(KeyEvent.KEYCODE_DPAD_RIGHT)
+        scena("Tunel")
         snimek("3-xbox")
         klavesa(KeyEvent.KEYCODE_DPAD_DOWN)
         assertTrue(vybrane(p)!!, vybrane(p)!!.contains("zbývá") || vybrane(p)!!.contains("min"))

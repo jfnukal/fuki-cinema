@@ -158,6 +158,8 @@ class Plocha : Activity() {
         nakresliListky()
         video.stridani = volby.stridani
         video.nastav(Kino.pozadi(this))
+        // První výběr a návrat z jiné aplikace nehlásí změnu výběru, video k lístku by se nepustilo.
+        listky.post { currentFocus?.let(::vybrano) }
         tik.run()
         pravidelne.run()
         hlidejKlid()
