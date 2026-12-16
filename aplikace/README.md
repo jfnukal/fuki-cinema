@@ -16,7 +16,8 @@ do projektoru a řekne Projectivy, že se tapeta změnila. Android 6 a novějš�
 ## Pravidla, která nerozbít
 - Při jakékoli chybě hraje dál to, co hrálo. Nový seznam platí, až když jsou všechna videa celá a sedí otisk. Video bez otisku se nepoužije.
 - Chybějící nebo neplatné `nastaveni.json` je chyba, ne prázdné nastavení. Jinak by se zapnula vypnutá videa.
-- Opuštěná stahování se mažou před kontrolou místa. Předchozí sada ustoupí, jen když místo chybí a platí už přes hodinu nová.
+- Opuštěná stahování se mažou před kontrolou místa.
+- Soubor, který Projectivy dostala, se smaže, až když si převezme jiný seznam a zeptá se znovu. Rozhodují dotazy, ne hodiny projektoru.
 - Jiný obsah = jiné jméno souboru, jinak Projectivy přehrává starou verzi z paměti.
 - Služba pro Projectivy nikdy nečeká na internet.
 - Kontrola certifikátů se nevypíná. Android 6 nezná novější kořeny, proto jsou v `res/raw/koreny.pem`.

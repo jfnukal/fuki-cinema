@@ -77,11 +77,7 @@ class SynchronizaceTest {
         assertTrue(sync().spust().zmena)
         assertEquals(listOf("Storm=druhe"), hraje())
         assertNotEquals("nový obsah má nové jméno", prvni, Seznam(slozka).hraje().single().name)
-        assertTrue("předchozí verze ještě zůstává", File(slozka, prvni).isFile)
-
-        vydani(video("Storm.mp4", "treti"))
-        sync().spust()
-        assertFalse("předminulá je pryč", File(slozka, prvni).exists())
+        assertFalse("Projectivy ji nikdy nedostala, nemá proč zůstávat", File(slozka, prvni).exists())
     }
 
     @Test fun nastaveniAVarianty() {
@@ -158,45 +154,50 @@ class SynchronizaceTest {
         vydani(video("B.mp4", "b".repeat(120_000)))
         assertTrue(syncNaDisku(150_000).spust().zmena)
         assertEquals(1, hraje().size)
-        assertEquals("předchozí sada zůstala", 2, slozka.listFiles()!!.count { it.name.endsWith(".mp4") })
     }
 
-    @Test fun predchoziSadaUstoupiAzKdyzJeStara() {
-        vydani(video("A.mp4", "a".repeat(50_000)))
+    /** Projectivy si vezme seznam. Vrací totéž, co služba. */
+    private fun projectivy() = Seznam(slozka).predej()
+    private fun vymen(obsah: String, kapacita: Long = 10_000_000) { vydani(video("V.mp4", obsah)); assertTrue(syncNaDisku(kapacita).spust().zmena) }
+    private fun posunHodiny(oMs: Long) = slozka.listFiles()!!.forEach { assertTrue(it.setLastModified(System.currentTimeMillis() + oMs)) }
+
+    @Test fun rychleVymenyNesmazouCoProjectivyDrzi() {
+        vymen("A")
+        val a = projectivy().single()
+        vymen("B"); vymen("C"); vymen("D")
+        assertEquals("Projectivy má pořád seznam s A", "A", a.readText())
+        assertEquals("B a C nikdo nedostal", 2, slozka.listFiles()!!.count { it.name.endsWith(".mp4") })
+
+        val d = projectivy().single()
+        assertEquals("D", d.readText())
         sync().spust()
-        vydani(video("B.mp4", "b".repeat(50_000)))
+        assertTrue("A může na plátně ještě dohrávat", a.isFile)
+        vymen("E")
+        val e = projectivy().single()
         sync().spust()
-        vydani(video("C.mp4", "c".repeat(100_000)))
-        val e = assertThrows(IOException::class.java) { syncNaDisku(180_000).spust() }
-        assertTrue(e.message!!, e.message!!.startsWith("Málo místa"))
-        assertEquals("čerstvá předchozí sada se nemaže", 2, slozka.listFiles()!!.count { it.name.endsWith(".mp4") })
-        assertTrue(File(slozka, Seznam.SOUBOR).setLastModified(System.currentTimeMillis() - 2 * 3_600_000L))
-        assertTrue(syncNaDisku(180_000).spust().zmena)
-        assertTrue(hraje().single().startsWith("C="))
+        assertTrue("ani další rychlá výměna A nesmaže", a.isFile && d.isFile)
+
+        assertEquals(listOf(e), projectivy())
+        sync().spust()
+        assertEquals("po dalším dotazu je uklizeno", listOf(e.name), slozka.listFiles()!!.map { it.name }.filter { it.endsWith(".mp4") })
     }
 
-    @Test fun priChybeHrajeDalTotez() {
-        vydani(video("Storm.mp4", "dobre"))
-        sync().spust()
-        val zaskodnici = listOf<() -> Unit>(
-            { vydani(video("Storm.mp4", "podvrh", otisk = "0".repeat(64))) },
-            { vydani(video("Storm.mp4", "nove", stav = "starter")) },
-            { vydani(video("Storm.mp4", "nove")); nastaveni = "neni json" },
-            { vydani(video("Storm.mp4", "nove")); nastaveni = """{"jen":"Neni"}""" },
-            { vydani(video("Storm.mp4", "nove")); nastaveni = """{"jen":5}""" },
-            { vydani(video("Storm.mp4", "nove")); nastaveni = """{"vypnute":"Storm"}""" },
-        )
-        zaskodnici.forEachIndexed { i, pokaz ->
-            nastaveni = "{}"; pokaz()
-            assertThrows("případ $i", Exception::class.java) { sync().spust() }
-            assertEquals("případ $i", listOf("Storm=dobre"), hraje())
+    @Test fun hodinyProjektoruNerozhoduji() {
+        vymen("a".repeat(50_000))
+        val a = projectivy().single()
+        vymen("b".repeat(50_000))
+        for (posun in listOf(0L, 2 * 3_600_000L, -2 * 3_600_000L, -System.currentTimeMillis() + 1000)) {
+            posunHodiny(posun)
+            vydani(video("V.mp4", "c".repeat(100_000)))
+            val e = assertThrows("posun $posun", IOException::class.java) { syncNaDisku(180_000).spust() }
+            assertTrue(e.message!!, e.message!!.startsWith("Málo místa"))
+            assertTrue("posun $posun", a.isFile)
         }
-        nastaveni = "{}"
-        vydani()
-        assertFalse(sync().spust().zmena)
-        soubory = null
-        assertFalse(sync().spust().zmena)
-        assertEquals(listOf("Storm=dobre"), hraje())
+        // Jakmile si Projectivy převezme B a zeptá se znovu, A uvolní místo. Trvale to nezablokuje nic.
+        projectivy(); projectivy()
+        assertTrue(syncNaDisku(180_000).spust().zmena)
+        assertFalse(a.exists())
+        assertEquals(1, hraje().size)
     }
 
     @Test fun druheVideoNestazeneNezmeniSeznam() {

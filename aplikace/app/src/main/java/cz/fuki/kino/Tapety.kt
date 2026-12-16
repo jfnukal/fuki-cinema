@@ -18,7 +18,7 @@ class Tapety : Service() {
         override fun getWallpapers(event: Event?): List<Wallpaper> {
             if (event != null && event !is Event.TimeElapsed) return emptyList()
             Kino.naplanuj(applicationContext)
-            val videa = Kino.videa(applicationContext)
+            val videa = Kino.predej(applicationContext)
             if (videa.isEmpty()) return listOf(Wallpaper(nahradni(), WallpaperType.DRAWABLE))
             return videa.map { Wallpaper(it.toString(), WallpaperType.VIDEO, title = it.lastPathSegment?.let(Video::popis)) }
         }

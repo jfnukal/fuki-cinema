@@ -28,6 +28,10 @@ object Kino {
     fun slozka(c: Context): File? =
         c.getExternalFilesDir("videa")?.takeIf { Environment.getExternalStorageState(it) == Environment.MEDIA_MOUNTED }
 
+    /** Videa pro Projectivy. Zapíše si, co předalo, aby se to nesmazalo pod rukama. */
+    fun predej(c: Context): List<Uri> = slozka(c)?.let { Seznam(it).predej().map(Uri::fromFile) } ?: emptyList()
+
+    /** Jen k zobrazení. */
     fun videa(c: Context): List<Uri> =
         slozka(c)?.let { Seznam(it).hraje().map(Uri::fromFile) } ?: emptyList()
 
@@ -37,7 +41,7 @@ object Kino {
         val zprava = try {
             val s = slozka(c) ?: throw IllegalStateException("Úložiště projektoru není dostupné")
             val v = Synchronizace(s, sit(c), zdroj).spust(stop)
-            // schválně vymazáno
+            if (v.zmena) ohlas(c, komu)
             vporadku = true
             v.zprava
         } catch (e: Exception) { "Nepovedlo se: ${e.message ?: e.javaClass.simpleName}" }

@@ -5,30 +5,66 @@ import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 
-/** Co má hrát. Drží se v projektoru, takže funguje i bez internetu. */
+/**
+ * Co má hrát a co už dostala Projectivy. Drží se v projektoru, takže funguje i bez internetu.
+ *
+ * Projectivy si předaný seznam pamatuje a přehrává z něj, i když už platí novější. Soubor se proto smaže,
+ * až když si převezme jiný seznam. Na hodiny se nespoléhá: projektor je po zapnutí může mít špatně.
+ */
 class Seznam(private val slozka: File) {
     /** Jen soubory, které v projektoru opravdu jsou. */
-    fun hraje(): List<File> = nacti("hraje").map { File(slozka, it) }.filter { it.isFile }
+    fun hraje(): List<File> = soubory(nacti(STAV).seznam("hraje"))
 
-    fun predchozi(): List<String> = nacti("predchozi")
-
-    fun uloz(hraje: List<String>, predchozi: List<String>) {
-        val novy = File(slozka, "$SOUBOR.novy")
-        novy.writeText(JSONObject().put("hraje", JSONArray(hraje)).put("predchozi", JSONArray(predchozi)).toString())
-        if (!novy.renameTo(File(slozka, SOUBOR))) throw IOException("Seznam videí nejde uložit")
+    /** Seznam pro Projectivy. Zapíše si, co předal, dřív než to předá. */
+    fun predej(): List<File> = synchronized(ZAMEK) {
+        val nove = hraje()
+        val jmena = nove.map { it.name }
+        val v = nacti(VYDANO)
+        val ted = v.seznam("ted")
+        val prevzato = v.optBoolean("prevzato")
+        try {
+            if (jmena != ted) {
+                // Předchozí video může na plátně ještě dohrávat. Uvolní se až při dalším dotazu.
+                val drive = (if (prevzato) emptyList() else v.seznam("drive")) + ted
+                zapis(VYDANO, JSONObject().put("ted", JSONArray(jmena)).put("drive", JSONArray(drive.distinct())).put("prevzato", false))
+            } else if (!prevzato) {
+                zapis(VYDANO, v.put("prevzato", true))
+            }
+            nove
+        } catch (e: IOException) {
+            soubory(ted) // Co nejde zapsat, to se nepředá: úklid by o tom nevěděl.
+        }
     }
 
-    /** Platí seznam už tak dlouho, že si Projectivy ten předchozí nemůže pamatovat? */
-    fun jeUstaleny(): Boolean = Math.abs(System.currentTimeMillis() - File(slozka, SOUBOR).lastModified()) > HODINA
+    fun uloz(hraje: List<String>) = synchronized(ZAMEK) { zapis(STAV, JSONObject().put("hraje", JSONArray(hraje))) }
 
-    private fun nacti(klic: String): List<String> = try {
-        val p = JSONObject(File(slozka, SOUBOR).readText()).getJSONArray(klic)
-        (0 until p.length()).map { p.getString(it) }
-    } catch (e: Exception) { emptyList() }
+    /** Smaže vše, co nehraje, co nemůže přehrávat Projectivy a co není v [nechat]. */
+    fun uklid(nechat: List<String> = emptyList()) = synchronized(ZAMEK) {
+        val v = nacti(VYDANO)
+        val drzet = nechat + nacti(STAV).seznam("hraje") + v.seznam("ted") +
+            (if (v.optBoolean("prevzato")) emptyList() else v.seznam("drive")) + STAV + VYDANO
+        slozka.listFiles()?.filter { it.name !in drzet }?.forEach { it.delete() }
+    }
+
+    private fun soubory(jmena: List<String>) = jmena.map { File(slozka, it) }.filter { it.isFile }
+
+    private fun zapis(soubor: String, obsah: JSONObject) {
+        val novy = File(slozka, "$soubor.novy")
+        novy.writeText(obsah.toString())
+        if (!novy.renameTo(File(slozka, soubor))) throw IOException("Seznam videí nejde uložit")
+    }
+
+    private fun nacti(soubor: String): JSONObject =
+        try { JSONObject(File(slozka, soubor).readText()) } catch (e: Exception) { JSONObject() }
+
+    private fun JSONObject.seznam(klic: String): List<String> =
+        optJSONArray(klic)?.let { p -> (0 until p.length()).map { p.getString(it) } } ?: emptyList()
 
     companion object {
-        const val SOUBOR = "stav.json"
-        private const val HODINA = 3_600_000L
+        private const val STAV = "stav.json"
+        private const val VYDANO = "vydano.json"
+        // Krátký zámek jen na soubory, služba pro Projectivy pod ním nikdy nečeká na internet.
+        private val ZAMEK = Any()
     }
 }
 
@@ -63,11 +99,8 @@ class Synchronizace(
 
         val chybi = chci.filter { !File(slozka, it.soubor).isFile }
         // Uklidit dřív, než se měří místo. Opuštěné stahování by jinak blokovalo každý další pokus.
-        val drzet = ted + chci.map { it.soubor } + chybi.map { it.soubor + ".part" }
-        uklid(drzet + seznam.predchozi())
+        seznam.uklid(chci.map { it.soubor } + chybi.map { it.soubor + ".part" })
         val potreba = chybi.sumOf { it.velikost - File(slozka, it.soubor + ".part").length() }
-        // Předchozí sada ustoupí, jen když je potřeba místo a nikdo ji už nemůže přehrávat.
-        if (chybi.isNotEmpty() && volno() < potreba + REZERVA && seznam.jeUstaleny()) uklid(drzet)
         if (chybi.isNotEmpty() && volno() < potreba + REZERVA) {
             throw IOException("Málo místa: chybí ${(potreba + REZERVA - volno()) / 1_000_000 + 1} MB")
         }
@@ -75,14 +108,9 @@ class Synchronizace(
 
         val nove = chci.map { it.soubor }
         val zmena = nove != ted
-        if (zmena) seznam.uloz(nove, ted)
-        uklid(nove + seznam.predchozi())
+        if (zmena) seznam.uloz(nove)
+        seznam.uklid()
         return Vysledek(zmena, if (zmena) "Nová videa: ${chci.joinToString { Video.popis(it.soubor) }}" else "Vše aktuální")
-    }
-
-    /** Předchozí sada zůstává: Projectivy si starý seznam ještě chvíli pamatuje. */
-    private fun uklid(nechat: List<String>) {
-        slozka.listFiles()?.filter { it.name != Seznam.SOUBOR && it.name !in nechat }?.forEach { it.delete() }
     }
 
     companion object {
