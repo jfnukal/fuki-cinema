@@ -61,6 +61,8 @@ class SynchronizaceTest {
 
     private fun vydani(vararg v: JSONObject) { soubory = JSONArray(v.toList()) }
     private fun sync(volno: Long = Long.MAX_VALUE) = Synchronizace(slozka, Sit(KORENY), Zdroj(api), { volno })
+    private fun syncNaDisku(kapacita: Long) = Synchronizace(slozka, Sit(KORENY), Zdroj(api),
+        { 300_000_000L + kapacita - (slozka.listFiles()?.sumOf { it.length() } ?: 0L) })
     private fun hraje() = Seznam(slozka).hraje().map { it.name.substringBefore('.') + "=" + it.readText() }
 
     @Test fun stahneVymeniAUklidi() {
@@ -86,13 +88,91 @@ class SynchronizaceTest {
         vydani(video("A-1080p.mp4", "male"), video("A.mp4", "velke"), video("B-1080p.mp4", "jenmale"), video("C.mp4", "ce"), video("čau.mp4", "x"))
         nastaveni = """{"jen":null,"vypnute":["C"]}"""
         sync().spust()
-        assertEquals(listOf("A=velke", "B=jenmale"), hraje())
+        assertEquals(listOf("A=velke", "B-1080p=jenmale"), hraje())
         nastaveni = """{"jen":"C","vypnute":["C"]}"""
         sync().spust()
         assertEquals(listOf("C=ce"), hraje())
-        nastaveni = null
+        nastaveni = "{}"
         sync().spust()
-        assertEquals(listOf("A=velke", "B=jenmale", "C=ce"), hraje())
+        assertEquals(listOf("A=velke", "B-1080p=jenmale", "C=ce"), hraje())
+    }
+
+    @Test fun neplatneNastaveniNezapneVypnutaVidea() {
+        vydani(video("A.mp4", "aaa"), video("B.mp4", "bbb"))
+        nastaveni = """{"vypnute":["B"]}"""
+        sync().spust()
+        assertEquals(listOf("A=aaa"), hraje())
+        for (spatne in listOf("""{"vypnute":null}""", """{"vypnute":"B"}""", """{"vypnute":[1]}""", """{"vypnute":[" "]}""",
+            """{"vypnute":[null]}""", """{"jen":" "}""", """{"jen":5}""", "[]", null)) {
+            nastaveni = spatne
+            assertThrows("$spatne", Exception::class.java) { sync().spust() }
+            assertEquals("$spatne", listOf("A=aaa"), hraje())
+        }
+    }
+
+    @Test fun bezPlatnehoOtiskuSeVideoNepouzije() {
+        vydani(video("Storm.mp4", "dobre"))
+        sync().spust()
+        for (otisk in listOf(null, "", "sha256:abc", "md5:" + "0".repeat(64))) {
+            vydani(video("Storm.mp4", "jine!").put("digest", otisk ?: JSONObject.NULL))
+            assertThrows("otisk $otisk", Exception::class.java) { sync().spust() }
+            assertEquals("otisk $otisk", listOf("Storm=dobre"), hraje())
+        }
+        assertEquals("nic se ani nestahovalo", 1, rozsahy.size)
+        // Vadná menší varianta nevadí, když hraje velká.
+        vydani(video("Storm.mp4", "nove"), video("Storm-1080p.mp4", "male").put("digest", JSONObject.NULL))
+        assertTrue(sync().spust().zmena)
+        assertEquals(listOf("Storm=nove"), hraje())
+    }
+
+    @Test fun nedokoncenaVariantaNezastaviOstatni() {
+        vydani(video("A.mp4", "aaa"))
+        sync().spust()
+        vydani(video("A.mp4", "aaa"), video("A-1080p.mp4", "a", stav = "starter"), video("B.mp4", "bbb"))
+        assertTrue(sync().spust().zmena)
+        assertEquals(listOf("A=aaa", "B=bbb"), hraje())
+        // Opačně: nahrazuje se právě ta varianta, která hraje. Na menší se nepřepíná, čeká se.
+        vydani(video("A.mp4", "nove", stav = "starter"), video("A-1080p.mp4", "a"), video("B.mp4", "bbb"))
+        assertThrows(IllegalStateException::class.java) { sync().spust() }
+        assertEquals(listOf("A=aaa", "B=bbb"), hraje())
+    }
+
+    @Test fun hrajeMensiAVelkaSeTeprveNahrava() {
+        vydani(video("A-1080p.mp4", "male"))
+        sync().spust()
+        vydani(video("A-1080p.mp4", "male"), video("A.mp4", "velke", stav = "starter"), video("B.mp4", "bbb"))
+        assertTrue(sync().spust().zmena)
+        assertEquals(2, hraje().size)
+        vydani(video("A-1080p.mp4", "jine", stav = "starter"), video("B.mp4", "bbb"))
+        assertThrows(IllegalStateException::class.java) { sync().spust() }
+    }
+
+    @Test fun opusteneStahovaniNezablokujeMisto() {
+        vydani(video("Hraje.mp4", "h"))
+        syncNaDisku(150_000).spust()
+        vydani(video("A.mp4", "a".repeat(110_000)))
+        utni = 100_000
+        assertThrows(IOException::class.java) { syncNaDisku(150_000).spust() }
+        assertTrue(slozka.listFiles()!!.single { it.name.endsWith(".part") }.length() > 40_000)
+        utni = -1
+        vydani(video("B.mp4", "b".repeat(120_000)))
+        assertTrue(syncNaDisku(150_000).spust().zmena)
+        assertEquals(1, hraje().size)
+        assertEquals("předchozí sada zůstala", 2, slozka.listFiles()!!.count { it.name.endsWith(".mp4") })
+    }
+
+    @Test fun predchoziSadaUstoupiAzKdyzJeStara() {
+        vydani(video("A.mp4", "a".repeat(50_000)))
+        sync().spust()
+        vydani(video("B.mp4", "b".repeat(50_000)))
+        sync().spust()
+        vydani(video("C.mp4", "c".repeat(100_000)))
+        val e = assertThrows(IOException::class.java) { syncNaDisku(180_000).spust() }
+        assertTrue(e.message!!, e.message!!.startsWith("Málo místa"))
+        assertEquals("čerstvá předchozí sada se nemaže", 2, slozka.listFiles()!!.count { it.name.endsWith(".mp4") })
+        assertTrue(File(slozka, Seznam.SOUBOR).setLastModified(System.currentTimeMillis() - 2 * 3_600_000L))
+        assertTrue(syncNaDisku(180_000).spust().zmena)
+        assertTrue(hraje().single().startsWith("C="))
     }
 
     @Test fun priChybeHrajeDalTotez() {
