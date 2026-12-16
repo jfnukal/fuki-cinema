@@ -6,6 +6,7 @@ import android.app.job.JobScheduler
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.ServiceConnection
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -14,6 +15,7 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Shader
 import android.net.Uri
+import android.os.IBinder
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.View
@@ -27,6 +29,8 @@ import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import tv.projectivy.plugin.wallpaperprovider.api.Event
+import tv.projectivy.plugin.wallpaperprovider.api.IWallpaperProviderService
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.HttpURLConnection
@@ -36,6 +40,7 @@ import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -177,6 +182,31 @@ class PlochaTest {
         assertEquals("běžně se střídají jen ostatní", listOf("More"), Kino.pozadi(c).map(::jmeno))
         Volby(c).podleKarty = false
         assertEquals(3, Kino.pozadi(c).size)
+    }
+
+    /** Stejnou cestou, jakou se ptá Projectivy: přes službu z manifestu. */
+    @Test fun projectivyDostaneVideoPodleKarty() {
+        videa("More", "Kinosal", "Tunel")
+        karty("complexappandroid" to "Kinosal", "hdmi3" to "Tunel")
+        val hotovo = CountDownLatch(1)
+        var s: IWallpaperProviderService? = null
+        val spojeni = object : ServiceConnection {
+            override fun onServiceConnected(n: ComponentName, b: IBinder) { s = IWallpaperProviderService.Stub.asInterface(b); hotovo.countDown() }
+            override fun onServiceDisconnected(n: ComponentName) = Unit
+        }
+        assertTrue(c.bindService(Intent("tv.projectivy.plugin.WALLPAPER_PROVIDER").setPackage(c.packageName), spojeni, Context.BIND_AUTO_CREATE))
+        assertTrue(hotovo.await(10, TimeUnit.SECONDS))
+        fun ptej(e: Event) = s!!.getWallpapers(e).map { it.title }
+        assertEquals("běžně jen videa, která nepatří ke kartám", listOf("More"), ptej(Event.TimeElapsed))
+        assertEquals(listOf("Kinosal"), ptej(Event.CardFocused(title = "Plex", packageName = "com.plexapp.android")))
+        assertEquals("stejná karta nic nemění", emptyList<String>(), ptej(Event.CardFocused(title = "Plex", packageName = "com.plexapp.android")))
+        assertEquals(listOf("Tunel"), ptej(Event.CardFocused(title = "HDMI 3")))
+        assertEquals("cizí karta vrátí běžné video", listOf("More"), ptej(Event.CardFocused(title = "Cizí", packageName = "cizi.aplikace")))
+        assertEquals("a dál už nic nemění", emptyList<String>(), ptej(Event.CardFocused(title = "Jiná", packageName = "jina.aplikace")))
+        Volby(c).podleKarty = false
+        assertEquals("vypnuto", emptyList<String>(), ptej(Event.CardFocused(title = "HDMI 3")))
+        assertEquals(3, ptej(Event.TimeElapsed).size)
+        c.unbindService(spojeni)
     }
 
     @Test fun hdmiMaVzdyckyNejakouCestu() {
