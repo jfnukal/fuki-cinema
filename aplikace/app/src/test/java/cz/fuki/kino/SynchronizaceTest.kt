@@ -41,8 +41,8 @@ class SynchronizaceTest {
                     v.responseHeaders.add("X-RateLimit-Reset", "${System.currentTimeMillis() / 1000 + limitZa!!}")
                     posli(403, "{}".toByteArray())
                 }
-                cesta.endsWith("/releases/tags/videa") -> if (soubory == null) posli(404, "{}".toByteArray()) else posli(200, JSONObject().put("id", 7).put("assets", JSONArray(soubory!!.take(100))).toString().toByteArray())
-                cesta.endsWith("/releases/7/assets") -> posli(200, JSONArray(soubory!!.drop(100 * (v.requestURI.query.substringAfter("&page=").toInt() - 1)).take(100)).toString().toByteArray())
+                cesta.endsWith("/releases/tags/videa") -> if (soubory == null) posli(404, "{}".toByteArray()) else posli(200, JSONObject().put("id", 7).put("assets", strana(1)).toString().toByteArray())
+                cesta.endsWith("/releases/7/assets") -> posli(200, strana(v.requestURI.query.substringAfter("&page=").toInt()).toString().toByteArray())
                 cesta.endsWith("/main/nastaveni.json") -> nastaveni?.let { posli(200, it.toByteArray()) } ?: posli(404, "{}".toByteArray())
                 cesta.startsWith("/v/") -> {
                     val b = obsah.getValue(cesta.removePrefix("/v/"))
@@ -58,6 +58,10 @@ class SynchronizaceTest {
     }
 
     @After fun konec() = server.stop(0)
+
+    private fun strana(n: Int) = JSONArray().also { p ->
+        for (i in (n - 1) * 100 until minOf(n * 100, soubory!!.length())) p.put(soubory!!.get(i))
+    }
 
     private fun sha(b: ByteArray) = MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it) }
 
