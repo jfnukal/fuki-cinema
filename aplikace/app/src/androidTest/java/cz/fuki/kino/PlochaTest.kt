@@ -164,6 +164,16 @@ class PlochaTest {
         assertNull(Dnes.nacti(c))
     }
 
+    @Test fun rychleOtevreniAZavreniNeniPad() {
+        videa()
+        repeat(4) {
+            val p = otevri()
+            assertEquals("Plex", vybrane(p))
+            na { p.finish() }
+            cekej("zavřená") { p.isDestroyed }
+        }
+    }
+
     @Test fun poTrechPadechSeOtevreNastaveni() {
         assertFalse(Pojistka.spadlaOpakovane(c)); assertFalse(Pojistka.spadlaOpakovane(c))
         assertTrue(Pojistka.spadlaOpakovane(c))

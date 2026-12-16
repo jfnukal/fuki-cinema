@@ -166,7 +166,14 @@ class Plocha : Activity() {
         casovac.postDelayed({ Pojistka.vporadku(this) }, 8_000)
     }
 
-    override fun onStop() { super.onStop(); casovac.removeCallbacksAndMessages(null); if (::obsah.isInitialized) klid(false) }
+    override fun onStop() {
+        super.onStop()
+        casovac.removeCallbacksAndMessages(null)
+        if (!::obsah.isInitialized) return
+        klid(false)
+        // Kdo plochu v klidu opustil, tomu nespadla. Jinak by tři rychlá otevření vypadala jako tři pády.
+        Pojistka.vporadku(this)
+    }
     override fun onDestroy() { super.onDestroy(); prace.shutdownNow(); if (::obrazky.isInitialized) obrazky.konec() }
 
     private fun nakresliListky() {
