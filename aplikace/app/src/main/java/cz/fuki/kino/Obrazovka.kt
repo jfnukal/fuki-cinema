@@ -75,7 +75,7 @@ class Obrazovka : Activity() {
             addView(ScrollView(context).apply { isVerticalScrollBarEnabled = false; addView(tlacitka) }, LinearLayout.LayoutParams(v.px(660), WRAP_CONTENT))
         })
         Kino.naplanuj(applicationContext)
-        hned.requestFocus()
+        hned.requestFocusFromTouch()
         prace("Hledám novou verzi…") { hledejNovou() }
     }
 

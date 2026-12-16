@@ -47,7 +47,7 @@ class VyberListku : Activity() {
                 LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
             addView(mrizka, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
         })
-        mrizka.getChildAt(0).requestFocus()
+        mrizka.getChildAt(0).requestFocusFromTouch()
     }
 
     /** Launchery si berou obrázek různě, proto všechny tři zavedené způsoby. */
