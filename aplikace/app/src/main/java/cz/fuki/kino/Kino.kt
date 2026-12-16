@@ -77,7 +77,7 @@ object Kino {
         val zprava = try {
             val v = Synchronizace(slozka(c), sit(c), zdroj).spust(stop)
             val jineKarty = v.karty != null && v.karty != karty(c)
-            if (jineKarty) pamet(c).edit().putString("karty", JSONObject(v.karty!!).toString()).apply()
+            if (jineKarty) pamet(c).edit().putString("karty", JSONObject(v.karty).toString()).apply()
             if (v.zmena || jineKarty) {
                 pamet(c).edit().putInt("pripominek", 0).apply()
                 ohlas(c)
