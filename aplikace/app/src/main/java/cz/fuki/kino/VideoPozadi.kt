@@ -20,7 +20,8 @@ class VideoPozadi(c: Context) : FrameLayout(c), SurfaceHolder.Callback {
     private var prehravac: MediaPlayer? = null
     private var hotovePlatno = false
     private var videa: List<Uri> = emptyList()
-    private var scena: Uri? = null
+    internal var scena: Uri? = null
+        private set
     private var kolikate = 0
     private var vadnych = 0
     private var hrajeUri: Uri? = null
