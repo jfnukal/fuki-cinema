@@ -1,0 +1,5 @@
+<resources>
+    <string name="nazev">Fuki Kino</string>
+    <string name="uuid" translatable="false">0f6c68b8-e15d-4684-98e8-dfb55f6b6689</string>
+    <integer name="platnost_seznamu">900000</integer>
+</resources>

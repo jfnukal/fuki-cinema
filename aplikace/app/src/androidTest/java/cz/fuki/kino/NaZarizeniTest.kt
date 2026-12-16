@@ -1,0 +1,122 @@
+package cz.fuki.kino
+
+import android.content.BroadcastReceiver
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.ServiceConnection
+import android.net.Uri
+import android.os.IBinder
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import tv.projectivy.plugin.wallpaperprovider.api.Event
+import tv.projectivy.plugin.wallpaperprovider.api.IWallpaperProviderService
+import tv.projectivy.plugin.wallpaperprovider.api.WallpaperProviderContract
+import tv.projectivy.plugin.wallpaperprovider.api.WallpaperType
+import java.io.File
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.security.MessageDigest
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+/** Zkoušky na Androidu 6, stejném jako v projektoru. */
+@RunWith(AndroidJUnit4::class)
+class NaZarizeniTest {
+    private val c: Context = InstrumentationRegistry.getInstrumentation().targetContext
+
+    private fun pripoj(): IWallpaperProviderService {
+        val hotovo = CountDownLatch(1)
+        var sluzba: IWallpaperProviderService? = null
+        val spojeni = object : ServiceConnection {
+            override fun onServiceConnected(n: ComponentName, b: IBinder) { sluzba = IWallpaperProviderService.Stub.asInterface(b); hotovo.countDown() }
+            override fun onServiceDisconnected(n: ComponentName) = Unit
+        }
+        // Stejně, jak doplněk hledá Projectivy: podle akce z manifestu.
+        val zamer = Intent("tv.projectivy.plugin.WALLPAPER_PROVIDER").setPackage(c.packageName)
+        assertTrue(c.bindService(zamer, spojeni, Context.BIND_AUTO_CREATE))
+        assertTrue(hotovo.await(10, TimeUnit.SECONDS))
+        return sluzba!!
+    }
+
+    /** Skutečný GitHub: zabezpečené spojení i stažení souboru z vydání přes přesměrování. Jen s vlastními certifikáty. */
+    @Test fun stahneZeSkutecnehoGitHubu() {
+        val sit = Sit(c.resources.openRawResource(R.raw.koreny).use { it.readBytes().toString(Charsets.UTF_8) }, iSystemove = false)
+        val vydani = JSONObject(sit.text("https://api.github.com/repos/cli/cli/releases/latest")).getJSONArray("assets")
+        val s = (0 until vydani.length()).map { vydani.getJSONObject(it) }.filter { Vyber.otisk(it) != null }.minByOrNull { it.getLong("size") }!!
+        val cil = File(c.cacheDir, "zkouska.bin").apply { delete() }
+        sit.stahni(s.getString("browser_download_url"), cil, s.getLong("size"), Vyber.otisk(s))
+        assertEquals(s.getLong("size"), cil.length())
+    }
+
+    /** Celá cesta: Projectivy dostane náhradní pozadí, pak první video, pak po výměně druhé. */
+    @Test fun vymenaVideaDojdeAzKProjectivy() {
+        val slozka = Kino.slozka(c)!!
+        slozka.deleteRecursively()
+        val sluzba = pripoj()
+        assertEquals(WallpaperType.DRAWABLE, sluzba.getWallpapers(Event.TimeElapsed).single().type)
+
+        val ohlaseno = CountDownLatch(1)
+        c.registerReceiver(object : BroadcastReceiver() {
+            override fun onReceive(x: Context, i: Intent) {
+                if (i.getStringExtra(WallpaperProviderContract.EXTRA_PROVIDER_ID) == c.getString(R.string.uuid)) ohlaseno.countDown()
+            }
+        }, IntentFilter(WallpaperProviderContract.ACTION_WALLPAPER_PROVIDER_UPDATED))
+
+        NahradniGitHub().use { g ->
+            g.video = "prvni".toByteArray()
+            assertTrue(Kino.posledni(c), Kino.zkontroluj(c, Zdroj(g.api)))
+            val prvni = sluzba.getWallpapers(Event.TimeElapsed).single()
+            assertEquals(WallpaperType.VIDEO, prvni.type)
+            assertEquals("Zkouska", prvni.title)
+            assertEquals("prvni", File(Uri.parse(prvni.uri).path!!).readText())
+
+            g.video = "druhe".toByteArray()
+            assertTrue(Kino.posledni(c), Kino.zkontroluj(c, Zdroj(g.api)))
+            val druhe = sluzba.getWallpapers(Event.TimeElapsed).single()
+            assertNotEquals(prvni.uri, druhe.uri)
+            assertEquals("druhe", File(Uri.parse(druhe.uri).path!!).readText())
+        }
+        // Bez sítě hraje dál poslední video.
+        assertFalse(Kino.zkontroluj(c, Zdroj("http://127.0.0.1:1")))
+        assertEquals(WallpaperType.VIDEO, sluzba.getWallpapers(Event.TimeElapsed).single().type)
+
+        Kino.ohlas(c, c.packageName)
+        assertTrue(ohlaseno.await(10, TimeUnit.SECONDS))
+    }
+
+    private class NahradniGitHub : AutoCloseable {
+        private val s = ServerSocket(0, 5, InetAddress.getByName("127.0.0.1"))
+        val api = "http://127.0.0.1:${s.localPort}"
+        @Volatile var video = ByteArray(0)
+
+        init {
+            Thread {
+                try { while (true) s.accept().use { k ->
+                    val cteni = k.getInputStream().bufferedReader()
+                    val cesta = cteni.readLine().split(' ')[1]
+                    while (cteni.readLine().isNotEmpty()) Unit
+                    val sha = MessageDigest.getInstance("SHA-256").digest(video).joinToString("") { "%02x".format(it) }
+                    val b = when {
+                        cesta.endsWith("/tags/videa") -> "{\"id\":7}".toByteArray()
+                        cesta.contains("/7/assets") -> JSONArray().put(JSONObject().put("id", 1).put("name", "Zkouska.mp4").put("state", "uploaded")
+                            .put("size", video.size).put("digest", "sha256:$sha").put("browser_download_url", "$api/v")).toString().toByteArray()
+                        cesta.endsWith("/nastaveni.json") -> "{\"jen\":null}".toByteArray()
+                        else -> video
+                    }
+                    k.getOutputStream().apply {
+                        write("HTTP/1.1 200 OK\r\nContent-Length: ${b.size}\r\nConnection: close\r\n\r\n".toByteArray()); write(b); flush()
+                    }
+                } } catch (e: java.io.IOException) { /* konec zkoušky */ }
+            }.apply { isDaemon = true }.start()
+        }
+
+        override fun close() = s.close()
+    }
+}

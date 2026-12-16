@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Aby hodinová kontrola přežila vypnutí projektoru. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Novou verzi aplikace vždy potvrzuje člověk v okně Androidu. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <uses-feature android:name="android.software.leanback" android:required="false" />
+
+    <application
+        android:allowBackup="false"
+        android:banner="@drawable/banner"
+        android:icon="@drawable/ikona"
+        android:label="@string/nazev"
+        android:theme="@android:style/Theme.Material.NoActionBar">
+
+        <activity android:name=".Obrazovka" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <service
+            android:name=".Kontrola"
+            android:exported="true"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <!-- Projectivy nemá pro doplňky oprávnění, služba proto musí být veřejná. Vydává jen seznam tapet. -->
+        <service
+            android:name=".Tapety"
+            android:banner="@drawable/banner"
+            android:exported="true"
+            android:icon="@drawable/ikona"
+            android:label="@string/nazev"
+            tools:ignore="ExportedService">
+            <intent-filter>
+                <action android:name="tv.projectivy.plugin.WALLPAPER_PROVIDER" />
+            </intent-filter>
+            <meta-data android:name="apiVersion" android:value="1" />
+            <meta-data android:name="uuid" android:value="@string/uuid" />
+            <meta-data android:name="name" android:value="@string/nazev" />
+            <meta-data android:name="settingsActivity" android:value=".Obrazovka" />
+            <meta-data android:name="itemsCacheDurationMillis" android:value="@integer/platnost_seznamu" />
+            <!-- 1 = jen časovač -->
+            <meta-data android:name="updateMode" android:value="1" />
+        </service>
+    </application>
+</manifest>
