@@ -31,11 +31,7 @@ static void pripravit(f t);
 static int cur,rad; static pthread_mutex_t zm=PTHREAD_MUTEX_INITIALIZER;
 static void*prac(void*a){for(;;){pthread_mutex_lock(&zm);int y=rad;rad+=4;pthread_mutex_unlock(&zm);if(y>=H)return 0;for(int k=0;k<4&&y+k<H;k++)sloupec(y+k,obr+(size_t)(y+k)*W*3,cur/(f)N);}}
 static inline f aces(f x){x=x<0?0:x;return cl(x*(2.51f*x+.03f)/(x*(2.43f*x+.59f)+.14f),0,1);}
-<<<<<<< HEAD
-static f zrno=1.6f,expo=EXPO; static uint8_t*ven; static uint8_t gam[4097];
-=======
 static f zrno=1.6f,expo=2.2f; static uint8_t*ven; static uint8_t gam[4097];
->>>>>>> claude/velka-verze
 static f gamf(f x){return powf(x,1/2.2f)*255;}
 static f tabg[4097];
 static void vystup(int fr){for(int i=0;i<=4096;i++)tabg[i]=gamf(i/4096.f*i/4096.f);
