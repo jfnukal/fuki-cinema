@@ -1,18 +1,30 @@
 exec(open('pokus.py').read().split("if __name__")[0])
 PS='^Projectivy settings'; A='^Appearance'
+v=[]
+if jdi(PS): v=seznam('Projectivy settings'); snimek('ps')
 def nab(jm,*c):
-    if jdi(PS,*c): v=seznam(jm); snimek(jm.replace(' ','-').replace('>','')); return v
+    if jdi(*c): x=seznam(jm); snimek(jm.replace(' ','-').replace('>','')); return x
     return []
-nab('karty-barva',A,'^Cards','^Background color')
-nab('karty-vybrana',A,'^Cards','^Focused card')
-nab('kategorie',A,'^Categories')
-nab('stavova-lista',A,'^Status Bar')
-if jdi(PS,A,'^Status Bar','^Clock'): seznam('hodiny'); snimek('hodiny')
-nab('pismo',A,'^Font')
-if jdi('^Edit categories'): vypis('edit'); v=seznam('edit kategorii'); snimek('edit')
-def dlouze():
-    for q in prvky():
-        if q['f']:
-            b=q['b']; x,y=(b[0]+b[2])//2,(b[1]+b[3])//2; sh(f'input swipe {x} {y} {x} {y} 1500'); time.sleep(2); return
-if jdi('^Edit categories'):
-    klavesa(OK); time.sleep(2); seznam('kategorie nastaveni'); snimek('kat-ok')
+def zkus(cesty,jm):
+    for c in cesty:
+        if jdi(*c): x=seznam(jm); snimek(jm); return c
+M=zkus([(PS,'^Manage settings'),(PS,'^General','^Manage settings')],'sprava')
+print('## CESTA',M)
+if M:
+    if jdi(*M,'^Export'): vypis('export'); seznam('export'); snimek('export')
+    nab('import',*M,'^Import')
+nab('karty-velikost',PS,A,'^Cards')
+# nastaveni kategorie TV Apps
+def kat(*c):
+    if not jdi('^Edit categories','^TV Apps'): return False
+    for x in c:
+        for i in range(30):
+            if re.search(x,vybrane() or '',re.I): klavesa(OK); time.sleep(1.5); break
+            klavesa(DOLU,t=.25)
+        else: print('NENASEL',x); return False
+    return True
+if kat(): seznam('kat'); snimek('kat')
+if kat('^Advanced'): v=seznam('kat-pokrocile'); snimek('kat-pokrocile')
+if kat('^Advanced','(Background|Dock).*'): vypis('kat-barva'); snimek('kat-barva')
+nab('tapeta',PS,A,'^Wallpaper')
+nab('temata',PS,A,'^Themes')
