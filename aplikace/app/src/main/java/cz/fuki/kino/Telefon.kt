@@ -58,7 +58,15 @@ class Telefon(private val c: Context, private val pocasi: Pocasi, private val ul
         if (prvni.size < 2) return
         val cesta = prvni[1].substringBefore('?')
         if (!cesta.startsWith("/$heslo/")) return odpovez(s, 404, "text/plain", "Nenalezeno")
-        if (delka !in 0..NEJVYS) return odpovez(s, 413, "text/plain", "Moc dlouhé")
+        if (delka !in 0..NEJVYS) {
+            odpovez(s, 413, "text/plain", "Moc dlouhé")
+            // Bez dočtení by telefon místo odpovědi viděl přerušené spojení.
+            s.shutdownOutput()
+            var zbyva = minOf(delka, 1_000_000)
+            val b = ByteArray(8_192)
+            while (zbyva > 0) { val n = dovnitr.read(b); if (n < 0) break; zbyva -= n }
+            return
+        }
         val telo = ByteArray(delka).also { b -> var n = 0; while (n < delka) { val k = dovnitr.read(b, n, delka - n); if (k < 0) return; n += k } }.toString(Charsets.UTF_8)
         try {
             when ("${prvni[0]} ${cesta.substringAfter("/$heslo/")}") {

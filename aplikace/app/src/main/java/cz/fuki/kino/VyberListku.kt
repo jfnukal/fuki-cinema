@@ -38,7 +38,7 @@ class VyberListku : Activity() {
                 })
             }
             setOnClickListener { vrat(obrazek) }
-        }, GridLayout.LayoutParams().apply { width = d / 5; height = d / 5 * 9 / 16; setMargins(d / 160, d / 200, d / 160, d / 200) })
+        }, GridLayout.LayoutParams().apply { width = d / 6; height = d / 6 * 9 / 16; setMargins(d / 160, d / 200, d / 160, d / 200) })
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER

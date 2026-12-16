@@ -110,7 +110,7 @@ class Plocha : Activity() {
         koren.addView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.END
-            addView(hodiny); addView(datum, mezera(nahore = 10)); addView(pocasi, mezera(nahore = 14))
+            addView(hodiny, mezera()); addView(datum, mezera(nahore = 10)); addView(pocasi, mezera(nahore = 14))
         }, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP or Gravity.END).apply { topMargin = v.px(64); rightMargin = v.px(96) })
         return koren
     }
@@ -140,6 +140,8 @@ class Plocha : Activity() {
         nazev = v.text(72, Vzhled.BILA, true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
         radek = v.text(30, Vzhled.DATUM).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
         popis = v.text(28, Vzhled.BILA).apply { maxLines = 4; ellipsize = TextUtils.TruncateAt.END; setLineSpacing(0f, 1.3f) }
+        // Pozadí z Plexu bývá světlé: vlevo a dole přitmavit, aby šlo číst.
+        addView(View(context).apply { background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(0xC0000000.toInt(), 0x60000000, 0x18000000)) }, MATCH_PARENT, MATCH_PARENT)
         addView(LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             addView(nazev); addView(radek, mezera(nahore = 18)); addView(popis, mezera(nahore = 22))
