@@ -1,7 +1,6 @@
 package cz.fuki.kino
 
 import android.content.Context
-import android.graphics.Color
 import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Handler
@@ -13,10 +12,10 @@ import android.widget.FrameLayout
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
-/** Videa za plochou. Zvuk je vypnutý, vadné video se přeskočí, výměna jde přes tmu. */
+/** Videa za plochou. Zvuk je vypnutý, vadné video se přeskočí, výměna jde přes tmavé pozadí. */
 class VideoPozadi(c: Context) : FrameLayout(c), SurfaceHolder.Callback {
     private val platno = SurfaceView(c)
-    private val tma = View(c).apply { setBackgroundColor(Color.BLACK) }
+    private val tma = View(c).apply { setBackgroundResource(R.drawable.nahradni) }
     private val hodiny = Handler(Looper.getMainLooper())
     private var prehravac: MediaPlayer? = null
     private var hotovePlatno = false
@@ -86,7 +85,12 @@ class VideoPozadi(c: Context) : FrameLayout(c), SurfaceHolder.Callback {
                 false
             }
             p.setOnCompletionListener { posun() }
-            p.setOnErrorListener { _, _, _ -> vadne(); true }
+            p.setOnErrorListener { _, co, _ ->
+                // Spadl přehrávač Androidu, ne video. Za chvíli se sám zvedne.
+                if (co == MediaPlayer.MEDIA_ERROR_SERVER_DIED && vadnych++ < 5) { zavri(); tma.animate().alpha(1f).setDuration(350).start(); hodiny.postDelayed({ if (prehravac == null) otevri(v) }, 3_000) }
+                else vadne()
+                true
+            }
             p.prepareAsync()
         } catch (e: IOException) { vadne() } catch (e: IllegalStateException) { vadne() } catch (e: IllegalArgumentException) { vadne() }
     }

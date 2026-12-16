@@ -19,7 +19,7 @@
         android:label="@string/nazev"
         android:theme="@android:style/Theme.Material.NoActionBar">
 
-        <activity android:name=".Obrazovka" android:exported="true">
+        <activity android:name=".Obrazovka" android:exported="true" android:theme="@style/Cela">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -47,7 +47,7 @@
         <activity android:name=".PresPlex" android:exported="false" android:theme="@style/Cela" />
 
         <!-- Podle ACTION_PICK_ICON pozná Projectivy sadu ikon. Ostatní dva zná většina launcherů. -->
-        <activity android:name=".VyberListku" android:exported="true">
+        <activity android:name=".VyberListku" android:exported="true" android:theme="@style/Cela">
             <intent-filter>
                 <action android:name="org.adw.launcher.icons.ACTION_PICK_ICON" />
                 <category android:name="android.intent.category.DEFAULT" />
