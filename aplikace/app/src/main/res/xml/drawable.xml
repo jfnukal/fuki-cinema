@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Seznam lístků pro ruční výběr. -->
+<resources>
+    <version>1</version>
+    <category title="Fuki Kino" />
+    <item drawable="plex" />
+    <item drawable="youtube" />
+    <item drawable="xbox" />
+</resources>
