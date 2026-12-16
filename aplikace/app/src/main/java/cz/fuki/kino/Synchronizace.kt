@@ -1,8 +1,10 @@
 package cz.fuki.kino
 
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 
 /**
@@ -12,53 +14,76 @@ import java.io.IOException
  * až když si převezme jiný seznam. Na hodiny se nespoléhá: projektor je po zapnutí může mít špatně.
  */
 class Seznam(private val slozka: File) {
-    /** Jen soubory, které v projektoru opravdu jsou. */
-    fun hraje(): List<File> = soubory(nacti(STAV).seznam("hraje"))
+    /** Jen soubory, které v projektoru opravdu jsou. Nečitelný seznam je chyba, ne prázdný seznam. */
+    fun hraje(): List<File> = soubory(nactiStav())
 
     /** Seznam pro Projectivy. Zapíše si, co předal, dřív než to předá. */
     fun predej(): List<File> = synchronized(ZAMEK) {
-        val nove = hraje()
-        val jmena = nove.map { it.name }
-        val v = nacti(VYDANO)
-        val ted = v.seznam("ted")
-        val prevzato = v.optBoolean("prevzato")
+        val v = try { nactiVydano() } catch (e: IOException) { null }
         try {
-            if (jmena != ted) {
+            val nove = hraje()
+            val jmena = nove.map { it.name }
+            when {
+                // Nevíme, co Projectivy má. Chránit všechno, co v projektoru je, dokud si nový seznam nepřevezme.
+                v == null -> zapis(Vydano(jmena, videa(), false))
                 // Předchozí video může na plátně ještě dohrávat. Uvolní se až při dalším dotazu.
-                val drive = (if (prevzato) emptyList() else v.seznam("drive")) + ted
-                zapis(VYDANO, JSONObject().put("ted", JSONArray(jmena)).put("drive", JSONArray(drive.distinct())).put("prevzato", false))
-            } else if (!prevzato) {
-                zapis(VYDANO, v.put("prevzato", true))
+                jmena != v.ted -> zapis(Vydano(jmena, (v.ted + v.chranene).distinct(), false))
+                !v.prevzato -> zapis(v.copy(prevzato = true))
             }
             nove
         } catch (e: IOException) {
-            soubory(ted) // Co nejde zapsat, to se nepředá: úklid by o tom nevěděl.
+            // Co nejde přečíst nebo zapsat, to se nepředá: úklid by o tom nevěděl.
+            soubory(v?.ted ?: emptyList())
         }
     }
 
     fun uloz(hraje: List<String>) = synchronized(ZAMEK) { zapis(STAV, JSONObject().put("hraje", JSONArray(hraje))) }
 
-    /** Smaže vše, co nehraje, co nemůže přehrávat Projectivy a co není v [nechat]. */
+    /** Smaže vše, co nehraje, co nemůže přehrávat Projectivy a co není v [nechat]. Když si není jistý, nemaže nic. */
     fun uklid(nechat: List<String> = emptyList()) = synchronized(ZAMEK) {
-        val v = nacti(VYDANO)
-        val drzet = nechat + nacti(STAV).seznam("hraje") + v.seznam("ted") +
-            (if (v.optBoolean("prevzato")) emptyList() else v.seznam("drive")) + STAV + VYDANO
+        val drzet = try {
+            nactiVydano().let { nechat + nactiStav() + it.ted + it.chranene } + STAV + VYDANO
+        } catch (e: IOException) { return@synchronized }
         slozka.listFiles()?.filter { it.name !in drzet }?.forEach { it.delete() }
+    }
+
+    /** Všechna celá videa ve složce, i ta, která už nehrají. */
+    fun videa(): List<String> = slozka.list()?.filter { it.endsWith(".mp4") } ?: emptyList()
+
+    private data class Vydano(val ted: List<String>, val drive: List<String>, val prevzato: Boolean) {
+        val chranene get() = if (prevzato) emptyList() else drive
     }
 
     private fun soubory(jmena: List<String>) = jmena.map { File(slozka, it) }.filter { it.isFile }
 
-    private fun zapis(soubor: String, obsah: JSONObject) {
-        val novy = File(slozka, "$soubor.novy")
-        novy.writeText(obsah.toString())
-        if (!novy.renameTo(File(slozka, soubor))) throw IOException("Seznam videí nejde uložit")
+    private fun nactiStav(): List<String> = nacti(STAV, emptyList()) { seznam("hraje") }
+
+    private fun nactiVydano() = nacti(VYDANO, Vydano(emptyList(), emptyList(), true)) {
+        Vydano(seznam("ted"), seznam("drive"), getBoolean("prevzato"))
     }
 
-    private fun nacti(soubor: String): JSONObject =
-        try { JSONObject(File(slozka, soubor).readText()) } catch (e: Exception) { JSONObject() }
+    /** Chybějící soubor = první spuštění. Nečitelný nebo neúplný = chyba. */
+    private fun <T> nacti(soubor: String, poprve: T, precti: JSONObject.() -> T): T {
+        val f = File(slozka, soubor)
+        if (!f.exists()) return poprve
+        return try { JSONObject(f.readText()).precti() } catch (e: JSONException) { throw IOException("Poškozený soubor $soubor", e) }
+    }
 
-    private fun JSONObject.seznam(klic: String): List<String> =
-        optJSONArray(klic)?.let { p -> (0 until p.length()).map { p.getString(it) } } ?: emptyList()
+    private fun JSONObject.seznam(klic: String): List<String> = getJSONArray(klic).let { p ->
+        (0 until p.length()).map { p.get(it) as? String ?: throw JSONException("$klic: čeká se text") }
+    }
+
+    private fun zapis(v: Vydano) =
+        zapis(VYDANO, JSONObject().put("ted", JSONArray(v.ted)).put("drive", JSONArray(v.drive)).put("prevzato", v.prevzato))
+
+    private fun zapis(soubor: String, obsah: JSONObject) {
+        val novy = File(slozka, "$soubor.novy")
+        FileOutputStream(novy).use {
+            it.write(obsah.toString().toByteArray())
+            it.fd.sync() // Projektor se vypíná i ze zásuvky. Bez tohohle by mohl zůstat prázdný soubor.
+        }
+        if (!novy.renameTo(File(slozka, soubor))) throw IOException("Seznam videí nejde uložit")
+    }
 
     companion object {
         private const val STAV = "stav.json"
@@ -93,8 +118,9 @@ class Synchronizace(
             JSONObject(sit.text(zdroj.nastaveni, "application/vnd.github.raw+json"))
         } catch (e: NenalezenoException) { throw IOException("Na GitHubu chybí nastaveni.json") }
 
-        val ted = seznam.hraje().map { it.name }
-        val chci = Vyber.vyber(soubory, nastaveni, ted.map(Video::nazev).toSet())
+        // null = seznam je poškozený. Pak se za hrající bere každé video v projektoru a seznam se zapíše znovu.
+        val ted = try { seznam.hraje().map { it.name } } catch (e: IOException) { null }
+        val chci = Vyber.vyber(soubory, nastaveni, (ted ?: seznam.videa()).map(Video::nazev).toSet())
         if (chci.isEmpty()) return Vysledek(false, "Na GitHubu není žádné video, hraje dál to poslední")
 
         val chybi = chci.filter { !File(slozka, it.soubor).isFile }
