@@ -21,6 +21,8 @@ do projektoru a řekne Projectivy, že se tapeta změnila. Android 6 a novějš�
 - Nečitelný `stav.json` nebo `vydano.json` je chyba, ne prázdný seznam. Nic se nemaže, dokud se evidence neobnoví.
 - Jiný obsah = jiné jméno souboru, jinak Projectivy přehrává starou verzi z paměti.
 - Služba pro Projectivy nikdy nečeká na internet.
+- GitHub dovolí bez přihlášení 60 dotazů na API za hodinu pro celou domácnost. Jedna kontrola = jeden dotaz, po chybě další pokus až za 15 minut.
+- Soubory jsou ve vnitřní složce aplikace a pro ostatní jen ke čtení. Do sdíleného úložiště projektor aplikaci nepustí (`EACCES`), i když emulátor ano.
 - Kontrola certifikátů se nevypíná. Android 6 nezná novější kořeny, proto jsou v `res/raw/koreny.pem`.
 
 ## Sestavení

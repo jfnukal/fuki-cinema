@@ -18,6 +18,13 @@ class Obrazovka : Activity() {
     private lateinit var nova: Button
     private var nabidka: Aktualizace.Nova? = null
     private var pracuje = false
+    private var dole: String? = null
+
+    /** Kontrola na pozadí obrazovce nic neříká, proto se stav čte znovu každé dvě vteřiny. */
+    private val obnova = object : Runnable { override fun run() { ukaz(dole); stav.postDelayed(this, 2_000) } }
+
+    override fun onResume() { super.onResume(); obnova.run() }
+    override fun onPause() { stav.removeCallbacks(obnova); super.onPause() }
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
@@ -57,7 +64,8 @@ class Obrazovka : Activity() {
         }.start()
     }
 
-    private fun ukaz(dole: String?) {
+    private fun ukaz(zprava: String?) {
+        dole = zprava
         val hraje = Kino.videa(this).joinToString { Video.popis(it.lastPathSegment!!) }.ifEmpty { "zatím nic" }
         stav.text = listOfNotNull("Hraje: $hraje", "Poslední kontrola: ${Kino.posledni(this)}",
             "Verze aplikace: ${BuildConfig.VERSION_NAME}", dole).joinToString("\n")

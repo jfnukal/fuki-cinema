@@ -19,6 +19,10 @@ import javax.net.ssl.X509TrustManager
 
 class NenalezenoException(url: String) : IOException("Nenalezeno: $url")
 
+/** Bez přihlášení dovolí GitHub z jedné domácnosti 60 dotazů za hodinu. */
+class LimitException(minut: Long?) : IOException("GitHub teď nepřijímá další dotazy, " +
+    (minut?.let { "uvolní se asi za $it min" } ?: "zkusí se to znovu později"))
+
 /**
  * Stahování. Android 6 nezná novější kořenové certifikáty (hlavně ISRG Root X1),
  * proto si je aplikace nese s sebou (res/raw/koreny.pem). Kontrola certifikátu se nevypíná nikdy.
@@ -39,15 +43,18 @@ class Sit(korenyPem: String, iSystemove: Boolean = true) {
         } finally { s.disconnect() }
     }
 
-    /** Všechny soubory vydání. Když vydání není, vrátí null. */
+    /** Všechny soubory vydání. Když vydání není, vrátí null. Běžně stačí jediný dotaz. */
     fun vydani(zdroj: Zdroj, znacka: String): JSONArray? {
-        val id = try { JSONObject(text(zdroj.vydani(znacka))).getLong("id") } catch (e: NenalezenoException) { return null }
-        val vse = JSONArray()
+        val v = try { JSONObject(text(zdroj.vydani(znacka))) } catch (e: NenalezenoException) { return null }
+        val vse = v.getJSONArray("assets")
+        if (vse.length() < Zdroj.NA_STRANU) return vse
+        // Dlouhý seznam by mohl být useknutý, proto se přečte po stránkách.
+        val cely = JSONArray()
         var strana = 1
         while (true) {
-            val cast = JSONArray(text(zdroj.soubory(id, strana++)))
-            for (i in 0 until cast.length()) vse.put(cast.get(i))
-            if (cast.length() < Zdroj.NA_STRANU) return vse
+            val cast = JSONArray(text(zdroj.soubory(v.getLong("id"), strana++)))
+            for (k in 0 until cast.length()) cely.put(cast.get(k))
+            if (cast.length() < Zdroj.NA_STRANU) return cely
         }
     }
 
@@ -88,6 +95,8 @@ class Sit(korenyPem: String, iSystemove: Boolean = true) {
             cast.delete()
             throw IOException("Stažený soubor nesouhlasí s otiskem, zahozen")
         }
+        // Otevírá ho jiná aplikace: video Projectivy, novou verzi instalátor Androidu.
+        if (!cast.setReadable(true, false)) throw IOException("Soubor nejde zpřístupnit: ${cil.name}")
         if (!cast.renameTo(cil)) throw IOException("Soubor nejde uložit: ${cil.name}")
     }
 
@@ -108,7 +117,14 @@ class Sit(korenyPem: String, iSystemove: Boolean = true) {
     private fun over(s: HttpURLConnection, url: String) {
         val kod = s.responseCode
         if (kod == 404) throw NenalezenoException(url)
+        if (kod == 429 || kod == 403 && s.getHeaderField("X-RateLimit-Remaining") == "0") throw LimitException(zaKolikMinut(s))
         if (kod !in 200..299) throw IOException("Server odpověděl $kod")
+    }
+
+    /** Počítá se z hodin GitHubu, ne projektoru. */
+    private fun zaKolikMinut(s: HttpURLConnection): Long? {
+        val konec = s.getHeaderField("X-RateLimit-Reset")?.toLongOrNull() ?: return null
+        return if (s.date == 0L) null else ((konec - s.date / 1000) / 60 + 1).coerceIn(1, 60)
     }
 
     private class Spojeny(val a: X509TrustManager, val b: X509TrustManager) : X509TrustManager {
