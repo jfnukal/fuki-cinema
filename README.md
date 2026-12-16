@@ -26,6 +26,11 @@ Pro vyprázdnění seznamu odeber všechny klipy a ponech vydání `videa`.
 Jen jedna tapeta: v `nastaveni.json` napiš `"jen": "Storm"`. Zpět na všechny: `"jen": null`.
 Menší verze pro vypnuté 4K (nepovinná): `Storm-1080p.mp4`.
 
+Video ke konkrétní kartě: `"karty": { "HDMI 3": "Tunel" }`. Klíč je název karty nebo balíček aplikace, hodnota název videa bez přípony.
+Takové video hraje, jen když je karta vybraná. Platí pro aplikaci Fuki Kino, Overflight ho střídá s ostatními.
+
+Původní scény a zadání pro další jsou ve složce [`sceny`](sceny/README.md). Aplikace do projektoru: [`aplikace`](aplikace/README.md).
+
 ## Projektor (jen jednou)
 
 Overflight → adresa zdroje:

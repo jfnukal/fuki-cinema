@@ -1,5 +1,11 @@
 {
   "jen": null,
   "vypnute": [],
-  "popisky": {}
+  "popisky": {},
+  "karty": {
+    "com.plexapp.android": "Kinosal",
+    "YouTube": "Dest",
+    "HDMI 3": "Tunel",
+    "Xbox": "Tunel"
+  }
 }
