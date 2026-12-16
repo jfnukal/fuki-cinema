@@ -10,12 +10,14 @@ import android.content.IntentFilter
 import android.content.ServiceConnection
 import android.net.Uri
 import android.os.IBinder
+import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
+import org.junit.Assume.assumeNoException
 import org.junit.Test
 import org.junit.runner.RunWith
 import tv.projectivy.plugin.wallpaperprovider.api.Event
@@ -49,14 +51,32 @@ class NaZarizeniTest {
         return sluzba!!
     }
 
+    /** Servery GitHubu mají společnou adresu, limit dotazů tam občas vyčerpá někdo cizí. Pak se zkouška přeskočí. */
+    private fun naSkutecnemGitHubu(co: () -> Unit) = try { co() } catch (e: LimitException) { assumeNoException(e) }
+
     /** Skutečný GitHub: zabezpečené spojení i stažení souboru z vydání přes přesměrování. Jen s vlastními certifikáty. */
-    @Test fun stahneZeSkutecnehoGitHubu() {
+    @Test fun stahneZeSkutecnehoGitHubu() = naSkutecnemGitHubu {
         val sit = Sit(c.resources.openRawResource(R.raw.koreny).use { it.readBytes().toString(Charsets.UTF_8) }, iSystemove = false)
         val vydani = JSONObject(sit.text("https://api.github.com/repos/cli/cli/releases/latest")).getJSONArray("assets")
         val s = (0 until vydani.length()).map { vydani.getJSONObject(it) }.filter { Vyber.otisk(it) != null }.minByOrNull { it.getLong("size") }!!
         val cil = File(c.cacheDir, "zkouska.bin").apply { delete() }
         sit.stahni(s.getString("browser_download_url"), cil, s.getLong("size"), Vyber.otisk(s)!!)
         assertEquals(s.getLong("size"), cil.length())
+    }
+
+    /** Přečte soubor pod jiným uživatelem Androidu, jako to dělá Projectivy. Zkušební balíček je samostatná aplikace. */
+    private fun jinaAplikacePrecte(f: File): String {
+        val jina = InstrumentationRegistry.getInstrumentation().context.packageName
+        assertNotEquals(c.applicationInfo.uid, InstrumentationRegistry.getInstrumentation().context.applicationInfo.uid)
+        val ven = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand("run-as $jina cat ${f.path}")
+        return ParcelFileDescriptor.AutoCloseInputStream(ven).use { it.readBytes().toString(Charsets.ISO_8859_1) }
+    }
+
+    /** Skutečná nová verze aplikace z GitHubu: stáhne se, projde kontrolou a instalátor ji přečte. */
+    @Test fun pripraviNovouVerziAplikace() = naSkutecnemGitHubu {
+        val nova = Aktualizace.najdi(Kino.sit(c).vydani(Zdroj(), Zdroj.APLIKACE), 0)!!
+        val apk = File(Aktualizace.priprav(c, nova).data!!.path!!)
+        assertEquals(nova.velikost, jinaAplikacePrecte(apk).length.toLong())
     }
 
     /** Celá cesta: Projectivy dostane náhradní pozadí, pak první video, pak po výměně druhé. */
@@ -66,7 +86,7 @@ class NaZarizeniTest {
         planovac.cancelAll()
         for (id in listOf(Kino.PRAVIDELNE, Kino.HNED)) planovac.schedule(
             JobInfo.Builder(id, ComponentName(c, Kontrola::class.java)).setMinimumLatency(TimeUnit.DAYS.toMillis(1)).build())
-        val slozka = Kino.slozka(c)!!
+        val slozka = Kino.slozka(c)
         slozka.deleteRecursively()
         val sluzba = pripoj()
         assertEquals(WallpaperType.DRAWABLE, sluzba.getWallpapers(Event.TimeElapsed).single().type)
@@ -92,6 +112,8 @@ class NaZarizeniTest {
             assertEquals(WallpaperType.VIDEO, prvni.type)
             assertEquals("Zkouska", prvni.title)
             assertEquals("prvni", File(Uri.parse(prvni.uri).path!!).readText())
+            assertEquals("video otevře i jiná aplikace", "prvni", jinaAplikacePrecte(File(Uri.parse(prvni.uri).path!!)))
+            assertEquals("záznamy aplikace ne", "", jinaAplikacePrecte(File(slozka, "stav.json")))
             cekejZprav(1)
 
             assertTrue(Kino.posledni(c), Kino.zkontroluj(c, Zdroj(g.api), c.packageName))
