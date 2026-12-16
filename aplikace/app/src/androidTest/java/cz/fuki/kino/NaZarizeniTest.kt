@@ -8,6 +8,7 @@ import android.content.IntentFilter
 import android.content.ServiceConnection
 import android.net.Uri
 import android.os.IBinder
+import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.json.JSONArray
@@ -25,6 +26,7 @@ import java.net.ServerSocket
 import java.security.MessageDigest
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 /** Zkoušky na Androidu 6, stejném jako v projektoru. */
 @RunWith(AndroidJUnit4::class)
@@ -51,7 +53,7 @@ class NaZarizeniTest {
         val vydani = JSONObject(sit.text("https://api.github.com/repos/cli/cli/releases/latest")).getJSONArray("assets")
         val s = (0 until vydani.length()).map { vydani.getJSONObject(it) }.filter { Vyber.otisk(it) != null }.minByOrNull { it.getLong("size") }!!
         val cil = File(c.cacheDir, "zkouska.bin").apply { delete() }
-        sit.stahni(s.getString("browser_download_url"), cil, s.getLong("size"), Vyber.otisk(s))
+        sit.stahni(s.getString("browser_download_url"), cil, s.getLong("size"), Vyber.otisk(s)!!)
         assertEquals(s.getLong("size"), cil.length())
     }
 
@@ -62,33 +64,43 @@ class NaZarizeniTest {
         val sluzba = pripoj()
         assertEquals(WallpaperType.DRAWABLE, sluzba.getWallpapers(Event.TimeElapsed).single().type)
 
-        val ohlaseno = CountDownLatch(1)
+        // Zprávy chytá zkouška místo Projectivy. Sama žádnou neposílá.
+        val zprav = AtomicInteger()
+        fun cekejZprav(kolik: Int) {
+            val konec = SystemClock.uptimeMillis() + 10_000
+            while (zprav.get() < kolik && SystemClock.uptimeMillis() < konec) SystemClock.sleep(50)
+            SystemClock.sleep(1_500) // případná zpráva navíc
+            assertEquals(kolik, zprav.get())
+        }
         c.registerReceiver(object : BroadcastReceiver() {
             override fun onReceive(x: Context, i: Intent) {
-                if (i.getStringExtra(WallpaperProviderContract.EXTRA_PROVIDER_ID) == c.getString(R.string.uuid)) ohlaseno.countDown()
+                if (i.getStringExtra(WallpaperProviderContract.EXTRA_PROVIDER_ID) == c.getString(R.string.uuid)) zprav.incrementAndGet()
             }
         }, IntentFilter(WallpaperProviderContract.ACTION_WALLPAPER_PROVIDER_UPDATED))
 
         NahradniGitHub().use { g ->
             g.video = "prvni".toByteArray()
-            assertTrue(Kino.posledni(c), Kino.zkontroluj(c, Zdroj(g.api)))
+            assertTrue(Kino.posledni(c), Kino.zkontroluj(c, Zdroj(g.api), c.packageName))
             val prvni = sluzba.getWallpapers(Event.TimeElapsed).single()
             assertEquals(WallpaperType.VIDEO, prvni.type)
             assertEquals("Zkouska", prvni.title)
             assertEquals("prvni", File(Uri.parse(prvni.uri).path!!).readText())
+            cekejZprav(1)
+
+            assertTrue(Kino.posledni(c), Kino.zkontroluj(c, Zdroj(g.api), c.packageName))
+            cekejZprav(1) // beze změny se nic nehlásí
 
             g.video = "druhe".toByteArray()
-            assertTrue(Kino.posledni(c), Kino.zkontroluj(c, Zdroj(g.api)))
+            assertTrue(Kino.posledni(c), Kino.zkontroluj(c, Zdroj(g.api), c.packageName))
             val druhe = sluzba.getWallpapers(Event.TimeElapsed).single()
             assertNotEquals(prvni.uri, druhe.uri)
             assertEquals("druhe", File(Uri.parse(druhe.uri).path!!).readText())
+            cekejZprav(2)
         }
         // Bez sítě hraje dál poslední video.
-        assertFalse(Kino.zkontroluj(c, Zdroj("http://127.0.0.1:1")))
+        assertFalse(Kino.zkontroluj(c, Zdroj("http://127.0.0.1:1"), c.packageName))
         assertEquals(WallpaperType.VIDEO, sluzba.getWallpapers(Event.TimeElapsed).single().type)
-
-        Kino.ohlas(c, c.packageName)
-        assertTrue(ohlaseno.await(10, TimeUnit.SECONDS))
+        cekejZprav(2) // po chybě také ne
     }
 
     private class NahradniGitHub : AutoCloseable {

@@ -58,7 +58,7 @@ class Obrazovka : Activity() {
     }
 
     private fun ukaz(dole: String?) {
-        val hraje = Kino.videa(this).joinToString { it.lastPathSegment!!.substringBefore('.') }.ifEmpty { "zatím nic" }
+        val hraje = Kino.videa(this).joinToString { Video.popis(it.lastPathSegment!!) }.ifEmpty { "zatím nic" }
         stav.text = listOfNotNull("Hraje: $hraje", "Poslední kontrola: ${Kino.posledni(this)}",
             "Verze aplikace: ${BuildConfig.VERSION_NAME}", dole).joinToString("\n")
         nova.text = nabidka?.let { "Nainstalovat novou verzi 0.${it.cislo}" } ?: ""

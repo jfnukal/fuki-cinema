@@ -18,12 +18,18 @@ class Seznam(private val slozka: File) {
         if (!novy.renameTo(File(slozka, SOUBOR))) throw IOException("Seznam videí nejde uložit")
     }
 
+    /** Platí seznam už tak dlouho, že si Projectivy ten předchozí nemůže pamatovat? */
+    fun jeUstaleny(): Boolean = Math.abs(System.currentTimeMillis() - File(slozka, SOUBOR).lastModified()) > HODINA
+
     private fun nacti(klic: String): List<String> = try {
         val p = JSONObject(File(slozka, SOUBOR).readText()).getJSONArray(klic)
         (0 until p.length()).map { p.getString(it) }
     } catch (e: Exception) { emptyList() }
 
-    companion object { const val SOUBOR = "stav.json" }
+    companion object {
+        const val SOUBOR = "stav.json"
+        private const val HODINA = 3_600_000L
+    }
 }
 
 /**
@@ -46,16 +52,22 @@ class Synchronizace(
         if (!slozka.isDirectory && !slozka.mkdirs()) throw IOException("Složka pro videa nejde vytvořit")
         val soubory = sit.vydani(zdroj, Zdroj.VIDEA)
             ?: return Vysledek(false, "Na GitHubu zatím není vydání s videi")
+        // Chybějící nastavení je chyba. Prázdné by potichu zapnulo vypnutá videa.
         val nastaveni = try {
             JSONObject(sit.text(zdroj.nastaveni, "application/vnd.github.raw+json"))
-        } catch (e: NenalezenoException) { JSONObject() }
+        } catch (e: NenalezenoException) { throw IOException("Na GitHubu chybí nastaveni.json") }
 
         val ted = seznam.hraje().map { it.name }
-        val chci = Vyber.vyber(soubory, nastaveni, ted.map { it.substringBefore('.') }.toSet())
+        val chci = Vyber.vyber(soubory, nastaveni, ted.map(Video::nazev).toSet())
         if (chci.isEmpty()) return Vysledek(false, "Na GitHubu není žádné video, hraje dál to poslední")
 
         val chybi = chci.filter { !File(slozka, it.soubor).isFile }
+        // Uklidit dřív, než se měří místo. Opuštěné stahování by jinak blokovalo každý další pokus.
+        val drzet = ted + chci.map { it.soubor } + chybi.map { it.soubor + ".part" }
+        uklid(drzet + seznam.predchozi())
         val potreba = chybi.sumOf { it.velikost - File(slozka, it.soubor + ".part").length() }
+        // Předchozí sada ustoupí, jen když je potřeba místo a nikdo ji už nemůže přehrávat.
+        if (chybi.isNotEmpty() && volno() < potreba + REZERVA && seznam.jeUstaleny()) uklid(drzet)
         if (chybi.isNotEmpty() && volno() < potreba + REZERVA) {
             throw IOException("Málo místa: chybí ${(potreba + REZERVA - volno()) / 1_000_000 + 1} MB")
         }
@@ -65,7 +77,7 @@ class Synchronizace(
         val zmena = nove != ted
         if (zmena) seznam.uloz(nove, ted)
         uklid(nove + seznam.predchozi())
-        return Vysledek(zmena, if (zmena) "Nová videa: ${chci.joinToString { it.jmeno }}" else "Vše aktuální")
+        return Vysledek(zmena, if (zmena) "Nová videa: ${chci.joinToString { Video.popis(it.soubor) }}" else "Vše aktuální")
     }
 
     /** Předchozí sada zůstává: Projectivy si starý seznam ještě chvíli pamatuje. */

@@ -20,7 +20,7 @@ class Tapety : Service() {
             Kino.naplanuj(applicationContext)
             val videa = Kino.videa(applicationContext)
             if (videa.isEmpty()) return listOf(Wallpaper(nahradni(), WallpaperType.DRAWABLE))
-            return videa.map { Wallpaper(it.toString(), WallpaperType.VIDEO, title = it.lastPathSegment?.substringBefore('.')) }
+            return videa.map { Wallpaper(it.toString(), WallpaperType.VIDEO, title = it.lastPathSegment?.let(Video::popis)) }
         }
 
         // Aplikace nemá nic, co by se zálohovalo s nastavením Projectivy.

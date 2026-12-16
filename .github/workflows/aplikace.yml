@@ -36,8 +36,10 @@ jobs:
           profile: tv_1080p
           disable-animations: true
           script: gradle -p aplikace connectedDebugAndroidTest --console=plain
+      # Klíč dostane jen sloučený kód. Sestavení z návrhu je vždy zkušební.
       - name: Připravit podpisový klíč
         id: klic
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         env:
           KLIC: ${{ secrets.FUKI_KINO_KLIC }}
         run: |
@@ -50,7 +52,7 @@ jobs:
       - name: Sestavit aplikaci
         env:
           KLIC_SOUBOR: ${{ steps.klic.outputs.soubor }}
-          KLIC_HESLO: ${{ secrets.FUKI_KINO_HESLO }}
+          KLIC_HESLO: ${{ steps.klic.outputs.soubor && secrets.FUKI_KINO_HESLO }}
         run: |
           gradle -p aplikace assembleRelease --console=plain
           mkdir -p ven && cp aplikace/app/build/outputs/apk/release/app-release.apk "ven/fuki-kino-$CISLO_VERZE.apk"

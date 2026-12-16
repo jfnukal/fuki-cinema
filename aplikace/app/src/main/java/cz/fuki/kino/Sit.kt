@@ -55,7 +55,7 @@ class Sit(korenyPem: String, iSystemove: Boolean = true) {
      * Stáhne soubor do [cil]. Přerušené stahování naváže. Na místo ho dá, až když sedí velikost i otisk,
      * takže poškozené video se k Projectivy nikdy nedostane.
      */
-    fun stahni(url: String, cil: File, velikost: Long, sha256: String?, stop: () -> Boolean = { false }) {
+    fun stahni(url: String, cil: File, velikost: Long, sha256: String, stop: () -> Boolean = { false }) {
         val cast = File(cil.path + ".part")
         if (cast.length() > velikost) cast.delete()
         if (cast.length() < velikost) {
@@ -84,7 +84,7 @@ class Sit(korenyPem: String, iSystemove: Boolean = true) {
             } finally { s.disconnect() }
         }
         if (cast.length() < velikost) throw IOException("Stahování není celé, příště naváže")
-        if (cast.length() != velikost || (sha256 != null && otisk(cast) != sha256)) {
+        if (cast.length() != velikost || otisk(cast) != sha256) {
             cast.delete()
             throw IOException("Stažený soubor nesouhlasí s otiskem, zahozen")
         }
