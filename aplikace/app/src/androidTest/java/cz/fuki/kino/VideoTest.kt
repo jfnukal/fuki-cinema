@@ -25,7 +25,7 @@ class VideoTest {
         cekej("Kinosal"); i.sendKeyDownUpSync(22); cekej("Tunel")
         SystemClock.sleep(5000); assertEquals("video listku se opakuje", "Tunel", hraje())
         i.sendKeyDownUpSync(22); cekej("More"); cekej("Dest"); cekej("More") // vadne se preskoci
-        i.sendKeyDownUpSync(3); SystemClock.sleep(1500); assertNull("na pozadi nehraje", hraje())
+        i.startActivitySync(Intent(c, Obrazovka::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); SystemClock.sleep(2500); assertNull("na pozadi nehraje", hraje())
         i.runOnMainSync { p.finish() }
     }
 }
