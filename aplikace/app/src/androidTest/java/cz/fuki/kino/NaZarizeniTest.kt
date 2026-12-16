@@ -10,6 +10,7 @@ import android.content.IntentFilter
 import android.content.ServiceConnection
 import android.net.Uri
 import android.os.IBinder
+import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -59,6 +60,21 @@ class NaZarizeniTest {
         assertEquals(s.getLong("size"), cil.length())
     }
 
+    /** Přečte soubor pod jiným uživatelem Androidu, jako to dělá Projectivy. Zkušební balíček je samostatná aplikace. */
+    private fun jinaAplikacePrecte(f: File): String {
+        val jina = InstrumentationRegistry.getInstrumentation().context.packageName
+        assertNotEquals(c.applicationInfo.uid, InstrumentationRegistry.getInstrumentation().context.applicationInfo.uid)
+        val ven = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand("run-as $jina cat ${f.path}")
+        return ParcelFileDescriptor.AutoCloseInputStream(ven).use { it.readBytes().toString(Charsets.ISO_8859_1) }
+    }
+
+    /** Skutečná nová verze aplikace z GitHubu: stáhne se, projde kontrolou a instalátor ji přečte. */
+    @Test fun pripraviNovouVerziAplikace() {
+        val nova = Aktualizace.najdi(Kino.sit(c).vydani(Zdroj(), Zdroj.APLIKACE), 0)!!
+        val apk = File(Aktualizace.priprav(c, nova).data!!.path!!)
+        assertEquals(nova.velikost, jinaAplikacePrecte(apk).length.toLong())
+    }
+
     /** Celá cesta: Projectivy dostane náhradní pozadí, pak první video, pak po výměně druhé. */
     @Test fun vymenaVideaDojdeAzKProjectivy() {
         // Kontroly na pozadí by sem míchaly skutečný GitHub. Místa v plánovači obsadí úlohy na zítra.
@@ -66,7 +82,7 @@ class NaZarizeniTest {
         planovac.cancelAll()
         for (id in listOf(Kino.PRAVIDELNE, Kino.HNED)) planovac.schedule(
             JobInfo.Builder(id, ComponentName(c, Kontrola::class.java)).setMinimumLatency(TimeUnit.DAYS.toMillis(1)).build())
-        val slozka = Kino.slozka(c)!!
+        val slozka = Kino.slozka(c)
         slozka.deleteRecursively()
         val sluzba = pripoj()
         assertEquals(WallpaperType.DRAWABLE, sluzba.getWallpapers(Event.TimeElapsed).single().type)
@@ -92,6 +108,8 @@ class NaZarizeniTest {
             assertEquals(WallpaperType.VIDEO, prvni.type)
             assertEquals("Zkouska", prvni.title)
             assertEquals("prvni", File(Uri.parse(prvni.uri).path!!).readText())
+            assertEquals("video otevře i jiná aplikace", "prvni", jinaAplikacePrecte(File(Uri.parse(prvni.uri).path!!)))
+            assertEquals("záznamy aplikace ne", "", jinaAplikacePrecte(File(slozka, "stav.json")))
             cekejZprav(1)
 
             assertTrue(Kino.posledni(c), Kino.zkontroluj(c, Zdroj(g.api), c.packageName))

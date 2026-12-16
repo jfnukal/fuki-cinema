@@ -24,7 +24,7 @@ object Aktualizace {
 
     /** Stáhne instalační soubor a vrátí okno Androidu, které se má otevřít. */
     fun priprav(c: Context, n: Nova): Intent {
-        val slozka = c.getExternalFilesDir("aplikace") ?: throw IOException("Úložiště projektoru není dostupné")
+        val slozka = Kino.slozka(c, "aplikace")
         val apk = File(slozka, "fuki-kino-${n.cislo}.apk")
         slozka.listFiles()?.filter { !it.name.startsWith(apk.name) }?.forEach { it.delete() }
         if (!apk.isFile || Sit.otisk(apk) != n.sha256) {

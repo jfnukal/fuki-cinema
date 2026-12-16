@@ -8,7 +8,6 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Environment
 import tv.projectivy.plugin.wallpaperprovider.api.WallpaperProviderContract
 import java.io.File
 import java.io.IOException
@@ -25,24 +24,30 @@ object Kino {
 
     fun sit(c: Context) = Sit(c.resources.openRawResource(R.raw.koreny).use { it.readBytes().toString(Charsets.UTF_8) })
 
-    /** Sdílené úložiště, protože videa otevírá Projectivy, ne tahle aplikace. */
-    fun slozka(c: Context): File? =
-        c.getExternalFilesDir("videa")?.takeIf { Environment.getExternalStorageState(it) == Environment.MEDIA_MOUNTED }
+    /**
+     * Vnitřní složka aplikace, do které smějí ostatní aplikace nahlédnout. Jednotlivé soubory jim zpřístupní
+     * až [Sit.stahni]. Sdílené úložiště nejde: projektor do něj aplikaci nepustil (EACCES), i když by měl.
+     */
+    fun slozka(c: Context, jmeno: String = "videa"): File {
+        val s = File(c.filesDir, jmeno)
+        if (!s.isDirectory && !s.mkdirs()) throw IOException("Složka $jmeno nejde vytvořit")
+        s.setExecutable(true, false)
+        return s
+    }
 
     /** Videa pro Projectivy. Zapíše si, co předalo, aby se to nesmazalo pod rukama. */
-    fun predej(c: Context): List<Uri> = slozka(c)?.let { Seznam(it).predej().map(Uri::fromFile) } ?: emptyList()
+    fun predej(c: Context): List<Uri> = Seznam(slozka(c)).predej().map(Uri::fromFile)
 
     /** Jen k zobrazení. */
     fun videa(c: Context): List<Uri> = try {
-        slozka(c)?.let { Seznam(it).hraje().map(Uri::fromFile) } ?: emptyList()
+        Seznam(slozka(c)).hraje().map(Uri::fromFile)
     } catch (e: IOException) { emptyList() }
 
     /** Jedna kontrola GitHubu. Nikdy nevyhodí chybu, jen ji zapíše pro obrazovku aplikace. */
     fun zkontroluj(c: Context, zdroj: Zdroj = Zdroj(), komu: String = PROJECTIVY, stop: () -> Boolean = { false }): Boolean {
         var vporadku = false
         val zprava = try {
-            val s = slozka(c) ?: throw IllegalStateException("Úložiště projektoru není dostupné")
-            val v = Synchronizace(s, sit(c), zdroj).spust(stop)
+            val v = Synchronizace(slozka(c), sit(c), zdroj).spust(stop)
             if (v.zmena) ohlas(c, komu)
             vporadku = true
             v.zprava

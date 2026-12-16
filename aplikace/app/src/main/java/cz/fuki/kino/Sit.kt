@@ -88,6 +88,8 @@ class Sit(korenyPem: String, iSystemove: Boolean = true) {
             cast.delete()
             throw IOException("Stažený soubor nesouhlasí s otiskem, zahozen")
         }
+        // Otevírá ho jiná aplikace: video Projectivy, novou verzi instalátor Androidu.
+        if (!cast.setReadable(true, false)) throw IOException("Soubor nejde zpřístupnit: ${cil.name}")
         if (!cast.renameTo(cil)) throw IOException("Soubor nejde uložit: ${cil.name}")
     }
 
