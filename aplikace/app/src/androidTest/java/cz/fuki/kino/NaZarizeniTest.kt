@@ -99,14 +99,15 @@ class NaZarizeniTest {
         assertTrue(nalezeno.any { it.activityInfo.packageName == c.packageName })
         for (soubor in listOf(R.xml.appfilter, R.xml.drawable)) {
             val x = c.resources.getXml(soubor)
-            var polozek = 0
+            val jmena = HashSet<String>()
             while (x.next() != XmlPullParser.END_DOCUMENT) {
                 if (x.eventType != XmlPullParser.START_TAG || x.name != "item") continue
                 val jmeno = x.getAttributeValue(null, "drawable")
                 assertNotEquals(jmeno, 0, c.resources.getIdentifier(jmeno, "drawable", c.packageName))
-                polozek++
+                jmena += jmeno
             }
-            assertTrue(polozek >= VyberListku.LISTKY.size)
+            // Projectivy ve svém přehledu nabízí jen to, co je v appfilter.xml. Chyběl tam Xbox.
+            assertEquals(VyberListku.LISTKY.map { (_, o) -> c.resources.getResourceEntryName(o) }.toSet(), jmena)
         }
     }
 
