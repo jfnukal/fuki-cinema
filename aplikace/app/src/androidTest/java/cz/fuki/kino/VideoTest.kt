@@ -13,6 +13,7 @@ import java.io.File
 class VideoTest {
     private val i = InstrumentationRegistry.getInstrumentation(); private val c = i.targetContext
     @Test fun stridaAMeniPodleListku() {
+        i.setInTouchMode(false)
         for (p in listOf("volby", "pojistka", "kino")) c.getSharedPreferences(p, Context.MODE_PRIVATE).edit().clear().commit()
         val s = Kino.slozka(c)
         Seznam(s).uloz(listOf("More", "Dest", "Kinosal", "Tunel").map { j -> "$j.000000000000.mp4".also { File(s, it).writeBytes(File("/data/local/tmp/fuki-videa/$j.mp4").readBytes()) } } + File(s, "Vadne.000000000000.mp4").apply { writeText("nic") }.name)
