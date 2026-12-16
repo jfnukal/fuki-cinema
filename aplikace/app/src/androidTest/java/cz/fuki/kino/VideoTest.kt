@@ -17,7 +17,7 @@ class VideoTest {
         val s = Kino.slozka(c)
         Seznam(s).uloz(listOf("More", "Dest", "Kinosal", "Tunel").map { j -> "$j.000000000000.mp4".also { File(s, it).writeBytes(File("/data/local/tmp/fuki-videa/$j.mp4").readBytes()) } } + File(s, "Vadne.000000000000.mp4").apply { writeText("nic") }.name)
         c.getSharedPreferences("kino", Context.MODE_PRIVATE).edit().putString("karty", JSONObject(mapOf("complexappandroid" to "Kinosal", "hdmi3" to "Tunel")).toString()).commit()
-        Volby(c).stridani = 0
+        Volby(c).stridani = 0; PlochaTest.bezKontrol(c)
         val p = i.startActivitySync(Intent(c, Plocha::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as Plocha
         fun hraje(): String? { var v: String? = null; i.runOnMainSync { v = p.video.hraje?.let { Video.popis(it.lastPathSegment!!) } }; return v }
         fun cekej(co: String, s: Int = 12) { val k = SystemClock.uptimeMillis() + s * 1000; while (hraje() != co) { assertTrue("ceka $co, hraje ${hraje()}", SystemClock.uptimeMillis() < k); SystemClock.sleep(100) }; android.util.Log.w("FukiKino", "hraje $co") }
