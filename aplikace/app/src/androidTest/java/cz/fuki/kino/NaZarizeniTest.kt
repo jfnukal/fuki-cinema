@@ -1,5 +1,7 @@
 package cz.fuki.kino
 
+import android.app.job.JobInfo
+import android.app.job.JobScheduler
 import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
@@ -59,6 +61,11 @@ class NaZarizeniTest {
 
     /** Celá cesta: Projectivy dostane náhradní pozadí, pak první video, pak po výměně druhé. */
     @Test fun vymenaVideaDojdeAzKProjectivy() {
+        // Kontroly na pozadí by sem míchaly skutečný GitHub. Místa v plánovači obsadí úlohy na zítra.
+        val planovac = c.getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler
+        planovac.cancelAll()
+        for (id in listOf(Kino.PRAVIDELNE, Kino.HNED)) planovac.schedule(
+            JobInfo.Builder(id, ComponentName(c, Kontrola::class.java)).setMinimumLatency(TimeUnit.DAYS.toMillis(1)).build())
         val slozka = Kino.slozka(c)!!
         slozka.deleteRecursively()
         val sluzba = pripoj()

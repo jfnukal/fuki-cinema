@@ -19,8 +19,8 @@ import java.util.concurrent.TimeUnit
 /** Společné věci aplikace: kde leží videa, kdy se kontroluje, jak se o změně dozví Projectivy. */
 object Kino {
     const val PROJECTIVY = "com.spocky.projengmenu"
-    private const val PRAVIDELNE = 1
-    private const val HNED = 2
+    internal const val PRAVIDELNE = 1
+    internal const val HNED = 2
 
     fun sit(c: Context) = Sit(c.resources.openRawResource(R.raw.koreny).use { it.readBytes().toString(Charsets.UTF_8) })
 
