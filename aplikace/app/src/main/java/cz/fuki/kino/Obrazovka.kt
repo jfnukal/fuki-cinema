@@ -1,23 +1,28 @@
 package cz.fuki.kino
 
 import android.app.Activity
-import android.graphics.Color
-import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.StateListDrawable
+import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 
-/** Jediná obrazovka: co hraje, kdy se kontrolovalo, dvě tlačítka. */
+/** Nastavení: vlevo co hraje a kdy se kontrolovalo, vpravo tlačítka. Otevře se, i kdyby plocha nefungovala. */
 class Obrazovka : Activity() {
+    private lateinit var v: Vzhled
+    private lateinit var volby: Volby
     private lateinit var stav: TextView
     private lateinit var hned: Button
     private lateinit var nova: Button
+    private lateinit var plex: Button
+    private lateinit var karty: Button
     private var nabidka: Aktualizace.Nova? = null
     private var pracuje = false
     private var dole: String? = null
@@ -37,22 +42,37 @@ class Obrazovka : Activity() {
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
-        val p = (resources.displayMetrics.widthPixels * 0.06f).toInt()
-        stav = TextView(this).apply { textSize = 20f; setTextColor(Color.rgb(214, 220, 228)); setLineSpacing(0f, 1.35f) }
-        hned = tlacitko("Zkontrolovat teď") { prace("Kontroluji GitHub…") { Kino.zkontroluj(applicationContext); hledejNovou() } }
-        nova = tlacitko("") { nabidka?.let { n -> prace("Stahuji novou verzi…") {
+        v = Vzhled(this)
+        volby = Volby(this)
+        stav = v.text(32, Vzhled.TLUMENA).apply { setLineSpacing(0f, 1.45f) }
+        nova = v.tlacitko("") { nabidka?.let { n -> prace("Stahuji novou verzi…") {
             val okno = Aktualizace.priprav(applicationContext, n)
             runOnUiThread { startActivity(okno) }
         } } }
-        setContentView(LinearLayout(this).apply {
+        hned = v.tlacitko("Zkontrolovat teď") { prace("Kontroluji GitHub…") { Kino.zkontroluj(applicationContext); hledejNovou() } }
+        plex = v.tlacitko("") {
+            if (volby.plexKlic.isEmpty()) startActivity(Intent(this, PresPlex::class.java))
+            else { Plex(Kino.sit(this), volby).odhlas(); ukaz("Plex je odpojený") }
+        }
+        karty = v.tlacitko("") { volby.podleKarty = !volby.podleKarty; ukaz(dole) }
+        val tlacitka = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            for (t in listOf(nova, hned, v.tlacitko("Otevřít plochu Kino") { startActivity(Intent(context, Plocha::class.java)) },
+                v.tlacitko("Nastavit z telefonu") { startActivity(Intent(context, PresTelefon::class.java)) }, plex, karty)) {
+                addView(t, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = v.px(20) })
+            }
+        }
+        setContentView(LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(p, p / 2, p, p / 2)
+            setPadding(v.px(120), v.px(60), v.px(120), v.px(60))
             setBackgroundResource(R.drawable.nahradni)
-            addView(TextView(context).apply { text = "Fuki Kino"; textSize = 44f; setTextColor(Color.WHITE) })
-            addView(stav, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = p / 4; bottomMargin = p / 3 })
-            addView(hned)
-            addView(nova)
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(v.text(88, tucne = true, co = "Fuki Kino"))
+                addView(stav, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = v.px(36) })
+                addView(v.text(24, Vzhled.TLUMENA, co = "Počasí: Open-Meteo.com"), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = v.px(50) })
+            }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { rightMargin = v.px(80) })
+            addView(ScrollView(context).apply { isVerticalScrollBarEnabled = false; addView(tlacitka) }, LinearLayout.LayoutParams(v.px(660), WRAP_CONTENT))
         })
         Kino.naplanuj(applicationContext)
         hned.requestFocus()
@@ -76,29 +96,11 @@ class Obrazovka : Activity() {
     private fun ukaz(zprava: String?) {
         dole = zprava
         val hraje = Kino.videa(this).joinToString { Video.popis(it.lastPathSegment!!) }.ifEmpty { "zatím nic" }
-        stav.text = listOfNotNull("Hraje: $hraje", "Poslední kontrola: ${Kino.posledni(this)}",
+        stav.text = listOfNotNull("Videa: $hraje", "Poslední kontrola: ${Kino.posledni(this)}",
             "Verze aplikace: ${BuildConfig.VERSION_NAME}", dole).joinToString("\n")
         nova.text = nabidka?.let { "Nainstalovat novou verzi 0.${it.cislo}" } ?: ""
-        nova.visibility = if (nabidka == null) android.view.View.GONE else android.view.View.VISIBLE
-    }
-
-    private fun tlacitko(popis: String, klik: () -> Unit) = Button(this).apply {
-        text = popis
-        isAllCaps = false
-        textSize = 20f
-        setTextColor(Color.WHITE)
-        stateListAnimator = null
-        fun plocha(vybrane: Boolean) = GradientDrawable().apply {
-            cornerRadius = 24f
-            setColor(Color.rgb(31, 38, 48))
-            setStroke(5, if (vybrane) Color.rgb(255, 176, 87) else Color.TRANSPARENT)
-        }
-        background = StateListDrawable().apply {
-            addState(intArrayOf(android.R.attr.state_focused), plocha(true))
-            addState(intArrayOf(), plocha(false))
-        }
-        setPadding(48, 24, 48, 24)
-        layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { bottomMargin = 20 }
-        setOnClickListener { klik() }
+        nova.visibility = if (nabidka == null) View.GONE else View.VISIBLE
+        plex.text = if (volby.plexKlic.isEmpty()) "Připojit Plex" else "Odpojit Plex"
+        karty.text = "Video podle lístku: ${if (volby.podleKarty) "zapnuto" else "vypnuto"}"
     }
 }

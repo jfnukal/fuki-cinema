@@ -1,0 +1,390 @@
+package cz.fuki.kino
+
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.Outline
+import android.graphics.drawable.GradientDrawable
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.text.TextUtils
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.View
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.view.ViewOutlineProvider
+import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+
+/**
+ * Vlastní plocha podle návrhu 4b: video, lístky ve skle, hodiny, počasí a dnešní události.
+ * O stránku níž je rozkoukané a nové z Plexu. Funguje i bez internetu a bez připojeného čehokoli.
+ */
+class Plocha : Activity() {
+    private lateinit var v: Vzhled
+    private lateinit var volby: Volby
+    private lateinit var plex: Plex
+    private lateinit var obrazky: Obrazky
+    internal lateinit var video: VideoPozadi
+    private lateinit var fotka: ImageView
+    private lateinit var obsah: FrameLayout
+    private lateinit var listky: LinearLayout
+    private lateinit var rady: LinearLayout
+    private lateinit var hodiny: TextView
+    private lateinit var datum: TextView
+    private lateinit var pocasi: TextView
+    private lateinit var dnes: LinearLayout
+    private lateinit var napoveda: TextView
+    private lateinit var nazev: TextView
+    private lateinit var radek: TextView
+    private lateinit var popis: TextView
+    private val casovac = Handler(Looper.getMainLooper())
+    private val prace = Executors.newSingleThreadExecutor()
+    private var vyska = 0
+    private var strana = 0
+    internal var vKlidu = false
+        private set
+    private var ukazaneListky: List<Listek>? = null
+    private var ukazaneTituly: List<List<Titul>> = emptyList()
+
+    private val tik = object : Runnable {
+        override fun run() {
+            val ted = Date()
+            hodiny.text = SimpleDateFormat("H:mm", CESKY).format(ted)
+            datum.text = SimpleDateFormat("EEEE d. MMMM", CESKY).format(ted)
+            casovac.postDelayed(this, 60_000 - System.currentTimeMillis() % 60_000)
+        }
+    }
+    private val pravidelne = object : Runnable { override fun run() { nactiNovinky(); casovac.postDelayed(this, TimeUnit.MINUTES.toMillis(15)) } }
+    private val uklidnit = Runnable { klid(true) }
+
+    override fun onCreate(b: Bundle?) {
+        super.onCreate(b)
+        if (Pojistka.spadlaOpakovane(this)) {
+            Toast.makeText(this, "Plocha se minule nepovedla otevřít, proto nastavení", Toast.LENGTH_LONG).show()
+            startActivity(Intent(this, Obrazovka::class.java))
+            return finish()
+        }
+        v = Vzhled(this)
+        volby = Volby(this)
+        plex = Plex(Kino.sit(this), volby)
+        obrazky = Obrazky(plex::obrazek)
+        vyska = resources.displayMetrics.heightPixels
+        setContentView(sestav())
+        Kino.naplanuj(applicationContext)
+        listky.viewTreeObserver.addOnGlobalFocusChangeListener { _, novy -> novy?.let(::vybrano) }
+    }
+
+    private fun sestav(): View {
+        val koren = FrameLayout(this).apply { clipChildren = false; setBackgroundColor(Color.BLACK) }
+        video = VideoPozadi(this)
+        fotka = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; alpha = 0f }
+        koren.addView(video, MATCH_PARENT, MATCH_PARENT)
+        koren.addView(fotka, MATCH_PARENT, MATCH_PARENT)
+        // Ztmavení dole pod lístky a nahoře pod hodinami, aby šlo číst na každém videu.
+        koren.addView(View(this).apply { background = GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(0xB0000000.toInt(), 0x30000000, 0, 0)) }, MATCH_PARENT, MATCH_PARENT)
+        koren.addView(View(this).apply { background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x90000000.toInt(), 0)) }, MATCH_PARENT, v.px(340))
+
+        obsah = FrameLayout(this).apply { clipChildren = false; clipToPadding = false }
+        koren.addView(obsah, FrameLayout.LayoutParams(MATCH_PARENT, vyska * 2))
+        obsah.addView(prvniStrana(), FrameLayout.LayoutParams(MATCH_PARENT, vyska))
+        obsah.addView(druhaStrana(), FrameLayout.LayoutParams(MATCH_PARENT, vyska).apply { topMargin = vyska })
+
+        hodiny = v.text(96, Vzhled.BILA, true)
+        datum = v.text(32, Vzhled.DATUM)
+        pocasi = v.text(28, Vzhled.TLUMENA)
+        koren.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.END
+            addView(hodiny); addView(datum, mezera(nahore = 10)); addView(pocasi, mezera(nahore = 14))
+        }, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP or Gravity.END).apply { topMargin = v.px(64); rightMargin = v.px(96) })
+        return koren
+    }
+
+    private fun prvniStrana() = FrameLayout(this).apply {
+        clipChildren = false
+        listky = LinearLayout(context).apply { clipChildren = false; clipToPadding = false; setPadding(v.px(34), v.px(32), v.px(34), v.px(32)) }
+        val posuv = HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            isFillViewport = false
+            isFocusable = false
+            clipToPadding = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            background = v.sklo()
+            clipToOutline = true
+            addView(listky, WRAP_CONTENT, WRAP_CONTENT)
+        }
+        addView(posuv, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.BOTTOM or Gravity.START).apply { leftMargin = v.px(96); rightMargin = v.px(96); bottomMargin = v.px(92) })
+        dnes = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE; background = v.sklo(28); setPadding(v.px(32), v.px(24), v.px(36), v.px(26)) }
+        addView(dnes, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP or Gravity.START).apply { leftMargin = v.px(96); topMargin = v.px(64) })
+        napoveda = v.text(24, Vzhled.TLUMENA, co = "Dolů: filmy z Plexu").apply { visibility = View.GONE }
+        addView(napoveda, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.BOTTOM or Gravity.START).apply { leftMargin = v.px(130); bottomMargin = v.px(44) })
+    }
+
+    private fun druhaStrana() = FrameLayout(this).apply {
+        clipChildren = false
+        nazev = v.text(72, Vzhled.BILA, true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
+        radek = v.text(30, Vzhled.DATUM).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
+        popis = v.text(28, Vzhled.BILA).apply { maxLines = 4; ellipsize = TextUtils.TruncateAt.END; setLineSpacing(0f, 1.3f) }
+        addView(LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(nazev); addView(radek, mezera(nahore = 18)); addView(popis, mezera(nahore = 22))
+        }, FrameLayout.LayoutParams(v.px(1040), WRAP_CONTENT).apply { leftMargin = v.px(96); topMargin = v.px(64) })
+        rady = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; clipChildren = false }
+        addView(rady, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM).apply { bottomMargin = v.px(40) })
+    }
+
+    private fun mezera(nahore: Int = 0, vpravo: Int = 0) = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = v.px(nahore); rightMargin = v.px(vpravo) }
+
+    override fun onStart() {
+        super.onStart()
+        if (isFinishing) return
+        nakresliListky()
+        video.stridani = volby.stridani
+        video.nastav(Kino.pozadi(this))
+        tik.run()
+        pravidelne.run()
+        hlidejKlid()
+        casovac.postDelayed({ Pojistka.vporadku(this) }, 8_000)
+    }
+
+    override fun onStop() { super.onStop(); casovac.removeCallbacksAndMessages(null); if (::obsah.isInitialized) klid(false) }
+    override fun onDestroy() { super.onDestroy(); prace.shutdownNow(); if (::obrazky.isInitialized) obrazky.konec() }
+
+    private fun nakresliListky() {
+        val nove = Spousteni.listky(this)
+        if (nove == ukazaneListky) return
+        ukazaneListky = nove
+        listky.removeAllViews()
+        for ((i, l) in nove.withIndex()) {
+            val ikona = if (l.druh == "app") try { packageManager.getApplicationIcon(l.cil) } catch (e: android.content.pm.PackageManager.NameNotFoundException) { null } else null
+            listky.addView(ListekView(this, l, ikona).apply {
+                setOnClickListener { Spousteni.spust(this@Plocha, l)?.let { t -> Toast.makeText(context, "${l.jmeno}: $t", Toast.LENGTH_LONG).show() } }
+            }, LinearLayout.LayoutParams(v.px(276), v.px(155)).apply { if (i < nove.size - 1) rightMargin = v.px(26) })
+        }
+        listky.getChildAt(0)?.requestFocus()
+    }
+
+    /** Podle toho, co je vybrané, se mění strana, popis i pozadí. */
+    private fun vybrano(co: View) {
+        val t = (co as? Plakat)?.titul
+        naStranu(if (t != null) 1 else if (co is ListekView) 0 else return)
+        casovac.removeCallbacksAndMessages(SCENA)
+        if (t != null) {
+            nazev.text = t.nazev; radek.text = t.radek; popis.text = t.popis
+            za(250) { obrazky.dej(fotka, t.pozadi, 1280, 720) { b -> if (strana == 1) { fotka.setImageBitmap(b); fotka.animate().alpha(1f).setDuration(400).start() } } }
+        } else {
+            fotka.tag = null
+            fotka.animate().alpha(0f).setDuration(300).start()
+            // Při rychlém přejíždění se video nemění s každým lístkem.
+            if (volby.podleKarty) za(700) { (co as ListekView).listek.let { l -> video.scena(Kino.scena(this, l.cil.takeIf { l.druh == "app" }, l.jmeno, if (l.druh == "hdmi") "HDMI ${l.cil}" else null)) } }
+        }
+    }
+
+    private fun za(ms: Long, co: () -> Unit) = casovac.postAtTime({ co() }, SCENA, android.os.SystemClock.uptimeMillis() + ms)
+
+    private fun naStranu(s: Int) {
+        if (s == strana) return
+        strana = s
+        obsah.animate().translationY(-s * vyska.toFloat()).setDuration(320).start()
+    }
+
+    // ---- data zvenku: co se nepovede, to nechá na ploše poslední stav ----
+
+    private fun nactiNovinky() {
+        if (prace.isShutdown) return
+        prace.execute {
+            if (volby.poloha.isNotEmpty()) zkus { Pocasi(Kino.sit(this)).ted(volby.poloha).toString() }?.let { t -> runOnUiThread { pocasi.text = t } }
+            else runOnUiThread { pocasi.text = "" }
+            val u = Dnes.nacti(this)
+            runOnUiThread { ukazDnes(u) }
+            if (plex.prihlasen) {
+                val t = zkus { listOf(plex.rozkoukane(), plex.nove()) } ?: zkus { plex.najdiServer(); listOf(plex.rozkoukane(), plex.nove()) }
+                if (t != null) runOnUiThread { ukazTituly(t) }
+            } else runOnUiThread { ukazTituly(emptyList()) }
+            val videa = Kino.pozadi(this)
+            runOnUiThread { video.nastav(videa) }
+        }
+    }
+
+    private fun <T> zkus(co: () -> T): T? = try { co() } catch (e: Exception) { android.util.Log.w("FukiKino", e.javaClass.simpleName); null }
+
+    private fun ukazDnes(u: Dnes.Den?) {
+        dnes.visibility = if (u == null) View.GONE else View.VISIBLE
+        if (u == null) return
+        dnes.removeAllViews()
+        dnes.addView(v.text(26, Vzhled.DATUM, co = u.nadpis))
+        if (u.udalosti.isEmpty()) dnes.addView(v.text(32, co = u.prazdno), mezera(nahore = 14))
+        for (x in u.udalosti.take(4)) dnes.addView(v.text(32, co = if (x.cas.isEmpty()) x.nazev else "${x.cas}  ${x.nazev}").apply { maxLines = 1; maxWidth = v.px(640); ellipsize = TextUtils.TruncateAt.END }, mezera(nahore = 14))
+        val dal = u.udalosti.size - 4
+        if (dal > 0) dnes.addView(v.text(26, Vzhled.TLUMENA, co = "a ještě $dal"), mezera(nahore = 14))
+    }
+
+    private fun ukazTituly(t: List<List<Titul>>) {
+        if (t == ukazaneTituly) return
+        ukazaneTituly = t
+        val bylTam = strana == 1
+        if (bylTam) listky.getChildAt(0)?.requestFocus()
+        rady.removeAllViews()
+        for ((i, r) in t.withIndex()) if (r.isNotEmpty()) {
+            rady.addView(v.text(30, co = if (i == 0) "Rozkoukané" else "Nově přidané"), mezera(nahore = 22).apply { leftMargin = v.px(96) })
+            val rada = LinearLayout(this).apply { clipChildren = false; clipToPadding = false; setPadding(v.px(96), v.px(16), v.px(96), v.px(10)) }
+            for (x in r) rada.addView(Plakat(this, v, x).apply {
+                obrazky.dej(obrazek, x.plakat, 184, 276)
+                setOnClickListener { plex.server?.let { s -> Spousteni.plex(this@Plocha, s.id, x.klic)?.let { t -> Toast.makeText(context, t, Toast.LENGTH_LONG).show() } } }
+            }, LinearLayout.LayoutParams(v.px(168), v.px(252)).apply { rightMargin = v.px(22) })
+            rady.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; isFocusable = false; clipToPadding = false; clipChildren = false; overScrollMode = View.OVER_SCROLL_NEVER; addView(rada) }, MATCH_PARENT, WRAP_CONTENT)
+        }
+        napoveda.visibility = if (rady.childCount > 0) View.VISIBLE else View.GONE
+    }
+
+    // ---- klid: bez ovladače zůstane jen video a hodiny ----
+
+    private fun hlidejKlid() {
+        casovac.removeCallbacks(uklidnit)
+        if (volby.klid > 0) casovac.postDelayed(uklidnit, TimeUnit.MINUTES.toMillis(volby.klid.toLong()))
+    }
+
+    internal fun klid(ano: Boolean) {
+        if (ano == vKlidu) return
+        vKlidu = ano
+        obsah.animate().alpha(if (ano) 0f else 1f).setDuration(if (ano) 1_200 else 200).start()
+        if (strana == 1) fotka.animate().alpha(if (ano) 0f else 1f).setDuration(600).start()
+    }
+
+    override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+        if (!::obsah.isInitialized) return super.dispatchKeyEvent(e)
+        hlidejKlid()
+        // První stisk jen probudí plochu, nesmí nic omylem spustit. Spolkne se i jeho puštění.
+        if (vKlidu || spolknout == e.keyCode) {
+            spolknout = if (e.action == KeyEvent.ACTION_DOWN) e.keyCode else 0
+            klid(false)
+            return true
+        }
+        return super.dispatchKeyEvent(e)
+    }
+    private var spolknout = 0
+
+    @Deprecated("Android 6 jiný způsob nemá")
+    override fun onBackPressed() { if (strana == 1) listky.getChildAt(0)?.requestFocus() else @Suppress("DEPRECATION") super.onBackPressed() }
+
+    private class Plakat(c: Context, v: Vzhled, val titul: Titul) : FrameLayout(c) {
+        val obrazek = ImageView(c).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+        private val ramecek = View(c)
+
+        init {
+            isFocusable = true
+            isClickable = true
+            contentDescription = "${titul.nazev}, ${titul.radek}"
+            val r = v.px(14).toFloat()
+            val vnitrek = FrameLayout(c).apply {
+                setBackgroundColor(Vzhled.KARTA)
+                outlineProvider = object : ViewOutlineProvider() { override fun getOutline(w: View, o: Outline) = o.setRoundRect(0, 0, w.width, w.height, r) }
+                clipToOutline = true
+                // Jméno zůstane vidět, jen když plakát není nebo se nestáhl.
+                addView(v.text(24, Vzhled.TLUMENA, co = titul.nazev).apply { gravity = Gravity.CENTER; setPadding(v.px(12), 0, v.px(12), 0); maxLines = 5 }, MATCH_PARENT, MATCH_PARENT)
+                addView(obrazek, MATCH_PARENT, MATCH_PARENT)
+                if (titul.zhlednuto > 0) {
+                    addView(View(c).apply { setBackgroundColor(0xB0000000.toInt()) }, LayoutParams(MATCH_PARENT, v.px(8), Gravity.BOTTOM))
+                    addView(View(c).apply { setBackgroundColor(Vzhled.JANTAR) }, LayoutParams((v.px(168) * titul.zhlednuto).toInt(), v.px(8), Gravity.BOTTOM))
+                }
+            }
+            addView(vnitrek, MATCH_PARENT, MATCH_PARENT)
+            ramecek.background = GradientDrawable().apply { cornerRadius = r; setStroke(v.px(5), Vzhled.JANTAR) }
+            ramecek.alpha = 0f
+            addView(ramecek, MATCH_PARENT, MATCH_PARENT)
+        }
+
+        override fun onFocusChanged(g: Boolean, d: Int, r: android.graphics.Rect?) {
+            super.onFocusChanged(g, d, r)
+            ramecek.alpha = if (g) 1f else 0f
+            animate().scaleX(if (g) 1.06f else 1f).scaleY(if (g) 1.06f else 1f).setDuration(140).start()
+        }
+    }
+
+    companion object {
+        private val CESKY = Locale("cs", "CZ")
+        private val SCENA = Any()
+    }
+}
+
+/** Když plocha dvakrát po sobě spadne hned po otevření, otevře se místo ní nastavení, kde jde aplikaci aktualizovat. */
+object Pojistka {
+    private fun p(c: Context) = c.getSharedPreferences("pojistka", Context.MODE_PRIVATE)
+    fun spadlaOpakovane(c: Context): Boolean {
+        val n = p(c).getInt("pokusu", 0)
+        p(c).edit().putInt("pokusu", if (n >= 2) 0 else n + 1).commit()
+        return n >= 2
+    }
+    fun vporadku(c: Context) = p(c).edit().putInt("pokusu", 0).apply()
+}
+
+/** Dnešní události. Výpadek se nikdy neukáže jako prázdný den. */
+object Dnes {
+    class Den(val nadpis: String, val udalosti: List<Udalost>, val prazdno: String)
+
+    fun nacti(c: Context): Den? {
+        val odkaz = Volby(c).kalendar
+        val soubor = File(c.filesDir, "kalendar.ics")
+        val ciKalendar = File(c.filesDir, "kalendar.odkaz")
+        if (odkaz.isEmpty()) { soubor.delete(); ciKalendar.delete(); return null }
+        val otisk = odkaz.hashCode().toString()
+        // Uložené události patří k jinému odkazu: zahodit.
+        if (!ciKalendar.exists() || ciKalendar.readText() != otisk) { soubor.delete(); ciKalendar.writeText(otisk) }
+        var nadpis = "Dnes"
+        try {
+            val t = String(Kino.sit(c).data(odkaz, "text/calendar, */*"))
+            if (!t.trimStart('﻿', ' ', '\r', '\n').startsWith("BEGIN:VCALENDAR")) throw java.io.IOException("Není kalendář")
+            soubor.writeText(t)
+        } catch (e: Exception) {
+            if (!soubor.exists()) return Den("Dnes", emptyList(), "Kalendář teď neodpovídá")
+            nadpis = "Dnes (kalendář z ${SimpleDateFormat("d. M. H:mm", Locale.US).format(Date(soubor.lastModified()))})"
+        }
+        return try { den(soubor.readText(), Calendar.getInstance(), nadpis) } catch (e: Exception) { Den("Dnes", emptyList(), "Kalendáři nerozumím") }
+    }
+
+    internal fun den(ical: String, ted: Calendar, nadpis: String = "Dnes"): Den {
+        val minuta = ted.get(Calendar.HOUR_OF_DAY) * 60 + ted.get(Calendar.MINUTE)
+        // Co začalo před víc než dvěma hodinami, už nikdo nepotřebuje.
+        val vse = Kalendar.udalosti(ical, Kalendar.den(ted), ted.timeZone)
+        val zbyva = vse.filter { (it.minuta ?: 1440) >= minuta - 120 }
+        return Den(nadpis, zbyva, if (vse.isEmpty()) "Nic v plánu" else "Dnes už nic")
+    }
+}
+
+/** Seznam všeho, co je v projektoru. */
+class VsechnyAplikace : Activity() {
+    override fun onCreate(b: Bundle?) {
+        super.onCreate(b)
+        val v = Vzhled(this)
+        val mrizka = android.widget.GridLayout(this).apply { columnCount = 5; clipChildren = false; clipToPadding = false; setPadding(v.px(96), v.px(30), v.px(96), v.px(80)) }
+        for (a in Spousteni.aplikace(this)) {
+            val l = Listek("app", a.balicek, a.jmeno)
+            val ikona = try { packageManager.getApplicationIcon(a.balicek) } catch (e: android.content.pm.PackageManager.NameNotFoundException) { null }
+            mrizka.addView(ListekView(this, l, ikona).apply { setOnClickListener { Spousteni.spust(this@VsechnyAplikace, l)?.let { t -> Toast.makeText(context, t, Toast.LENGTH_LONG).show() } } },
+                android.widget.GridLayout.LayoutParams().apply { width = v.px(316); height = v.px(178); setMargins(v.px(14), v.px(14), v.px(14), v.px(14)) })
+        }
+        setContentView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            clipChildren = false
+            setBackgroundResource(R.drawable.nahradni)
+            addView(v.text(56, tucne = true, co = "Aplikace"), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { setMargins(v.px(110), v.px(60), 0, v.px(10)) })
+            addView(android.widget.ScrollView(context).apply { isVerticalScrollBarEnabled = false; clipChildren = false; addView(mrizka) })
+        })
+        mrizka.getChildAt(0)?.requestFocus()
+    }
+}

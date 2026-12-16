@@ -14,19 +14,36 @@ import tv.projectivy.plugin.wallpaperprovider.api.WallpaperType
 class Tapety : Service() {
     override fun onBind(intent: Intent): IBinder = spojeni
 
+    /** Které video karty je právě na plátně. Null = běžné střídání. */
+    @Volatile private var scena: Uri? = null
+
     private val spojeni = object : IWallpaperProviderService.Stub() {
         override fun getWallpapers(event: Event?): List<Wallpaper> {
+            if (event is Event.CardFocused) return karta(event)
+            // Prázdný seznam = nech na plátně, co tam je.
             if (event != null && event !is Event.TimeElapsed) return emptyList()
             Kino.naplanuj(applicationContext)
-            val videa = Kino.predej(applicationContext)
+            val videa = Kino.bezKaret(applicationContext, Kino.predej(applicationContext))
             if (videa.isEmpty()) return listOf(Wallpaper(nahradni(), WallpaperType.DRAWABLE))
-            return videa.map { Wallpaper(it.toString(), WallpaperType.VIDEO, title = it.lastPathSegment?.let(Video::popis)) }
+            return videa.map(::video)
+        }
+
+        /** Volá se při každém přejetí na jinou kartu, proto jen to, co je v paměti, a změna jen když je potřeba. */
+        private fun karta(e: Event.CardFocused): List<Wallpaper> {
+            if (!Volby(applicationContext).podleKarty) return emptyList()
+            val v = Kino.scena(applicationContext, e.packageName, e.title)
+            if (v == scena) return emptyList()
+            scena = v
+            val dal = v ?: Kino.pozadi(applicationContext).randomOrNull() ?: return emptyList()
+            return listOf(video(dal))
         }
 
         // Aplikace nemá nic, co by se zálohovalo s nastavením Projectivy.
         override fun getPreferences(): String = "{}"
         override fun setPreferences(params: String?) = Unit
     }
+
+    private fun video(u: Uri) = Wallpaper(u.toString(), WallpaperType.VIDEO, title = u.lastPathSegment?.let(Video::popis))
 
     private fun nahradni() = Uri.Builder().scheme(ContentResolver.SCHEME_ANDROID_RESOURCE).authority(packageName)
         .appendPath("drawable").appendPath(resources.getResourceEntryName(R.drawable.nahradni)).build().toString()

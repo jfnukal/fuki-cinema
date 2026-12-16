@@ -27,6 +27,25 @@
             </intent-filter>
         </activity>
 
+        <!-- Vlastní plocha. Hlavní plochou projektoru zůstává Projectivy, tahle se otevírá jako aplikace. -->
+        <activity
+            android:name=".Plocha"
+            android:banner="@drawable/kino"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize"
+            android:exported="true"
+            android:label="@string/plocha"
+            android:launchMode="singleTask"
+            android:theme="@style/Cela">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <activity android:name=".VsechnyAplikace" android:exported="false" android:theme="@style/Cela" />
+        <activity android:name=".PresTelefon" android:exported="false" android:theme="@style/Cela" />
+        <activity android:name=".PresPlex" android:exported="false" android:theme="@style/Cela" />
+
         <!-- Podle ACTION_PICK_ICON pozná Projectivy sadu ikon. Ostatní dva zná většina launcherů. -->
         <activity android:name=".VyberListku" android:exported="true">
             <intent-filter>
@@ -68,8 +87,8 @@
             <meta-data android:name="name" android:value="@string/nazev" />
             <meta-data android:name="settingsActivity" android:value=".Obrazovka" />
             <meta-data android:name="itemsCacheDurationMillis" android:value="@integer/platnost_seznamu" />
-            <!-- 1 = jen časovač -->
-            <meta-data android:name="updateMode" android:value="1" />
+            <!-- 1 = časovač, 4 = vybraná karta -->
+            <meta-data android:name="updateMode" android:value="5" />
         </service>
     </application>
 </manifest>

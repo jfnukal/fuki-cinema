@@ -51,6 +51,16 @@ object Vyber {
         }
     }
 
+    /** Které video patří ke které kartě. Klíč je balíček aplikace nebo název karty, hodnota název videa bez přípony. */
+    fun karty(nastaveni: JSONObject): Map<String, String> {
+        if (!nastaveni.has("karty") || nastaveni.isNull("karty")) return emptyMap()
+        val o = nastaveni.get("karty") as? JSONObject ?: throw IllegalArgumentException("nastaveni.json: karty musí být dvojice karta a video")
+        return o.keys().asSequence().associate { klic(it) to (text(o.get(it)) ?: throw IllegalArgumentException("nastaveni.json: $it nemá název videa")) }
+    }
+
+    /** „HDMI 3“, „hdmi3“ i „Hdmi-3“ je totéž. */
+    fun klic(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
+
     private fun text(v: Any?): String? = (v as? String)?.takeIf { it.isNotBlank() }
 
     private fun nazvy(v: Any?): Set<String> {

@@ -45,6 +45,8 @@ android {
 
 dependencies {
     implementation("androidx.annotation:annotation:1.9.1")
+    // Jen výpočet QR kódu, žádný foťák.
+    implementation("com.google.zxing:core:3.5.3")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
     androidTestImplementation("androidx.test:runner:1.6.2")

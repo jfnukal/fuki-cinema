@@ -1,0 +1,104 @@
+package cz.fuki.kino
+
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+import java.util.Calendar
+import java.util.GregorianCalendar
+import java.util.TimeZone
+
+/** Data pro plochu: kalendář, Plex, počasí, nastavení karet. Bez internetu. */
+class PlochaDataTest {
+    private val praha = TimeZone.getTimeZone("Europe/Prague")
+    private fun ical(vararg u: String) = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\n" + u.joinToString("") { "BEGIN:VEVENT\r\n$it\r\nEND:VEVENT\r\n" } + "END:VCALENDAR\r\n"
+    private fun dne(text: String, r: Int, m: Int, d: Int) = Kalendar.udalosti(text, Kalendar.den(r, m, d), praha).map { "${it.cas} ${it.nazev}".trim() }
+
+    @Test fun denTamAZpet() {
+        for (d in -1000..40000) { val (r, m, x) = Kalendar.rozloz(d); assertEquals(d, Kalendar.den(r, m, x)) }
+        assertEquals(0, Kalendar.den(1970, 1, 1)); assertEquals(Triple(2024, 2, 29), Kalendar.rozloz(Kalendar.den(2024, 2, 29)))
+    }
+
+    /** 400 náhodných opakování spočítala nezávisle knihovna python-dateutil. */
+    @Test fun opakovaniSouhlasiSNezavislymVypoctem() {
+        val p = JSONArray(javaClass.getResource("/opakovani.json")!!.readText())
+        for (i in 0 until p.length()) {
+            val o = p.getJSONObject(i)
+            val t = ical("UID:$i\r\nSUMMARY:x\r\nDTSTART:${o.getString("start")}\r\nRRULE:${o.getString("rrule")}")
+            val (r, m, d) = o.getString("od").split("-").map { it.toInt() }
+            val od = Kalendar.den(r, m, d)
+            val vyslo = (0 until 70).filter { Kalendar.udalosti(t, od + it, praha).isNotEmpty() }
+            assertEquals(o.toString(), (0 until o.getJSONArray("dny").length()).map { o.getJSONArray("dny").getInt(it) }, vyslo)
+        }
+    }
+
+    @Test fun casovaPasmaACelyDen() {
+        val t = ical("UID:1\r\nSUMMARY:Zoubek\\, kontrola\r\nDTSTART:20261216T080000Z", "UID:2\r\nSUMMARY:Trénink\r\nDTSTART;TZID=Europe/Prague:20261216T180000",
+            "UID:3\r\nSUMMARY:Prázdniny\r\nDTSTART;VALUE=DATE:20261215\r\nDTEND;VALUE=DATE:20261217", "UID:4\r\nSUMMARY:Let\r\nDTSTART:20261215T230000\r\nDTEND:20261216T000000",
+            "UID:5\r\nSUMMARY:Zrušeno\r\nSTATUS:CANCELLED\r\nDTSTART:20261216T100000", "UID:6\r\nSUMMARY:New York\r\nDTSTART;TZID=\"America/New_York\":20261215T190000",
+            "UID:7\r\nSUMMARY:Dlouhý ná\r\n zev\r\nDTSTART:20261216T200000\r\nBEGIN:VALARM\r\nSUMMARY:Budík\r\nEND:VALARM")
+        assertEquals(listOf("Prázdniny", "1:00 New York", "9:00 Zoubek, kontrola", "18:00 Trénink", "20:00 Dlouhý název"), dne(t, 2026, 12, 16))
+        assertEquals(listOf("Prázdniny", "23:00 Let"), dne(t, 2026, 12, 15))
+        assertEquals(emptyList<String>(), dne(t, 2026, 12, 17))
+    }
+
+    @Test fun vynechanyAPresunutyTermin() {
+        val t = ical("UID:a\r\nSUMMARY:Kroužek\r\nDTSTART;TZID=Europe/Prague:20261201T170000\r\nRRULE:FREQ=WEEKLY\r\nEXDATE;TZID=Europe/Prague:20261208T170000",
+            "UID:a\r\nSUMMARY:Kroužek jindy\r\nRECURRENCE-ID;TZID=Europe/Prague:20261215T170000\r\nDTSTART;TZID=Europe/Prague:20261216T160000")
+        assertEquals(listOf("17:00 Kroužek"), dne(t, 2026, 12, 1)); assertEquals(emptyList<String>(), dne(t, 2026, 12, 8))
+        assertEquals(emptyList<String>(), dne(t, 2026, 12, 15)); assertEquals(listOf("16:00 Kroužek jindy"), dne(t, 2026, 12, 16))
+        assertEquals(listOf("17:00 Kroužek"), dne(t, 2026, 12, 22))
+    }
+
+    @Test fun neznamePravidloRadejiNeukaze() =
+        assertEquals(emptyList<String>(), dne(ical("UID:a\r\nSUMMARY:x\r\nDTSTART:20261201T170000\r\nRRULE:FREQ=MONTHLY;BYDAY=MO,TU;BYSETPOS=-1"), 2026, 12, 1))
+
+    @Test fun dnesSchovaCoUzBylo() {
+        val t = ical("UID:1\r\nSUMMARY:Ráno\r\nDTSTART:20261216T070000", "UID:2\r\nSUMMARY:Večer\r\nDTSTART:20261216T190000", "UID:3\r\nSUMMARY:Svátek\r\nDTSTART;VALUE=DATE:20261216")
+        fun v(h: Int, d: Int = 16) = Dnes.den(t, GregorianCalendar(praha).apply { clear(); set(2026, Calendar.DECEMBER, d, h, 0) })
+        assertEquals(listOf("Svátek", "Ráno", "Večer"), v(8).udalosti.map { it.nazev })
+        assertEquals(listOf("Svátek", "Večer"), v(12).udalosti.map { it.nazev })
+        assertEquals("Nic v plánu", v(12, 17).prazdno)
+    }
+
+    @Test fun plexTituly() {
+        val t = Plex.precti(JSONObject("""{"MediaContainer":{"Metadata":[
+            {"ratingKey":"1","type":"movie","title":"Noční směna","year":2021,"duration":7200000,"viewOffset":3600000,"thumb":"/t1","art":"/a1","summary":"Popis"},
+            {"ratingKey":"2","type":"episode","title":"Pilot","grandparentTitle":"Maják","parentIndex":1,"index":3,"duration":3000000,"thumb":"/t2","grandparentThumb":"/g2","art":"/a2"},
+            {"ratingKey":"3","type":"season","title":"Season 2","parentTitle":"Ostrov","index":2,"parentThumb":"/p3"},
+            {"ratingKey":"4","type":"album","title":"Hudba"},{"type":"movie","title":"Bez klíče"}]}}"""))
+        assertEquals(listOf("Noční směna", "Maják", "Ostrov"), t.map { it.nazev })
+        assertEquals("2021  •  zbývá 1 h", t[0].radek); assertEquals(.5f, t[0].zhlednuto)
+        assertEquals("1. série, 3. díl  •  Pilot  •  50 min", t[1].radek); assertEquals("/g2", t[1].plakat)
+        assertEquals("2. série", t[2].radek); assertEquals("/p3", t[2].plakat)
+        assertEquals(emptyList<Titul>(), Plex.precti(JSONObject("""{"MediaContainer":{"size":0}}""")))
+    }
+
+    @Test fun plexServerJenSifrovaneADomaDriv() {
+        val v = Plex.moznosti(JSONArray("""[{"provides":"player","clientIdentifier":"x","accessToken":"k","connections":[{"uri":"https://p"}]},
+            {"provides":"server","name":"Cizí","owned":false,"clientIdentifier":"c","accessToken":"k2","connections":[{"uri":"https://cizi:1","local":false}]},
+            {"provides":"server","name":"Doma","owned":true,"clientIdentifier":"d","accessToken":"k1","connections":[
+              {"uri":"https://relay:8443","relay":true},{"uri":"https://84-1-1-1.abc.plex.direct:32400","address":"84.1.1.1","port":32400,"local":false},
+              {"uri":"http://192.168.1.5:32400","address":"192.168.1.5","port":32400,"local":true},
+              {"uri":"https://192-168-1-5.abc.plex.direct:32400","address":"192.168.1.5","port":32400,"local":true}]}]"""))
+        assertEquals(listOf("https://192-168-1-5.abc.plex.direct:32400", "https://192.168.1.5:32400", "https://84-1-1-1.abc.plex.direct:32400", "https://relay:8443", "https://cizi:1"), v.map { it.adresa })
+        assertEquals("192-168-1-5.abc.plex.direct", v[1].jmenoCertifikatu)
+        assertTrue(v.all { it.adresa.startsWith("https://") })
+    }
+
+    @Test fun pocasi() {
+        val s = Pocasi.precti(JSONObject("""{"current":{"temperature_2m":-1.6,"weather_code":73},"daily":{"temperature_2m_max":[0.4],"temperature_2m_min":[-5.5]}}"""))
+        assertEquals("−2 °C  sněžení  •  dnes −5 až 0 °C", s.toString())
+    }
+
+    @Test fun kartyVNastaveni() {
+        assertEquals(mapOf("hdmi3" to "Tunel", "complexappandroid" to "Kinosal"), Vyber.karty(JSONObject("""{"karty":{"HDMI 3":"Tunel","com.plexapp.android":"Kinosal"}}""")))
+        assertEquals(emptyMap<String, String>(), Vyber.karty(JSONObject("{}")))
+        for (s in listOf("""{"karty":[]}""", """{"karty":{"a":1}}""", """{"karty":{"a":""}}""")) assertThrows(IllegalArgumentException::class.java) { Vyber.karty(JSONObject(s)) }
+    }
+
+    @Test fun nesmyslnyListekSePreskoci() {
+        val l = Listek.seznam(JSONArray("""[{"druh":"hdmi","cil":"9","jmeno":"x"},{"druh":"smaz","jmeno":"y"},{"druh":"app","cil":"a.b","jmeno":" "},5,{"druh":"hdmi","cil":"3","jmeno":"Xbox","obrazek":"xbox"}]"""))
+        assertEquals(listOf(Listek("hdmi", "3", "Xbox", "xbox")), l)
+    }
+}

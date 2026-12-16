@@ -9,4 +9,19 @@
     <item component="ComponentInfo{org.smarttube.stable/com.liskovsoft.smartyoutubetv2.tv.ui.main.SplashActivity}" drawable="youtube" />
     <item component="ComponentInfo{org.smarttube.beta/com.liskovsoft.smartyoutubetv2.tv.ui.main.SplashActivity}" drawable="youtube" />
     <item component="ComponentInfo{com.microsoft.xboxone.smartglass/com.microsoft.xbox.xle.app.MainActivity}" drawable="xbox" />
+    <item component="ComponentInfo{com.android.settings/com.android.settings.Settings}" drawable="nastaveni" />
+    <item component="ComponentInfo{com.xiaomi.mitv.settings/com.xiaomi.mitv.settings.entry.MainActivity}" drawable="nastaveni" />
+    <item component="ComponentInfo{cz.fuki.kino/cz.fuki.kino.Plocha}" drawable="kino" />
+    <!-- Bez skutečné aplikace, jen aby je rychlý přehled ukázal. -->
+    <item component="ComponentInfo{cz.fuki.kino/listek.filmy}" drawable="filmy" />
+    <item component="ComponentInfo{cz.fuki.kino/listek.serialy}" drawable="serialy" />
+    <item component="ComponentInfo{cz.fuki.kino/listek.hudba}" drawable="hudba" />
+    <item component="ComponentInfo{cz.fuki.kino/listek.televize}" drawable="televize" />
+    <item component="ComponentInfo{cz.fuki.kino/listek.hdmi1}" drawable="hdmi1" />
+    <item component="ComponentInfo{cz.fuki.kino/listek.hdmi2}" drawable="hdmi2" />
+    <item component="ComponentInfo{cz.fuki.kino/listek.hdmi3}" drawable="hdmi3" />
+    <item component="ComponentInfo{cz.fuki.kino/listek.fotky}" drawable="fotky" />
+    <item component="ComponentInfo{cz.fuki.kino/listek.prohlizec}" drawable="prohlizec" />
+    <item component="ComponentInfo{cz.fuki.kino/listek.soubory}" drawable="soubory" />
+    <item component="ComponentInfo{cz.fuki.kino/listek.aplikace}" drawable="aplikace" />
 </resources>
