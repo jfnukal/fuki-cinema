@@ -14,8 +14,7 @@ jobs:
       - run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-      - run: gh api "repos/spocky/miproja1/releases?per_page=8" -q '.[]|.tag_name as $t|.assets[]|[$t,.name,.size,.browser_download_url]|@tsv'
-        env: { GH_TOKEN: '${{ github.token }}' }
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 23
