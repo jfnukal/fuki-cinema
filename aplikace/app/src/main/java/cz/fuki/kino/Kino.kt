@@ -19,8 +19,8 @@ import java.util.concurrent.TimeUnit
 /** Společné věci aplikace: kde leží videa, kdy se kontroluje, jak se o změně dozví Projectivy. */
 object Kino {
     const val PROJECTIVY = "com.spocky.projengmenu"
-    private const val PRAVIDELNE = 1
-    private const val HNED = 2
+    internal const val PRAVIDELNE = 1
+    internal const val HNED = 2
 
     fun sit(c: Context) = Sit(c.resources.openRawResource(R.raw.koreny).use { it.readBytes().toString(Charsets.UTF_8) })
 
@@ -32,12 +32,12 @@ object Kino {
         slozka(c)?.let { Seznam(it).hraje().map(Uri::fromFile) } ?: emptyList()
 
     /** Jedna kontrola GitHubu. Nikdy nevyhodí chybu, jen ji zapíše pro obrazovku aplikace. */
-    fun zkontroluj(c: Context, zdroj: Zdroj = Zdroj(), stop: () -> Boolean = { false }): Boolean {
+    fun zkontroluj(c: Context, zdroj: Zdroj = Zdroj(), komu: String = PROJECTIVY, stop: () -> Boolean = { false }): Boolean {
         var vporadku = false
         val zprava = try {
             val s = slozka(c) ?: throw IllegalStateException("Úložiště projektoru není dostupné")
             val v = Synchronizace(s, sit(c), zdroj).spust(stop)
-            if (v.zmena) ohlas(c)
+            // schválně vymazáno
             vporadku = true
             v.zprava
         } catch (e: Exception) { "Nepovedlo se: ${e.message ?: e.javaClass.simpleName}" }
@@ -52,7 +52,7 @@ object Kino {
     }
 
     /** Řekne Projectivy, že si má seznam vzít znovu hned a nečekat na vypršení. */
-    fun ohlas(c: Context, komu: String = PROJECTIVY) = c.sendBroadcast(
+    private fun ohlas(c: Context, komu: String) = c.sendBroadcast(
         Intent(WallpaperProviderContract.ACTION_WALLPAPER_PROVIDER_UPDATED).setPackage(komu)
             .putExtra(WallpaperProviderContract.EXTRA_PROVIDER_ID, c.getString(R.string.uuid))
             .putExtra(WallpaperProviderContract.EXTRA_UPDATE_REASON, WallpaperProviderContract.UpdateReason.DATA_CHANGED))

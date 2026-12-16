@@ -14,7 +14,9 @@ do projektoru a řekne Projectivy, že se tapeta změnila. Android 6 a novějš�
 | `tv/projectivy/...` | rozhraní převzaté beze změny z [oficiálního vzoru](https://github.com/spocky/projectivy-plugin-wallpaper-provider) (Apache 2.0) |
 
 ## Pravidla, která nerozbít
-- Při jakékoli chybě hraje dál to, co hrálo. Nový seznam platí, až když jsou všechna videa celá a sedí otisk.
+- Při jakékoli chybě hraje dál to, co hrálo. Nový seznam platí, až když jsou všechna videa celá a sedí otisk. Video bez otisku se nepoužije.
+- Chybějící nebo neplatné `nastaveni.json` je chyba, ne prázdné nastavení. Jinak by se zapnula vypnutá videa.
+- Opuštěná stahování se mažou před kontrolou místa. Předchozí sada ustoupí, jen když místo chybí a platí už přes hodinu nová.
 - Jiný obsah = jiné jméno souboru, jinak Projectivy přehrává starou verzi z paměti.
 - Služba pro Projectivy nikdy nečeká na internet.
 - Kontrola certifikátů se nevypíná. Android 6 nezná novější kořeny, proto jsou v `res/raw/koreny.pem`.
@@ -22,4 +24,4 @@ do projektoru a řekne Projectivy, že se tapeta změnila. Android 6 a novějš�
 ## Sestavení
 Dělá ho GitHub (Actions → Aplikace): zkoušky na počítači, zkoušky na Androidu 6 v emulátoru, pak APK.
 Podpisový klíč je jen v tajemstvích repozitáře `FUKI_KINO_KLIC` (soubor PKCS12 v base64) a `FUKI_KINO_HESLO`.
-Bez nich vznikne jen zkušební APK, které nejde aktualizovat. Po sloučení do `main` se podepsaná verze přidá do vydání `aplikace`.
+Dostane je jen kód sloučený do `main`, z návrhu vznikne vždy zkušební APK, které nejde aktualizovat. Po sloučení do `main` se podepsaná verze přidá do vydání `aplikace`.
