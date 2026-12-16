@@ -159,7 +159,7 @@ class Plocha : Activity() {
         video.stridani = volby.stridani
         video.nastav(Kino.pozadi(this))
         // První výběr a návrat z jiné aplikace nehlásí změnu výběru, video k lístku by se nepustilo.
-        listky.post { currentFocus?.let(::vybrano) }
+        listky.post { if (currentFocus == null) listky.getChildAt(0)?.requestFocusFromTouch(); currentFocus?.let(::vybrano) }
         tik.run()
         pravidelne.run()
         hlidejKlid()
@@ -180,7 +180,7 @@ class Plocha : Activity() {
                 setOnClickListener { Spousteni.spust(this@Plocha, l)?.let { t -> Toast.makeText(context, "${l.jmeno}: $t", Toast.LENGTH_LONG).show() } }
             }, LinearLayout.LayoutParams(v.px(276), v.px(155)).apply { if (i < nove.size - 1) rightMargin = v.px(26) })
         }
-        listky.getChildAt(0)?.requestFocus()
+        listky.getChildAt(0)?.requestFocusFromTouch()
     }
 
     /** Podle toho, co je vybrané, se mění strana, popis i pozadí. */
@@ -242,7 +242,7 @@ class Plocha : Activity() {
         if (t == ukazaneTituly) return
         ukazaneTituly = t
         val bylTam = strana == 1
-        if (bylTam) listky.getChildAt(0)?.requestFocus()
+        if (bylTam) listky.getChildAt(0)?.requestFocusFromTouch()
         rady.removeAllViews()
         for ((i, r) in t.withIndex()) if (r.isNotEmpty()) {
             rady.addView(v.text(30, co = if (i == 0) "Rozkoukané" else "Nově přidané"), mezera(nahore = 22).apply { leftMargin = v.px(96) })
@@ -284,7 +284,7 @@ class Plocha : Activity() {
     private var spolknout = 0
 
     @Deprecated("Android 6 jiný způsob nemá")
-    override fun onBackPressed() { if (strana == 1) listky.getChildAt(0)?.requestFocus() else @Suppress("DEPRECATION") super.onBackPressed() }
+    override fun onBackPressed() { if (strana == 1) listky.getChildAt(0)?.requestFocusFromTouch() else @Suppress("DEPRECATION") super.onBackPressed() }
 
     private class Plakat(c: Context, v: Vzhled, val titul: Titul) : FrameLayout(c) {
         val obrazek = ImageView(c).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
@@ -389,6 +389,6 @@ class VsechnyAplikace : Activity() {
             addView(v.text(56, tucne = true, co = "Aplikace"), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { setMargins(v.px(110), v.px(60), 0, v.px(10)) })
             addView(android.widget.ScrollView(context).apply { isVerticalScrollBarEnabled = false; clipChildren = false; addView(mrizka) })
         })
-        mrizka.getChildAt(0)?.requestFocus()
+        mrizka.getChildAt(0)?.requestFocusFromTouch()
     }
 }
