@@ -26,6 +26,8 @@ class Seznam(private val slozka: File) {
             when {
                 // Nevíme, co Projectivy má. Chránit všechno, co v projektoru je, dokud si nový seznam nepřevezme.
                 v == null -> zapis(Vydano(jmena, videa(), false))
+                // I prázdný seznam se zapíše: znamená, že si Projectivy doplněk vybrala.
+                !File(slozka, VYDANO).exists() -> zapis(Vydano(jmena, emptyList(), false))
                 // Předchozí video může na plátně ještě dohrávat. Uvolní se až při dalším dotazu.
                 jmena != v.ted -> zapis(Vydano(jmena, (v.ted + v.chranene).distinct(), false))
                 !v.prevzato -> zapis(v.copy(prevzato = true))
@@ -35,6 +37,11 @@ class Seznam(private val slozka: File) {
             // Co nejde přečíst nebo zapsat, to se nepředá: úklid by o tom nevěděl.
             soubory(v?.ted ?: emptyList())
         }
+    }
+
+    /** Je připravený jiný seznam, než jaký Projectivy naposledy dostala? */
+    fun cekaNaPrevzeti(): Boolean = synchronized(ZAMEK) {
+        try { File(slozka, VYDANO).exists() && nactiVydano().ted != hraje().map { it.name } } catch (e: IOException) { false }
     }
 
     fun uloz(hraje: List<String>) = synchronized(ZAMEK) { zapis(STAV, JSONObject().put("hraje", JSONArray(hraje))) }
