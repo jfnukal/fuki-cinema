@@ -25,7 +25,14 @@
                 <category android:name="android.intent.category.LAUNCHER" />
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
-            <!-- Podle těchto dvou launchery poznají sadu ikon. -->
+        </activity>
+
+        <!-- Podle ACTION_PICK_ICON pozná Projectivy sadu ikon. Ostatní dva zná většina launcherů. -->
+        <activity android:name=".VyberListku" android:exported="true">
+            <intent-filter>
+                <action android:name="org.adw.launcher.icons.ACTION_PICK_ICON" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
             <intent-filter>
                 <action android:name="org.adw.launcher.THEMES" />
                 <category android:name="android.intent.category.DEFAULT" />
