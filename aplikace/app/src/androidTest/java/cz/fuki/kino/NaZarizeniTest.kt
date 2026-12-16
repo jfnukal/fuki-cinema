@@ -17,6 +17,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
+import org.junit.Assume.assumeNoException
 import org.junit.Test
 import org.junit.runner.RunWith
 import tv.projectivy.plugin.wallpaperprovider.api.Event
@@ -50,8 +51,11 @@ class NaZarizeniTest {
         return sluzba!!
     }
 
+    /** Servery GitHubu mají společnou adresu, limit dotazů tam občas vyčerpá někdo cizí. Pak se zkouška přeskočí. */
+    private fun naSkutecnemGitHubu(co: () -> Unit) = try { co() } catch (e: LimitException) { assumeNoException(e) }
+
     /** Skutečný GitHub: zabezpečené spojení i stažení souboru z vydání přes přesměrování. Jen s vlastními certifikáty. */
-    @Test fun stahneZeSkutecnehoGitHubu() {
+    @Test fun stahneZeSkutecnehoGitHubu() = naSkutecnemGitHubu {
         val sit = Sit(c.resources.openRawResource(R.raw.koreny).use { it.readBytes().toString(Charsets.UTF_8) }, iSystemove = false)
         val vydani = JSONObject(sit.text("https://api.github.com/repos/cli/cli/releases/latest")).getJSONArray("assets")
         val s = (0 until vydani.length()).map { vydani.getJSONObject(it) }.filter { Vyber.otisk(it) != null }.minByOrNull { it.getLong("size") }!!
@@ -69,7 +73,7 @@ class NaZarizeniTest {
     }
 
     /** Skutečná nová verze aplikace z GitHubu: stáhne se, projde kontrolou a instalátor ji přečte. */
-    @Test fun pripraviNovouVerziAplikace() {
+    @Test fun pripraviNovouVerziAplikace() = naSkutecnemGitHubu {
         val nova = Aktualizace.najdi(Kino.sit(c).vydani(Zdroj(), Zdroj.APLIKACE), 0)!!
         val apk = File(Aktualizace.priprav(c, nova).data!!.path!!)
         assertEquals(nova.velikost, jinaAplikacePrecte(apk).length.toLong())

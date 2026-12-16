@@ -19,6 +19,9 @@ import javax.net.ssl.X509TrustManager
 
 class NenalezenoException(url: String) : IOException("Nenalezeno: $url")
 
+/** Bez přihlášení dovolí GitHub z jedné domácnosti 60 dotazů za hodinu. */
+class LimitException : IOException("GitHub teď nepřijímá další dotazy, zkusí se to znovu později")
+
 /**
  * Stahování. Android 6 nezná novější kořenové certifikáty (hlavně ISRG Root X1),
  * proto si je aplikace nese s sebou (res/raw/koreny.pem). Kontrola certifikátu se nevypíná nikdy.
@@ -110,6 +113,7 @@ class Sit(korenyPem: String, iSystemove: Boolean = true) {
     private fun over(s: HttpURLConnection, url: String) {
         val kod = s.responseCode
         if (kod == 404) throw NenalezenoException(url)
+        if (kod == 429 || kod == 403 && s.getHeaderField("X-RateLimit-Remaining") == "0") throw LimitException()
         if (kod !in 200..299) throw IOException("Server odpověděl $kod")
     }
 
