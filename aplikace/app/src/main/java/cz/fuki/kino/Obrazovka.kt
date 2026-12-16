@@ -5,6 +5,8 @@ import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.Button
@@ -25,6 +27,13 @@ class Obrazovka : Activity() {
 
     override fun onResume() { super.onResume(); obnova.run() }
     override fun onPause() { stav.removeCallbacks(obnova); super.onPause() }
+
+    /** Návrat na plochu: Projectivy potřebuje chvilku, než začne upozornění poslouchat. */
+    override fun onStop() {
+        super.onStop()
+        val c = applicationContext
+        Handler(Looper.getMainLooper()).postDelayed({ Kino.pripomen(c) }, 3_000)
+    }
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)

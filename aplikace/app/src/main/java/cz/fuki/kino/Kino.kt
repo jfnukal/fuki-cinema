@@ -22,6 +22,11 @@ object Kino {
     const val PROJECTIVY = "com.spocky.projengmenu"
     internal const val PRAVIDELNE = 1
     internal const val HNED = 2
+    internal const val PRIPOMINKA = 3
+
+    /** Zkoušky si sem dají sebe a kratší čekání. */
+    internal var prijemce = PROJECTIVY
+    internal var pripominkaPoMs = TimeUnit.MINUTES.toMillis(1)
 
     fun sit(c: Context) = Sit(c.resources.openRawResource(R.raw.koreny).use { it.readBytes().toString(Charsets.UTF_8) })
 
@@ -45,11 +50,15 @@ object Kino {
     } catch (e: IOException) { emptyList() }
 
     /** Jedna kontrola GitHubu. Nikdy nevyhodí chybu, jen ji zapíše pro obrazovku aplikace. */
-    fun zkontroluj(c: Context, zdroj: Zdroj = Zdroj(), komu: String = PROJECTIVY, stop: () -> Boolean = { false }): Boolean {
+    fun zkontroluj(c: Context, zdroj: Zdroj = Zdroj(), stop: () -> Boolean = { false }): Boolean {
         var vporadku = false
         val zprava = try {
             val v = Synchronizace(slozka(c), sit(c), zdroj).spust(stop)
-            if (v.zmena) ohlas(c, komu)
+            if (v.zmena) {
+                pamet(c).edit().putInt("pripominek", 0).apply()
+                ohlas(c)
+                naplanujPripominku(c)
+            }
             vporadku = true
             v.zprava
         } catch (e: Exception) { "Nepovedlo se: ${e.message ?: e.javaClass.simpleName}" }
@@ -64,10 +73,31 @@ object Kino {
     }
 
     /** Řekne Projectivy, že si má seznam vzít znovu hned a nečekat na vypršení. */
-    private fun ohlas(c: Context, komu: String) = c.sendBroadcast(
-        Intent(WallpaperProviderContract.ACTION_WALLPAPER_PROVIDER_UPDATED).setPackage(komu)
+    private fun ohlas(c: Context) = c.sendBroadcast(
+        Intent(WallpaperProviderContract.ACTION_WALLPAPER_PROVIDER_UPDATED).setPackage(prijemce)
             .putExtra(WallpaperProviderContract.EXTRA_PROVIDER_ID, c.getString(R.string.uuid))
             .putExtra(WallpaperProviderContract.EXTRA_UPDATE_REASON, WallpaperProviderContract.UpdateReason.DATA_CHANGED))
+
+    /**
+     * Projectivy upozornění zužitkuje, jen když je zrovna na obrazovce. Když běží film nebo tahle aplikace, jen si
+     * ho poznamená a po návratu hraje dál staré video. Proto se opakuje, dokud si nový seznam opravdu nevezme.
+     */
+    fun pripomen(c: Context) {
+        val kolik = pamet(c).getInt("pripominek", 0)
+        if (kolik >= NEJVYS_PRIPOMINEK || !Seznam(slozka(c)).cekaNaPrevzeti()) return
+        pamet(c).edit().putInt("pripominek", kolik + 1).apply()
+        ohlas(c)
+        naplanujPripominku(c)
+    }
+
+    private fun naplanujPripominku(c: Context) {
+        (c.getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler).schedule(
+            JobInfo.Builder(PRIPOMINKA, ComponentName(c, Kontrola::class.java)).setMinimumLatency(pripominkaPoMs)
+                .setOverrideDeadline(pripominkaPoMs * 2).build())
+    }
+
+    /** Asi půl dne. Kdo si v Projectivy vybral jinou tapetu, toho nemá cenu upozorňovat věčně. */
+    private const val NEJVYS_PRIPOMINEK = 720
 
     /** Pravidelná kontrola každou hodinu. Když je poslední stará, i jedna hned. */
     fun naplanuj(c: Context) {
@@ -107,6 +137,7 @@ class Kontrola : JobService() {
     private val zastavene = java.util.Collections.synchronizedSet(HashSet<Int>())
 
     override fun onStartJob(p: JobParameters): Boolean {
+        if (p.jobId == Kino.PRIPOMINKA) { Kino.pripomen(applicationContext); return false }
         zastavene.remove(p.jobId)
         Thread {
             val ok = Kino.zkontroluj(applicationContext, stop = { p.jobId in zastavene })

@@ -10,6 +10,7 @@ import android.graphics.drawable.StateListDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -41,7 +42,8 @@ class VyberListku : Activity() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             setBackgroundResource(R.drawable.nahradni)
-            addView(TextView(context).apply { text = "Vyber lístek"; textSize = 32f; setTextColor(Color.WHITE); setPadding(0, 0, 0, d / 30) })
+            addView(TextView(context).apply { text = "Vyber lístek"; textSize = 32f; setTextColor(Color.WHITE); setPadding(0, 0, 0, d / 30) },
+                LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
             addView(rada)
         })
         rada.getChildAt(0).requestFocus()

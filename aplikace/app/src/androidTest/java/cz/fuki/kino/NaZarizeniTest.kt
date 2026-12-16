@@ -20,6 +20,7 @@ import org.junit.Assert.*
 import org.junit.Assume.assumeNoException
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.xmlpull.v1.XmlPullParser
 import tv.projectivy.plugin.wallpaperprovider.api.Event
 import tv.projectivy.plugin.wallpaperprovider.api.IWallpaperProviderService
 import tv.projectivy.plugin.wallpaperprovider.api.WallpaperProviderContract
@@ -92,6 +93,24 @@ class NaZarizeniTest {
         assertTrue("jen jednou", Kino.posledni(c).contains("nový výsledek"))
     }
 
+    /** Sadu ikon pozná Projectivy podle ACTION_PICK_ICON, obrázky hledá podle jmen v appfilter.xml a drawable.xml. */
+    @Test fun sadaIkonJeUplna() {
+        val nalezeno = c.packageManager.queryIntentActivities(Intent("org.adw.launcher.icons.ACTION_PICK_ICON"), 0)
+        assertTrue(nalezeno.any { it.activityInfo.packageName == c.packageName })
+        for (soubor in listOf(R.xml.appfilter, R.xml.drawable)) {
+            val x = c.resources.getXml(soubor)
+            val jmena = HashSet<String>()
+            while (x.next() != XmlPullParser.END_DOCUMENT) {
+                if (x.eventType != XmlPullParser.START_TAG || x.name != "item") continue
+                val jmeno = x.getAttributeValue(null, "drawable")
+                assertNotEquals(jmeno, 0, c.resources.getIdentifier(jmeno, "drawable", c.packageName))
+                jmena += jmeno
+            }
+            // Projectivy ve svém přehledu nabízí jen to, co je v appfilter.xml. Chyběl tam Xbox.
+            assertEquals(VyberListku.LISTKY.map { (_, o) -> c.resources.getResourceEntryName(o) }.toSet(), jmena)
+        }
+    }
+
     /** Celá cesta: Projectivy dostane náhradní pozadí, pak první video, pak po výměně druhé. */
     @Test fun vymenaVideaDojdeAzKProjectivy() {
         // Kontroly na pozadí by sem míchaly skutečný GitHub. Místa v plánovači obsadí úlohy na zítra.
@@ -106,6 +125,7 @@ class NaZarizeniTest {
         assertEquals(WallpaperType.DRAWABLE, sluzba.getWallpapers(Event.TimeElapsed).single().type)
 
         // Zprávy chytá zkouška místo Projectivy. Sama žádnou neposílá.
+        Kino.prijemce = c.packageName
         val zprav = AtomicInteger()
         fun cekejZprav(kolik: Int) {
             val konec = SystemClock.uptimeMillis() + 10_000
@@ -121,7 +141,7 @@ class NaZarizeniTest {
 
         NahradniGitHub().use { g ->
             g.video = "prvni".toByteArray()
-            assertTrue(Kino.posledni(c), Kino.zkontroluj(c, Zdroj(g.api), c.packageName))
+            assertTrue(Kino.posledni(c), Kino.zkontroluj(c, Zdroj(g.api)))
             val prvni = sluzba.getWallpapers(Event.TimeElapsed).single()
             assertEquals(WallpaperType.VIDEO, prvni.type)
             assertEquals("Zkouska", prvni.title)
@@ -130,21 +150,33 @@ class NaZarizeniTest {
             assertEquals("záznamy aplikace ne", "", jinaAplikacePrecte(File(slozka, "stav.json")))
             cekejZprav(1)
 
-            assertTrue(Kino.posledni(c), Kino.zkontroluj(c, Zdroj(g.api), c.packageName))
+            assertTrue(Kino.posledni(c), Kino.zkontroluj(c, Zdroj(g.api)))
             cekejZprav(1) // beze změny se nic nehlásí
 
             g.video = "druhe".toByteArray()
-            assertTrue(Kino.posledni(c), Kino.zkontroluj(c, Zdroj(g.api), c.packageName))
+            assertTrue(Kino.posledni(c), Kino.zkontroluj(c, Zdroj(g.api)))
             val druhe = sluzba.getWallpapers(Event.TimeElapsed).single()
             assertNotEquals(prvni.uri, druhe.uri)
             assertTrue("první může ještě dohrávat", File(Uri.parse(prvni.uri).path!!).isFile)
             assertEquals("druhe", File(Uri.parse(druhe.uri).path!!).readText())
             cekejZprav(2)
         }
+        // Projectivy zrovna není na obrazovce a nový seznam si nevzala: upozornění se opakuje, dokud si ho nevezme.
+        Kino.pripominkaPoMs = 1_000
+        NahradniGitHub().use { g -> g.video = "treti".toByteArray(); assertTrue(Kino.posledni(c), Kino.zkontroluj(c, Zdroj(g.api))) }
+        val konec = SystemClock.uptimeMillis() + 60_000
+        while (zprav.get() < 5 && SystemClock.uptimeMillis() < konec) SystemClock.sleep(200)
+        assertTrue("jen ${zprav.get()} upozornění", zprav.get() >= 5)
+        assertEquals("treti", File(Uri.parse(sluzba.getWallpapers(Event.TimeElapsed).single().uri).path!!).readText())
+        SystemClock.sleep(3_000)
+        val naKonci = zprav.get()
+        SystemClock.sleep(12_000)
+        assertEquals("po převzetí je klid", naKonci, zprav.get())
+
         // Bez sítě hraje dál poslední video.
-        assertFalse(Kino.zkontroluj(c, Zdroj("http://127.0.0.1:1"), c.packageName))
+        assertFalse(Kino.zkontroluj(c, Zdroj("http://127.0.0.1:1")))
         assertEquals(WallpaperType.VIDEO, sluzba.getWallpapers(Event.TimeElapsed).single().type)
-        cekejZprav(2) // po chybě také ne
+        cekejZprav(naKonci) // po chybě také ne
     }
 
     private class NahradniGitHub : AutoCloseable {
