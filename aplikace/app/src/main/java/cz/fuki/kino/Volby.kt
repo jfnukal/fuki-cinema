@@ -22,18 +22,20 @@ data class Listek(val druh: String, val cil: String, val jmeno: String, val obra
     }
 }
 
-/** Jedna řada filmů na ploše. [druh]: rozkoukane, nove, knihovna ([klic] = číslo knihovny v Plexu). */
+/** Jedna řada filmů na ploše. [druh]: rozkoukane, nove, stihnu (viz [Stihnu]), knihovna ([klic] = číslo knihovny v Plexu). */
 data class Rada(val druh: String, val klic: String, val jmeno: String) {
     fun json(): JSONObject = JSONObject().put("druh", druh).put("klic", klic).put("jmeno", jmeno)
 
     companion object {
         val VYCHOZI = listOf(Rada("rozkoukane", "", "Rozkoukané"), Rada("nove", "", "Nově přidané"))
+        val STIHNU = Rada("stihnu", "", "Stihnu do…")
+        const val NEJVYS = 9
 
         fun seznam(p: JSONArray): List<Rada> = (0 until p.length()).mapNotNull { i ->
             val o = p.optJSONObject(i) ?: return@mapNotNull null
             val r = Rada(o.optString("druh"), o.optString("klic"), o.optString("jmeno").trim().take(40))
-            r.takeIf { it.jmeno.isNotEmpty() && if (it.druh == "knihovna") Regex("\\d{1,9}").matches(it.klic) else it.druh in setOf("rozkoukane", "nove") }
-        }.take(8)
+            r.takeIf { it.jmeno.isNotEmpty() && if (it.druh == "knihovna") Regex("\\d{1,9}").matches(it.klic) else it.druh in setOf("rozkoukane", "nove", "stihnu") }
+        }.distinctBy { it.druh to it.klic }.take(NEJVYS)
     }
 }
 
@@ -48,8 +50,17 @@ class Volby(c: Context) {
 
     /** Které řady z Plexu se ukazují a v jakém pořadí. */
     var rady: List<Rada>
-        get() = try { Rada.seznam(JSONArray(p.getString("rady", "[]"))) } catch (e: JSONException) { emptyList() }.ifEmpty { Rada.VYCHOZI }
-        set(v) = p.edit().putString("rady", JSONArray(v.map { it.json() }).toString()).apply()
+        get() {
+            val r = try { Rada.seznam(JSONArray(p.getString("rady", "[]"))) } catch (e: JSONException) { emptyList() }.ifEmpty { Rada.VYCHOZI }
+            // Řada přibyla ve verzi po 0.42. Ukáže se sama, dokud si Fuki řady sám neuloží, pak platí jeho výběr.
+            return if (p.getBoolean("stihnuZna", false) || Rada.STIHNU.druh in r.map { it.druh } || r.size >= Rada.NEJVYS) r else r.take(1) + Rada.STIHNU + r.drop(1)
+        }
+        set(v) = p.edit().putString("rady", JSONArray(v.map { it.json() }).toString()).putBoolean("stihnuZna", true).apply()
+
+    /** Kdy chce Fuki skončit s filmem, v milisekundách. Uplynulý čas neplatí, viz [Stihnu.cas]. */
+    var stihnuDo: Long
+        get() = p.getLong("stihnuDo", 0)
+        set(v) = p.edit().putLong("stihnuDo", v).apply()
 
     /** Tlačítko Domů otevře plochu Kino. Platí, jen když je zapnutá služba [Domu]. */
     var domu: Boolean

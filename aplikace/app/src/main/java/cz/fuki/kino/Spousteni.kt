@@ -37,6 +37,13 @@ object Spousteni {
         Listek("vse", "", "Aplikace", "aplikace"),
         Listek("nastaveni", "", "Nastavení", "nastaveni"))
 
+    /** Nový lístek i s obrázkem, když ho pro tohle jméno máme. */
+    fun novy(c: Context, druh: String, cil: String, jmeno: String): Listek {
+        val j = jmeno.trim().take(24)
+        val obrazek = if (druh == "app" && YOUTUBE.containsMatchIn("$cil $jmeno")) "youtube" else VyberListku.LISTKY.firstOrNull { it.first == j }?.let { c.resources.getResourceEntryName(it.second) }.orEmpty()
+        return Listek(druh, cil, j, obrazek)
+    }
+
     /** Vrátí null, když se povedlo, jinak větu pro člověka. */
     fun spust(c: Context, l: Listek): String? = when (l.druh) {
         "app" -> aplikaci(c, l.cil)
