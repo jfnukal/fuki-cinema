@@ -220,6 +220,8 @@ class PlochaTest {
     @Test fun uvodJednouZaZapnuti() {
         videa()
         uvod(uzByl = false)
+        Uvod.maAnimace = { false }; assertFalse(Uvod.maSeUkazat(c))
+        Uvod.maAnimace = { true }
         fun ukazuje(p: Plocha) = na { texty(p.window.decorView).contains("CREATED BY") }
         val p = otevri()
         assertTrue(ukazuje(p))

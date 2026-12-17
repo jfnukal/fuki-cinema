@@ -59,9 +59,12 @@ class Uvod(c: Context, v: Vzhled) : FrameLayout(c) {
         private val TYRKYS = 0xFF64DEDA.toInt()
         private const val KLIC = "uvodStart"
 
+        /** Zkoušky běží i tam, kde jsou animace vypnuté. */
+        @Volatile internal var maAnimace: (Context) -> Boolean = { Settings.Global.getFloat(it.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) != 0f }
+
         /** Jednou za zapnutí projektoru. Kdo má v Androidu vypnuté animace, tomu nikdy. */
         fun maSeUkazat(c: Context): Boolean {
-            if (Settings.Global.getFloat(c.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f) return false
+            if (!maAnimace(c)) return false
             val start = System.currentTimeMillis() - SystemClock.elapsedRealtime()
             val p = c.getSharedPreferences("uvod", Context.MODE_PRIVATE)
             // Hodiny se po zapnutí mohou o chvíli srovnat, to ještě není nové zapnutí.
