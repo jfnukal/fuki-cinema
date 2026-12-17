@@ -30,6 +30,8 @@ data class Znacky(val cz: Boolean, val hdr: Boolean)
 class Plex(private val sit: Sit, private val volby: Volby, private val web: String = "https://plex.tv") {
     data class Kod(val id: Long, val kod: String)
     data class Server(val id: String, val jmeno: String, val adresa: String, val jmenoCertifikatu: String?, val klic: String) {
+        /** Server a účet dohromady. Na jednom serveru má každý svoje rozkoukané i zhlédnuté. */
+        val kdo get() = "$id/$klic"
         fun json() = JSONObject().put("id", id).put("jmeno", jmeno).put("adresa", adresa).put("cert", jmenoCertifikatu ?: "").put("klic", klic).toString()
     }
 
@@ -49,11 +51,11 @@ class Plex(private val sit: Sit, private val volby: Volby, private val web: Stri
         val o = JSONObject(String(sit.data("$web/api/v2/pins/${k.id}", hlavicky = hlavicky())))
         val klic = if (o.isNull("authToken")) "" else o.optString("authToken")
         if (klic.isEmpty()) return false
-        synchronized(PRIHLASENI) { volby.plexServer = ""; volby.plexKlic = klic }
+        synchronized(PRIHLASENI) { volby.plexServer = ""; volby.plexKlic = klic; volby.vanocniFilmy = "" }
         return true
     }
 
-    fun odhlas() = synchronized(PRIHLASENI) { volby.plexKlic = ""; volby.plexServer = "" }
+    fun odhlas() = synchronized(PRIHLASENI) { volby.plexKlic = ""; volby.plexServer = ""; volby.vanocniFilmy = "" }
 
     /** Najde server, který odpovídá: nejdřív doma, pak zvenku, nakonec přes Plex. */
     fun najdiServer(): Server {
@@ -84,7 +86,7 @@ class Plex(private val sit: Sit, private val volby: Volby, private val web: Stri
     }
 
     fun rada(r: Rada): List<Titul> = when (r.druh) {
-        "rozkoukane" -> vlozDalsi(tituly("/library/onDeck"), dalsi?.takeIf { it.server == server?.id }?.filmy.orEmpty())
+        "rozkoukane" -> vlozDalsi(tituly("/library/onDeck"), dalsi?.takeIf { it.kdo == server?.kdo }?.filmy.orEmpty())
         "stihnu" -> Stihnu.cas(volby)?.let { stihnu(it).filmy }.orEmpty()
         "vanoce" -> vanocni()
         // U seriálů přijde každý díl nebo série zvlášť, na ploše stačí seriál jednou.
@@ -92,14 +94,14 @@ class Plex(private val sit: Sit, private val volby: Volby, private val web: Stri
         else -> tituly("/library/sections/${r.klic}/recentlyAdded").distinctBy { it.celek }
     }
 
-    /** Všechny řady plochy a server, ze kterého jsou. Null u řady = teď se nenačetla. [stihnuCele] viz [Stihnute]. */
-    class Nactene(val server: String, val rady: List<Pair<Rada, List<Titul>?>>, val stihnuCele: Boolean)
+    /** Všechny řady plochy a čí jsou ([Server.kdo]). Null u řady = teď se nenačetla. [stihnuCele] viz [Stihnute]. */
+    class Nactene(val kdo: String, val rady: List<Pair<Rada, List<Titul>?>>, val stihnuCele: Boolean)
 
     fun rady(r: List<Rada>): Nactene {
         var cele = true
         fun nacti(x: Rada) = if (x.druh != "stihnu") rada(x) else Stihnu.cas(volby)?.let { cas -> stihnu(cas).also { cele = it.cele }.filmy }.orEmpty()
         val t = sNahradnim(r, { zkus { nacti(it) } }, { zkus { najdiServer() } != null })
-        return Nactene(server?.id ?: "", t, cele)
+        return Nactene(server?.kdo ?: "", t, cele)
     }
 
     private fun <T> zkus(co: () -> T): T? = try { co() } catch (e: Exception) { android.util.Log.w("FukiKino", e.javaClass.simpleName); null }
@@ -118,8 +120,8 @@ class Plex(private val sit: Sit, private val volby: Volby, private val web: Stri
         if (stare != null && ted - stare.second in 0 until 12 * 3_600_000) return false
         val nalez = ArrayList<JSONObject>()
         for (k in knihovny().filter { it.filmy }) nalez += projdi { od -> stranka(s, "/library/sections/${k.klic}/all?type=1&$BEZ_LIDI,Collection", od, STRANA) }
-        // Mezitím se mohl změnit server, pak nález patří jinam.
-        if (server?.id != s.id) return false
+        // Mezitím se mohl změnit server nebo účet, pak nález patří jinam.
+        if (server?.kdo != s.kdo) return false
         val nove = JSONArray(nalez.distinctBy { it.optString("ratingKey") }.sortedBy { it.optString("title") }.take(40))
         val stejne = stare?.first?.getJSONObject("MediaContainer")?.getJSONArray("Metadata")?.toString() == nove.toString()
         volby.vanocniFilmy = JSONObject().put("server", s.id).put("kdy", ted).put("MediaContainer", JSONObject().put("Metadata", nove)).toString()
@@ -166,7 +168,7 @@ class Plex(private val sit: Sit, private val volby: Volby, private val web: Stri
                 .map { Dokoukany(it.optString("ratingKey"), k.klic, it.optLong("lastViewedAt")) }
         }.filter { Regex("\\d+").matches(it.klic) && ted / 1000 - it.kdy < 60 * 86_400 }.sortedByDescending { it.kdy }.take(4)
         val podle = d.joinToString { "${it.klic}@${it.kdy}" }
-        val stare = dalsi?.takeIf { it.server == s.id }
+        val stare = dalsi?.takeIf { it.kdo == s.kdo }
         // Po čase znovu i beze změny: další díl mohl do knihovny teprve přibýt.
         if (stare != null && stare.podle == podle && ted - stare.kdy in 0 until DALSI_PLATI) return false
         val nalez = d.mapNotNull { x ->
@@ -177,8 +179,8 @@ class Plex(private val sit: Sit, private val volby: Volby, private val web: Stri
                 dalsiDil(p, x.klic)?.let { titul(it, s.id) }?.let { t -> p.length() to t.copy(radek = "Další díl: $jmeno  •  ${t.radek}", naposledy = x.kdy) }
             }.minByOrNull { it.first }?.second
         }.distinctBy { it.klic }
-        if (server?.id != s.id) return false
-        dalsi = Dalsi(s.id, podle, ted, nalez)
+        if (server?.kdo != s.kdo) return false
+        dalsi = Dalsi(s.kdo, podle, ted, nalez)
         return nalez != stare?.filmy.orEmpty()
     }
 
@@ -231,7 +233,7 @@ class Plex(private val sit: Sit, private val volby: Volby, private val web: Stri
         /** Herci a štáb dělají většinu odpovědi a plocha je nepotřebuje. */
         private const val BEZ_LIDI = "excludeElements=Genre,Country,Director,Writer,Role,Producer,Similar,Rating,Guid,UltraBlurColors,Image"
 
-        private class Dalsi(val server: String, val podle: String, val kdy: Long, val filmy: List<Titul>)
+        private class Dalsi(val kdo: String, val podle: String, val kdy: Long, val filmy: List<Titul>)
         @Volatile private var dalsi: Dalsi? = null
         private val znacky = java.util.concurrent.ConcurrentHashMap<String, Znacky>()
         private val znackyZkusene = java.util.concurrent.ConcurrentHashMap<String, Long>()
@@ -293,11 +295,15 @@ class Plex(private val sit: Sit, private val volby: Volby, private val web: Stri
             return if (mlci && najdi()) r.map { it to nacti(it) } else t
         }
 
-        /** Nenačtená řada zůstane, jaká byla, ale jen ze stejného serveru. Z jiného by plakáty otevíraly cizí filmy. */
-        internal fun sloucit(t: List<Pair<Rada, List<Titul>?>>, stare: List<Pair<Rada, List<Titul>>>, stejnyServer: Boolean): List<Pair<Rada, List<Titul>>> =
-            t.map { (x, n) -> x to (n ?: if (stejnyServer) stare.firstOrNull { it.first == x }?.second.orEmpty() else emptyList()) }
-                // Při výpadku by na ploše zbyla jen karta s časem. Když ale Fuki jinou řadu nechce, karta tam patří.
-                .filter { it.second.isNotEmpty() || it.first.druh == "stihnu" }.takeIf { v -> v.any { it.second.isNotEmpty() } || t.all { it.first.druh in BEZ_SITE } }.orEmpty()
+        /** Nenačtená řada zůstane, jaká byla, ale jen od stejného serveru a účtu. */
+        internal fun sloucit(t: List<Pair<Rada, List<Titul>?>>, stare: List<Pair<Rada, List<Titul>>>, stejne: Boolean): List<Pair<Rada, List<Titul>>> {
+            val v = t.map { (x, n) -> x to (n ?: if (stejne) stare.firstOrNull { it.first == x }?.second.orEmpty() else emptyList()) }
+                .filter { it.second.isNotEmpty() || it.first.druh == "stihnu" }
+            // Bez jediného filmu zbude jen karta s časem. Patří tam, když Plex odpověděl (třeba že nic rozkoukaného není), když už tam byla,
+            // nebo když Fuki jinou řadu nechce. Nepatří tam, když Plex od začátku mlčí.
+            val karta = t.all { it.first.druh in BEZ_SITE } || t.any { it.first.druh !in BEZ_SITE && it.second != null } || stejne && stare.any { it.first.druh == "stihnu" }
+            return if (karta || v.any { it.second.isNotEmpty() }) v else emptyList()
+        }
 
         /** Vánoční filmy z celé knihovny. */
         internal fun projdi(stranka: (Int) -> JSONObject): List<JSONObject> = ArrayList<JSONObject>().also { v -> stranky(stranka) { o -> v += vyberVanocni(o.getJSONObject("MediaContainer").getJSONArray("Metadata")); true } }
