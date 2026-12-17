@@ -38,6 +38,12 @@ class Sit(korenyPem: String, iSystemove: Boolean = true) {
         socketFactory
     }
 
+    /**
+     * Přehrávač vysílání si stahuje sám a jinou cestou mu certifikáty podat nejde. Od téhle chvíle je proto zná každé
+     * zabezpečené spojení aplikace. Důvěra se tím jen rozšiřuje o kořeny, které aplikace nese, kontrola zůstává.
+     */
+    fun iProPrehravac() = HttpsURLConnection.setDefaultSSLSocketFactory(tovarna)
+
     fun text(url: String, prijmi: String = "application/vnd.github+json"): String = data(url, prijmi).toString(Charsets.UTF_8)
 
     /**

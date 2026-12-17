@@ -187,7 +187,8 @@ class Obrazovka : Activity() {
     private fun system() = Stranka("Připojení a systém", "Odkazy, město a vlastní jména lístků nastavíš nejlíp telefonem.") { listOf(
         Radek("Nastavit z telefonu", { "QR kód" }, dal = true) { naTelefon() },
         Radek("Tlačítko Domů", { if (!Domu.povolena(this)) "nastavit na Kino" else if (volby.domu) "‹  otevře Kino  ›" else "‹  otevře Projectivy  ›" }, "Na ovladači", zmen = if (Domu.povolena(this)) { _ -> domu() } else null) { domu() },
-        Radek("Zkontrolovat nová videa a verzi") { prace("Kontroluji GitHub…") { Kino.zkontroluj(applicationContext); hledejNovou() } })
+        Radek("Zkontrolovat nová videa a verzi") { prace("Kontroluji GitHub…") { Kino.zkontroluj(applicationContext); hledejNovou() } },
+        Radek("Zkouška TV", { "ČT sport a ČT2" }, "Jestli projektor přehraje živé vysílání", dal = true) { startActivity(Intent(this, ZkouskaTv::class.java)) })
     }
 
     private fun domu() {
