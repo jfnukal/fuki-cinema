@@ -1,6 +1,8 @@
 <resources>
     <string name="nazev">Fuki Kino</string>
     <string name="plocha">Kino</string>
+    <string name="domu">Fuki Kino: tlačítko Domů</string>
+    <string name="domu_popis">Tlačítko Domů na ovladači otevře plochu Kino. Obsah obrazovky služba nečte.</string>
     <string name="uuid" translatable="false">0f6c68b8-e15d-4684-98e8-dfb55f6b6689</string>
     <integer name="platnost_seznamu">900000</integer>
     <style name="Cela" parent="@android:style/Theme.Material.NoActionBar.Fullscreen">

@@ -50,3 +50,8 @@ do projektoru a řekne Projectivy, že se tapeta změnila. Android 6 a novějš�
 Dělá ho GitHub (Actions → Aplikace): zkoušky na počítači, zkoušky na Androidu 6 v emulátoru, pak APK.
 Podpisový klíč je jen v tajemstvích repozitáře `FUKI_KINO_KLIC` (soubor PKCS12 v base64) a `FUKI_KINO_HESLO`.
 Dostane je jen kód sloučený do `main`, z návrhu vznikne vždy zkušební APK, které nejde aktualizovat. Po sloučení do `main` se podepsaná verze přidá do vydání `aplikace`.
+
+## Tlačítko Domů, řady z Plexu, teploměr
+- `Domu.kt` je služba usnadnění, zapíná ji jen člověk v nastavení projektoru. Nečte obsah obrazovky a kromě Domů pouští všechny klávesy dál. Android 6 dá klávesu jen jedné takové službě a Projectivy má taky svou, proto je tam i návrat podle toho, že se Projectivy ukázala. **Se skutečnou Projectivy to zatím vyzkoušené není.**
+- Řady filmů (`Volby.rady`) se vybírají v telefonu: rozkoukané, novinky ze všeho, novinky z jedné knihovny. Řada, která se nenačte, zůstane jaká byla.
+- Teploměr (`Cidlo`) čte `{"teplota": 3.4, "kdy": ms}`. Klíč se píše do odkazu za `#` a odchází v hlavičce `Authorization`. Údaj starší než 6 hodin se nepoužije.

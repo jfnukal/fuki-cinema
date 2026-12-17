@@ -23,6 +23,7 @@ class Obrazovka : Activity() {
     private lateinit var nova: Button
     private lateinit var plex: Button
     private lateinit var karty: Button
+    private lateinit var domu: Button
     private var nabidka: Aktualizace.Nova? = null
     private var pracuje = false
     private var dole: String? = null
@@ -55,10 +56,14 @@ class Obrazovka : Activity() {
             else { Plex(Kino.sit(this), volby).odhlas(); ukaz("Plex je odpojený") }
         }
         karty = v.tlacitko("") { volby.podleKarty = !volby.podleKarty; ukaz(dole) }
+        domu = v.tlacitko("") {
+            if (Domu.povolena(this)) { volby.domu = !volby.domu; ukaz(dole) }
+            else { volby.domu = true; ukaz(Domu.otevriNastaveni(this) ?: "V Usnadnění zapni „${getString(R.string.domu)}“") }
+        }
         val tlacitka = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             for (t in listOf(nova, hned, v.tlacitko("Otevřít plochu Kino") { startActivity(Intent(context, Plocha::class.java)) },
-                v.tlacitko("Nastavit z telefonu") { startActivity(Intent(context, PresTelefon::class.java)) }, plex, karty)) {
+                v.tlacitko("Nastavit z telefonu") { startActivity(Intent(context, PresTelefon::class.java)) }, plex, karty, domu)) {
                 addView(t, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = v.px(20) })
             }
         }
@@ -101,6 +106,7 @@ class Obrazovka : Activity() {
         nova.text = nabidka?.let { "Nainstalovat novou verzi 0.${it.cislo}" } ?: ""
         nova.visibility = if (nabidka == null) View.GONE else View.VISIBLE
         plex.text = if (volby.plexKlic.isEmpty()) "Připojit Plex" else "Odpojit Plex"
+        domu.text = "Tlačítko Domů: ${if (!Domu.povolena(this)) "nastavit na Kino" else if (volby.domu) "otevře Kino" else "otevře Projectivy"}"
         karty.text = "Video podle lístku: ${if (volby.podleKarty) "zapnuto" else "vypnuto"}"
     }
 }

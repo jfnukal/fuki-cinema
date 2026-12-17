@@ -22,6 +22,21 @@ data class Listek(val druh: String, val cil: String, val jmeno: String, val obra
     }
 }
 
+/** Jedna řada filmů na ploše. [druh]: rozkoukane, nove, knihovna ([klic] = číslo knihovny v Plexu). */
+data class Rada(val druh: String, val klic: String, val jmeno: String) {
+    fun json(): JSONObject = JSONObject().put("druh", druh).put("klic", klic).put("jmeno", jmeno)
+
+    companion object {
+        val VYCHOZI = listOf(Rada("rozkoukane", "", "Rozkoukané"), Rada("nove", "", "Nově přidané"))
+
+        fun seznam(p: JSONArray): List<Rada> = (0 until p.length()).mapNotNull { i ->
+            val o = p.optJSONObject(i) ?: return@mapNotNull null
+            val r = Rada(o.optString("druh"), o.optString("klic"), o.optString("jmeno").trim().take(40))
+            r.takeIf { it.jmeno.isNotEmpty() && if (it.druh == "knihovna") Regex("\\d{1,9}").matches(it.klic) else it.druh in setOf("rozkoukane", "nove") }
+        }.take(8)
+    }
+}
+
 /** Co si Fuki nastavil. Zůstává jen v projektoru, nikam se neposílá. */
 class Volby(c: Context) {
     private val p = c.getSharedPreferences("volby", Context.MODE_PRIVATE)
@@ -31,6 +46,18 @@ class Volby(c: Context) {
         get() = try { Listek.seznam(JSONArray(p.getString("listky", "[]"))) } catch (e: JSONException) { emptyList() }
         set(v) = p.edit().putString("listky", JSONArray(v.map { it.json() }).toString()).apply()
 
+    /** Které řady z Plexu se ukazují a v jakém pořadí. */
+    var rady: List<Rada>
+        get() = try { Rada.seznam(JSONArray(p.getString("rady", "[]"))) } catch (e: JSONException) { emptyList() }.ifEmpty { Rada.VYCHOZI }
+        set(v) = p.edit().putString("rady", JSONArray(v.map { it.json() }).toString()).apply()
+
+    /** Tlačítko Domů otevře plochu Kino. Platí, jen když je zapnutá služba [Domu]. */
+    var domu: Boolean
+        get() = p.getBoolean("domu", true)
+        set(v) = p.edit().putBoolean("domu", v).apply()
+
+    /** Odkaz na vlastní teploměr. Za # může být klíč, viz [Cidlo]. */
+    var cidlo: String by Text("cidlo")
     var kalendar: String by Text("kalendar")
     var mesto: String by Text("mesto")
     /** „49.19,16.61“ */

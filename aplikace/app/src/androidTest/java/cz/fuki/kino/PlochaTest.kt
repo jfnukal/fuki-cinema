@@ -139,6 +139,74 @@ class PlochaTest {
         na { p.finish() }
     }
 
+    /** Fuki: „Škoda, že si nemůžu vybrat, jakou sekci mi bude ukazovat.“ */
+    @Test fun vybraneRadyZPlexu() {
+        videa()
+        val v = Volby(c)
+        v.plexKlic = "tajny-klic"
+        v.plexServer = Plex.Server("stroj", "Doma", domov.adresa, null, "serverovy-klic").json()
+        v.cidlo = "${domov.adresa}/teplota#klic-cidla"
+        v.rady = listOf(Rada("knihovna", "3", "Pohádky"), Rada("knihovna", "9", "Rozbitá"), Rada("rozkoukane", "", "Rozkoukané"), Rada("knihovna", "4", "Dokumenty"), Rada("nove", "", "Nově přidané"))
+        val p = otevri()
+        cekej("řady") { na { texty(p.window.decorView) }.contains("Dokumenty") }
+        val nadpisy = setOf("Pohádky", "Rozbitá", "Rozkoukané", "Dokumenty", "Nově přidané")
+        assertEquals("pořadí podle Fukiho, rozbitá chybí", listOf("Pohádky", "Rozkoukané", "Dokumenty", "Nově přidané"), na { texty(p.window.decorView) }.filter { it in nadpisy })
+        assertTrue(na { texty(p.window.decorView) }.contains("3,4 °C venku"))
+        assertEquals("klíč teploměru jde v hlavičce", "Bearer klic-cidla", domov.opravneni)
+        assertTrue(domov.cesty.none { "klic-cidla" in it })
+        fun videtCela() = na { val r = android.graphics.Rect(); val w = p.currentFocus!!; w.getGlobalVisibleRect(r) && r.height() >= w.height && r.top > p.window.decorView.height / 4 }
+        for (n in 1..4) { klavesa(KeyEvent.KEYCODE_DPAD_DOWN); SystemClock.sleep(400); assertTrue("řada $n je celá vidět", videtCela()); if (n != 2) snimek("11-rada-$n") }
+        klavesa(KeyEvent.KEYCODE_DPAD_DOWN); assertTrue("dál už nic není", videtCela())
+        repeat(3) { klavesa(KeyEvent.KEYCODE_DPAD_UP) }
+        SystemClock.sleep(400); assertTrue(videtCela())
+        klavesa(KeyEvent.KEYCODE_DPAD_UP)
+        assertEquals("nad první řadou jsou lístky", "Plex", vybrane(p))
+
+        // Výpadek Plexu nic ze země nesmaže.
+        domov.vypadek = true
+        na { i.callActivityOnStop(p); i.callActivityOnStart(p) }
+        SystemClock.sleep(2_500)
+        assertEquals(4, na { texty(p.window.decorView) }.count { it in nadpisy })
+        na { p.finish() }
+    }
+
+    @Test fun domuNaOtevrenePloseVedeNaZacatek() {
+        videa()
+        val p = otevri()
+        repeat(2) { klavesa(KeyEvent.KEYCODE_DPAD_RIGHT) }
+        SystemClock.sleep(1_000)
+        assertNotEquals("Plex", vybrane(p))
+        c.startActivity(Intent(c, Plocha::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        cekej("první lístek") { vybrane(p) == "Plex" }
+        na { p.finish() }
+    }
+
+    /** Nález z kontroly PR #12: Domů a hned Xbox (nebo Projectivy) nesmí skočit zpátky do Kina. */
+    @Test fun rychlyVyberPoDomuSeNevraci() {
+        fun vratiSe() = Domu.vratit(SystemClock.uptimeMillis(), Domu.stisk, Domu.spusteno)
+        Domu.spusteno = 0
+        Domu.stisk = SystemClock.uptimeMillis()
+        assertTrue("samotné Domů Kino vrátí", vratiSe())
+        Spousteni.hdmi(c, 3)
+        assertFalse("HDMI hned po Domů", vratiSe())
+        Domu.stisk = SystemClock.uptimeMillis()
+        assertNull(Spousteni.spust(c, Listek("app", "com.android.settings", "Zkouška")))
+        assertFalse("aplikace hned po Domů", vratiSe())
+        Domu.stisk = SystemClock.uptimeMillis()
+        assertTrue("z aplikace zase Domů", vratiSe())
+        Domu.stisk = 0; Domu.spusteno = 0
+        c.startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        SystemClock.sleep(1_000)
+    }
+
+    @Test fun sluzbaDomuJeSpravneZapsana() {
+        val m = c.getSystemService(Context.ACCESSIBILITY_SERVICE) as android.view.accessibility.AccessibilityManager
+        val s = m.installedAccessibilityServiceList.single { it.resolveInfo.serviceInfo.packageName == c.packageName }
+        assertEquals(android.accessibilityservice.AccessibilityServiceInfo.CAPABILITY_CAN_REQUEST_FILTER_KEY_EVENTS, s.capabilities)
+        assertEquals(listOf(Kino.PROJECTIVY), s.packageNames.toList())
+        assertFalse("sama se zapnout nesmí", Domu.povolena(c))
+    }
+
     @Test fun prvniStiskVKliduJenProbudi() {
         videa()
         val p = otevri()
@@ -268,12 +336,18 @@ class PlochaTest {
         assertTrue(stav.getBoolean("kalendar"))
         assertTrue("${p.zeptej("""{"co":"mesto","q":"Brno"}""")}".contains("49.19"))
 
-        val po = p.zeptej("""{"co":"uloz","data":{"listky":[{"druh":"hdmi","cil":"3","jmeno":"Xbox Dětský","obrazek":"xbox"}],"mesto":"Brno","poloha":"49.19522,16.60796","stridani":10,"kalendar":"webcal://muj.example/k.ics"}}""")
+        Volby(c).plexKlic = ""
+        assertFalse(p.zeptej("""{"co":"plex"}""").getBoolean("prihlasen"))
+        Volby(c).plexKlic = "plexovy-klic"
+        val po = p.zeptej("""{"co":"uloz","data":{"rady":[{"druh":"knihovna","klic":"3","jmeno":"Pohádky"}],"cidlo":"https://doma.example/t#tajny-klic","listky":[{"druh":"hdmi","cil":"3","jmeno":"Xbox Dětský","obrazek":"xbox"}],"mesto":"Brno","poloha":"49.19522,16.60796","stridani":10,"kalendar":"webcal://muj.example/k.ics"}}""")
         assertFalse("$po", po.has("chyba"))
         assertEquals(1, ulozeno.get())
-        Volby(c).apply { assertEquals("https://muj.example/k.ics", kalendar); assertEquals(10, stridani); assertEquals("49.19522,16.60796", poloha); assertEquals("Xbox Dětský", listky.single().jmeno) }
+        Volby(c).apply { assertEquals("https://muj.example/k.ics", kalendar); assertEquals(10, stridani); assertEquals("49.19522,16.60796", poloha); assertEquals("Xbox Dětský", listky.single().jmeno); assertEquals("Pohádky", rady.single().jmeno); assertEquals("https://doma.example/t#tajny-klic", cidlo) }
+        assertTrue(po.getBoolean("cidlo")); assertFalse("tajny-klic" in "$po")
+        Volby(c).plexServer = Plex.Server("stroj", "Doma", domov.adresa, null, "serverovy-klic").json()
+        assertEquals("jen filmy a seriály", listOf("Pohádky", "Dokumenty"), p.zeptej("""{"co":"plex"}""").getJSONArray("knihovny").let { k -> (0 until k.length()).map { k.getJSONObject(it).getString("jmeno") } })
         assertEquals("co stránka neposlala, zůstává", "plexovy-klic", Volby(c).plexKlic)
-        for (spatne in listOf("""{"kalendar":"http://nezabezpecene.example"}""", """{"listky":[]}""", """{"mesto":"x","poloha":"nesmysl"}""")) assertTrue(spatne, p.zeptej("""{"co":"uloz","data":$spatne}""").has("chyba"))
+        for (spatne in listOf("""{"kalendar":"http://nezabezpecene.example"}""", """{"listky":[]}""", """{"rady":[]}""", """{"cidlo":"http://x"}""", """{"mesto":"x","poloha":"nesmysl"}""")) assertTrue(spatne, p.zeptej("""{"co":"uloz","data":$spatne}""").has("chyba"))
         assertEquals(413, http(p.adresa, "x".repeat(70_000)).first)
         assertEquals(1, ulozeno.get())
         t.konec()
@@ -345,12 +419,13 @@ class PlochaTest {
         val klice = java.util.Collections.synchronizedList(ArrayList<String?>())
         val cesty = java.util.Collections.synchronizedList(ArrayList<String>())
         @Volatile var vypadek = false
+        @Volatile var opravneni: String? = null
 
         init { repeat(3) { Thread { while (!s.isClosed) try { s.accept().use { k ->
             val cteni = k.getInputStream().bufferedReader()
             val cesta = cteni.readLine().split(' ')[1]
             var klic: String? = null
-            while (true) { val r = cteni.readLine(); if (r.isNullOrEmpty()) break; if (r.startsWith("X-Plex-Token:")) klic = r.substringAfter(": ") }
+            while (true) { val r = cteni.readLine(); if (r.isNullOrEmpty()) break; if (r.startsWith("X-Plex-Token:")) klic = r.substringAfter(": "); if (r.startsWith("Authorization:")) opravneni = r.substringAfter(": ") }
             cesty += cesta
             if (cesta.startsWith("/library") || cesta.startsWith("/photo")) klice += klic
             val b = if (vypadek) ByteArray(0) else odpoved(cesta)
@@ -366,6 +441,10 @@ class PlochaTest {
             }
             cesta.startsWith("/library/onDeck") -> tituly(listOf("Noční směna", "Poslední projekce", "Maják na konci světa", "Tiché moře", "Severní vítr"), true)
             cesta.startsWith("/library/recentlyAdded") -> tituly(listOf("Město v dešti", "Půlnoční expres 9", "Zelená chodba", "Dlouhá cesta domů", "Hvězdný prach", "Sedmé patro", "Stín ve sklepě", "Zimní slunce", "Ztracený signál", "Rybářovy příběhy"), false)
+            cesta == "/library/sections" -> """{"MediaContainer":{"Directory":[{"key":"3","type":"movie","title":"Pohádky"},{"key":"4","type":"show","title":"Dokumenty"},{"key":"5","type":"artist","title":"Hudba"}]}}""".toByteArray()
+            cesta.startsWith("/library/sections/3/") -> tituly(listOf("O dvanácti zimách", "Solný zámek", "Tři přadleny a drak", "Zlatá ryba", "Kouzelná flétna", "Ledový král", "Perníkový les"), false)
+            cesta.startsWith("/library/sections/4/") -> tituly(listOf("Hlubiny", "Cesta k Měsíci", "Život pod ledem", "Staré dráhy", "Hory světa"), false)
+            cesta.startsWith("/teplota") -> """{"teplota":3.4,"kdy":${System.currentTimeMillis()}}""".toByteArray()
             cesta.startsWith("/photo") -> obraz(Uri.parse(cesta))
             cesta.startsWith("/v1/search") -> """{"results":[{"name":"Brno","latitude":49.19522,"longitude":16.60796,"admin1":"Jihomoravský kraj","country":"Česko"}]}""".toByteArray()
             else -> "nic".toByteArray()
