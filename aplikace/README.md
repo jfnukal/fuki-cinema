@@ -12,6 +12,8 @@ do projektoru a řekne Projectivy, že se tapeta změnila. Android 6 a novějš�
 | `Sit.kt` | stahování, navázání po přerušení, kontrola otisku, vlastní kořenové certifikáty |
 | `VyberListku.kt`, `res/xml/`, `res/drawable-nodpi/` | lístky jako sada ikon; nový lístek = obrázek, `appfilter.xml`, `drawable.xml` a `LISTKY` |
 | `Aktualizace.kt` | nová verze aplikace z vydání `aplikace`, instalaci potvrzuje člověk |
+| `Obrazovka.kt` | nastavení ovladačem, na ploše nezávislé |
+| `Plakat.kt`, `Stihnu.kt` | karty v řadách filmů a výběr času „Stihnu do…“ |
 | `Plocha.kt` | plocha Kino: lístky, hodiny, počasí, dnešní události, filmy z Plexu; `Pojistka` po opakovaném pádu otevře nastavení |
 | `Vzhled.kt` | barvy, písmo, míry a kreslení lístku podle návrhu 4b |
 | `VideoPozadi.kt` | přehrávání za plochou, střídání, video k lístku |
@@ -64,3 +66,11 @@ Dostane je jen kód sloučený do `main`, z návrhu vznikne vždy zkušební APK
 - „Skončí v“ se počítá z toho, co z filmu zbývá, a s časem na hodinách.
 - Kalendář se před uložením ověří celý a vymění naráz. Vadná odpověď nikdy nepřepíše poslední dobrou.
 - Řady filmů se nemění, dokud je vybraný plakát. Nové se ukážou po návratu k lístkům. Plakáty patří serveru, ze kterého přišly.
+
+## Nastavení ovladačem a nové věci z Plexu
+- Telefon a ovladač mění stejné `Volby`. Naráz to nejde: stránka v telefonu žije, jen dokud je na plátně QR kód. Ovladač ukládá každou změnu hned a jen ji.
+- Přesun položky se uloží až po OK. Nebezpečné volby mají potvrzení a předvybrané „Nechat být“.
+- **Nouzový návrat** vypne přebírání Domů a otevře Projectivy. Musí fungovat i bez plochy.
+- **Stihnu do…** (`Plex.stihnu`): neviděné a rozkoukané filmy, které skončí do zvoleného času. Čas platí, než uplyne. Řada se ukáže sama, dokud si Fuki řady neuloží.
+- **CZ a HDR** (`Plex.zjistiZnacky`) jsou jen v podrobnostech filmu, proto se doplní po plakátech, po dvaceti najednou. Seriály značky nemají.
+- **Další díl série** (`Plex.obnovDalsi`): první neviděný film za nedávno dokoukaným v kolekci do 20 filmů, seřazené podle data vydání. Ukazuje se mezi rozkoukanými.
