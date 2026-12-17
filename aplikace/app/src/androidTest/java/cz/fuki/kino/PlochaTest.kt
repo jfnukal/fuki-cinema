@@ -187,6 +187,30 @@ class PlochaTest {
         na { p.finish() }
     }
 
+    @Test fun obnovaNesaheNaVybranyFilm() {
+        videa()
+        val v = Volby(c)
+        v.plexKlic = "tajny-klic"
+        v.plexServer = Plex.Server("stroj", "Doma", domov.adresa, null, "serverovy-klic").json()
+        val p = otevri()
+        cekej("řady") { na { texty(p.window.decorView) }.contains("Rozkoukané") }
+        val nazvy = { na { fun jdi(w: View): List<String> = listOfNotNull(w.contentDescription?.toString()) + if (w is ViewGroup) (0 until w.childCount).flatMap { jdi(w.getChildAt(it)) } else emptyList(); jdi(p.window.decorView) } }
+        domov.rozkoukane = listOf("Úplně nový film"); domov.zdrzeni = 1_500
+        na { p.nactiNovinky() }
+        // Odpověď je na cestě, Fuki mezitím přejde na druhý film.
+        klavesa(KeyEvent.KEYCODE_DPAD_DOWN); klavesa(KeyEvent.KEYCODE_DPAD_RIGHT)
+        val film = na { p.currentFocus!! }
+        val jmeno = vybrane(p)
+        SystemClock.sleep(3_500)
+        assertSame("výběr zůstal na stejném plakátu", film, na { p.currentFocus })
+        assertEquals(jmeno, vybrane(p)); assertTrue("${nazvy()}", nazvy().none { "Úplně nový" in it })
+        klavesa(KeyEvent.KEYCODE_BACK)
+        assertEquals("Plex", vybrane(p))
+        cekej("nové řady po návratu") { nazvy().any { "Úplně nový" in it } }
+        assertEquals("Plex", vybrane(p))
+        na { p.finish() }
+    }
+
     @Test fun vanoceNaPlose() {
         videa("More", "Zima")
         c.getSharedPreferences("kino", Context.MODE_PRIVATE).edit().putString("obdobi", """{"Zima":"12-01/01-06"}""").commit()
@@ -295,6 +319,13 @@ class PlochaTest {
         assertTrue(Dnes.nacti(c)!!.udalosti.isNotEmpty())
         domov.vypadek = true
         Dnes.nacti(c)!!.let { assertTrue(it.udalosti.isNotEmpty()); assertTrue(it.nadpis, it.nadpis.contains("kalendář z")) }
+        domov.vypadek = false
+        for (vadna in listOf("BEGIN:VCALENDAR\r\nBEGIN:VEVENT", """{"dny":[null]}""")) {
+            domov.kalendar = vadna
+            Dnes.nacti(c)!!.let { assertTrue("vadná odpověď nepřepíše dobrou: $vadna", it.udalosti.isNotEmpty()); assertTrue(it.nadpis, it.nadpis.contains("kalendář z")) }
+        }
+        domov.kalendar = null
+        assertEquals("Dnes", Dnes.nacti(c)!!.nadpis)
         Volby(c).kalendar = "${domov.adresa}/jiny.ics"
         assertTrue("události z odpojeného kalendáře nesmějí zůstat", Dnes.nacti(c)!!.udalosti.isEmpty())
         Volby(c).kalendar = ""
@@ -518,6 +549,11 @@ class PlochaTest {
         val klice = java.util.Collections.synchronizedList(ArrayList<String?>())
         val cesty = java.util.Collections.synchronizedList(ArrayList<String>())
         @Volatile var vypadek = false
+        /** Podvržená odpověď místo kalendáře. */
+        @Volatile var kalendar: String? = null
+        /** Jak dlouho server mlčí, než odpoví na filmy, a co pak pošle jako rozkoukané. */
+        @Volatile var zdrzeni = 0L
+        @Volatile var rozkoukane = listOf("Noční směna", "Poslední projekce", "Maják na konci světa", "Tiché moře", "Severní vítr")
         @Volatile var opravneni: String? = null
 
         init { repeat(3) { Thread { while (!s.isClosed) try { s.accept().use { k ->
@@ -532,13 +568,14 @@ class PlochaTest {
         } } catch (e: java.io.IOException) { /* konec */ } }.apply { isDaemon = true }.start() } }
 
         private fun odpoved(cesta: String): ByteArray = when {
+            cesta.startsWith("/kal.ics") && kalendar != null -> kalendar!!.toByteArray()
             cesta.startsWith("/kal.ics") -> {
                 val d = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
                 fun u(n: String, cas: String) = "BEGIN:VEVENT\r\nUID:$n\r\nSUMMARY:$n\r\nDTSTART$cas\r\nEND:VEVENT\r\n"
                 ("BEGIN:VCALENDAR\r\n" + u("Svátek má Albína", ";VALUE=DATE:$d") + listOf("Trénink", "Pizza s dětmi", "Rodinné kino", "Vynést popelnici").withIndex()
                     .joinToString("") { (n, x) -> u(x, ":${d}T23${50 + n}00") } + "END:VCALENDAR\r\n").toByteArray()
             }
-            cesta.startsWith("/library/onDeck") -> tituly(listOf("Noční směna", "Poslední projekce", "Maják na konci světa", "Tiché moře", "Severní vítr"), true)
+            cesta.startsWith("/library/onDeck") -> { val co = rozkoukane; SystemClock.sleep(zdrzeni); tituly(co, true) }
             cesta.startsWith("/library/recentlyAdded") -> tituly(listOf("Město v dešti", "Půlnoční expres 9", "Zelená chodba", "Dlouhá cesta domů", "Hvězdný prach", "Sedmé patro", "Stín ve sklepě", "Zimní slunce", "Ztracený signál", "Rybářovy příběhy"), false)
             cesta == "/library/sections" -> """{"MediaContainer":{"Directory":[{"key":"3","type":"movie","title":"Pohádky"},{"key":"4","type":"show","title":"Dokumenty"},{"key":"5","type":"artist","title":"Hudba"}]}}""".toByteArray()
             "/3/all" in cesta && "type=1" in cesta -> tituly(listOf("Solný zámek", "Sám doma", "Tajemství staré fabriky", "Vánoční koleda", "Láska nebeská"), false)

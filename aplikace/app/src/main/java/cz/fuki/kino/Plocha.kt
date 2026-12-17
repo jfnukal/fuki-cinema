@@ -58,12 +58,14 @@ class Plocha : Activity() {
     private lateinit var popis: TextView
     private val casovac = Handler(Looper.getMainLooper())
     private val prace = Executors.newSingleThreadExecutor()
+    /** Procházení velké knihovny trvá, ostatní obnovy na něj nesmějí čekat. */
+    private val hledani = Executors.newSingleThreadExecutor()
+    private val hledaSe = java.util.concurrent.atomic.AtomicBoolean()
     private var vyska = 0
     private var strana = 0
     internal var vKlidu = false
         private set
     private var ukazaneListky: List<Listek>? = null
-    private var ukazaneTituly: List<Pair<Rada, List<Titul>>> = emptyList()
     private var otevrena = 0L
 
     private val tik = object : Runnable {
@@ -169,6 +171,7 @@ class Plocha : Activity() {
         otevrena = android.os.SystemClock.uptimeMillis()
         Domu.spusteno = 0
         nakresliListky()
+        if (strana == 0) ukazOdlozene()
         video.stridani = volby.stridani
         video.nastav(Kino.naPlochu(this))
         // První výběr a návrat z jiné aplikace nehlásí změnu výběru, video k lístku by se nepustilo.
@@ -196,7 +199,7 @@ class Plocha : Activity() {
         // Kdo plochu v klidu opustil, tomu nespadla. Jinak by tři rychlá otevření vypadala jako tři pády.
         Pojistka.vporadku(this)
     }
-    override fun onDestroy() { super.onDestroy(); prace.shutdownNow(); if (::obrazky.isInitialized) obrazky.konec() }
+    override fun onDestroy() { super.onDestroy(); prace.shutdownNow(); hledani.shutdownNow(); if (::obrazky.isInitialized) obrazky.konec() }
 
     private fun nakresliListky() {
         val nove = Spousteni.listky(this)
@@ -240,6 +243,8 @@ class Plocha : Activity() {
         if (s == strana) return
         strana = s
         obsah.animate().translationY(-s * vyska.toFloat()).setDuration(320).start()
+        // Až plakáty odjedou z obrazovky.
+        if (s == 0) casovac.postDelayed({ if (strana == 0) ukazOdlozene() }, 400)
     }
 
     /** Na obrazovku se vejdou dvě řady. Vybraná je vždy celá, ty nad ní by ležely přes popis filmu a ty pod ní by dole vykukovaly, proto zmizí. */
@@ -252,7 +257,7 @@ class Plocha : Activity() {
 
     // ---- data zvenku: co se nepovede, to nechá na ploše poslední stav ----
 
-    private fun nactiNovinky() {
+    internal fun nactiNovinky() {
         if (prace.isShutdown) return
         prace.execute {
             val venku = volby.cidlo.ifEmpty { null }?.let { zkus { Cidlo(Kino.sit(this)).ted(it) } }
@@ -265,14 +270,13 @@ class Plocha : Activity() {
                 // V prosinci přibude sama: hned za rozkoukané, jinak první.
                 val vanoce = volby.vanoce && Vanoce.jsou()
                 if (vanoce) r.add(if (r.first().druh == "rozkoukane") 1 else 0, Rada("vanoce", "", "Vánoční filmy"))
-                fun nacti() = r.map { x -> x to zkus { plex.rada(x) } }
-                var t = nacti()
-                if (t.all { it.second == null } && zkus { plex.najdiServer() } != null) t = nacti()
-                // Řada, která se teď nenačetla, zůstane, jaká byla.
-                runOnUiThread { ukazTituly(t.map { (x, n) -> x to (n ?: ukazaneTituly.firstOrNull { it.first == x }?.second.orEmpty()) }.filter { it.second.isNotEmpty() }) }
-                // Hledání vánočních filmů trvá, proto až teď. Kdo už vybírá film, tomu se řady pod rukama nezmění.
-                if (vanoce && zkus { plex.obnovVanocni() } == true) runOnUiThread { if (strana == 0) nactiNovinky() }
-            } else runOnUiThread { ukazTituly(emptyList()) }
+                val (server, t) = plex.rady(r)
+                runOnUiThread { (odlozene ?: ukazane).let { ukazTituly(Nabidka(server, Plex.sloucit(t, it.rady, it.server == server))) } }
+                if (vanoce && hledaSe.compareAndSet(false, true)) zkus { hledani.execute {
+                    val nove = try { zkus { plex.obnovVanocni() } == true } finally { hledaSe.set(false) }
+                    if (nove) runOnUiThread { nactiNovinky() }
+                } } ?: hledaSe.set(false)
+            } else runOnUiThread { ukazTituly(Nabidka("", emptyList())) }
             val videa = Kino.naPlochu(this)
             runOnUiThread { video.nastav(videa) }
         }
@@ -298,11 +302,18 @@ class Plocha : Activity() {
         }
     }
 
-    private fun ukazTituly(t: List<Pair<Rada, List<Titul>>>) {
-        if (t == ukazaneTituly) return
-        ukazaneTituly = t
-        val bylTam = strana == 1
-        if (bylTam) listky.getChildAt(0)?.requestFocusFromTouch()
+    /** Řady filmů a server, kterému patří. */
+    private data class Nabidka(val server: String, val rady: List<Pair<Rada, List<Titul>>>)
+    private var ukazane = Nabidka("", emptyList())
+    private var odlozene: Nabidka? = null
+    private fun ukazOdlozene() { odlozene?.let(::ukazTituly) }
+
+    private fun ukazTituly(n: Nabidka) {
+        // Kdo vybírá film, tomu se řady pod rukama nezmění. Nové přijdou po návratu k lístkům.
+        odlozene = n.takeIf { strana == 1 && it != ukazane }
+        if (strana == 1 || n == ukazane) return
+        ukazane = n
+        val t = n.rady
         rady.removeAllViews()
         val naStrance = minOf(t.size, 2)
         rady.layoutParams = FrameLayout.LayoutParams(MATCH_PARENT, v.px(RADA) * t.size).apply { topMargin = vyska - v.px(40) - v.px(RADA) * naStrance }
@@ -317,7 +328,7 @@ class Plocha : Activity() {
             val rada = LinearLayout(this).apply { clipChildren = false; clipToPadding = false; setPadding(v.px(96), v.px(16), v.px(96), v.px(10)) }
             for (x in r) rada.addView(Plakat(this, v, x, i).apply {
                 obrazky.dej(obrazek, x.plakat, 184, 276)
-                setOnClickListener { plex.server?.let { s -> Spousteni.plex(this@Plocha, s.id, x.klic)?.let { t -> Toast.makeText(context, t, Toast.LENGTH_LONG).show() } } }
+                setOnClickListener { Spousteni.plex(this@Plocha, n.server, x.klic)?.let { t -> Toast.makeText(context, t, Toast.LENGTH_LONG).show() } }
             }, LinearLayout.LayoutParams(v.px(168), v.px(252)).apply { rightMargin = v.px(22) })
             sloupec.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; isFocusable = false; clipToPadding = false; clipChildren = false; overScrollMode = View.OVER_SCROLL_NEVER; addView(rada) }, MATCH_PARENT, WRAP_CONTENT)
         }
@@ -438,13 +449,36 @@ object Dnes {
             // Klíč se píše za #, odchází jen v hlavičce a nezůstane v záznamech serveru.
             val klic = odkaz.substringAfter('#', "")
             val t = String(Kino.sit(c).data(odkaz.substringBefore('#'), "text/calendar, application/json, */*", if (klic.isEmpty()) emptyMap() else mapOf("Authorization" to "Bearer $klic"))).trimStart('﻿', ' ', '\r', '\n')
-            if (!t.startsWith("BEGIN:VCALENDAR")) org.json.JSONObject(t).getJSONArray("dny")
-            soubor.writeText(t)
+            over(t, Calendar.getInstance())
+            // Nejdřív celý vedle, pak výměna: přerušený zápis nesmí zničit poslední dobrý kalendář.
+            val novy = File(c.filesDir, "kalendar.novy")
+            novy.writeText(t)
+            if (!novy.renameTo(soubor)) throw java.io.IOException("Kalendář nejde uložit")
         } catch (e: Exception) {
             if (!soubor.exists()) return Den("Dnes", emptyList(), "Kalendář teď neodpovídá")
             nadpis = "Dnes (kalendář z ${SimpleDateFormat("d. M. H:mm", Locale.US).format(Date(soubor.lastModified()))})"
         }
         return try { den(soubor.readText(), Calendar.getInstance(), nadpis) } catch (e: Exception) { Den("Dnes", emptyList(), "Kalendáři nerozumím") }
+    }
+
+    /** Vadná nebo useknutá odpověď vyhodí chybu dřív, než přepíše poslední dobrou. */
+    internal fun over(t: String, ted: Calendar) {
+        fun chyba(): Nothing = throw java.io.IOException("Není celý kalendář")
+        if (t.startsWith("BEGIN:VCALENDAR")) {
+            val radky = t.trimEnd().lines().map { it.trimEnd() }
+            if (radky.last() != "END:VCALENDAR" || radky.count { it == "BEGIN:VEVENT" } != radky.count { it == "END:VEVENT" }) chyba()
+        } else {
+            val o = org.json.JSONObject(t)
+            val dny = o.getJSONArray("dny")
+            for (i in 0 until dny.length()) {
+                val d = dny.getJSONObject(i)
+                if (!Regex("\\d{4}-\\d{2}-\\d{2}").matches(d.getString("datum"))) chyba()
+                val u = d.getJSONArray("udalosti")
+                for (j in 0 until u.length()) u.getJSONObject(j).let { if ((it.get("nazev") as? String).isNullOrBlank() || it.get("cas") !is String) chyba() }
+            }
+            if (zPanelu(o, ted) == null) chyba()
+        }
+        den(t, ted)
     }
 
     internal fun den(ical: String, ted: Calendar, nadpis: String = "Dnes"): Den {
