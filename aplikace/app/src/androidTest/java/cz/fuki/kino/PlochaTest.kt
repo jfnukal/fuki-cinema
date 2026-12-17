@@ -245,6 +245,11 @@ class PlochaTest {
         fun zavri(dotaz: String) = sifra.zavri("dotaz", dotaz)
         fun otevri(zavreny: String, odpoved: String) = JSONObject(sifra.otevri("odpoved " + zavreny.take(16), odpoved))
     }
+    /** Hned po zavření i za chvíli. Viset bez odpovědi (SocketTimeoutException) telefon taky nesmí. */
+    private fun neodpovida(p: Prohlizec) = repeat(20) {
+        try { http(p.adresa); fail("po odchodu nesmí odpovídat") } catch (e: java.net.SocketTimeoutException) { throw AssertionError("telefon visí", e) } catch (e: java.io.IOException) { /* správně */ }
+        SystemClock.sleep(20)
+    }
     private fun Prohlizec.zeptej(dotaz: String): JSONObject { val z = zavri(dotaz); val (k, o) = http(adresa, z); assertEquals(200, k); return otevri(z, o) }
 
     @Test fun nastaveniZTelefonu() {
@@ -272,7 +277,7 @@ class PlochaTest {
         assertEquals(413, http(p.adresa, "x".repeat(70_000)).first)
         assertEquals(1, ulozeno.get())
         t.konec()
-        try { http(p.adresa); fail("po zavření obrazovky nesmí odpovídat") } catch (e: java.io.IOException) { /* správně */ }
+        neodpovida(p)
     }
 
     /** Nález z kontroly PR #9: kdo v síti jen poslouchá, nesmí vidět odkaz na kalendář ani nic poslat. */
@@ -311,7 +316,7 @@ class PlochaTest {
         i.context.startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         cekej("server se nevypnul") { na { o.telefon == null } }
         assertFalse("obrazovka jen zmizela, nezanikla", o.isDestroyed)
-        try { http(p.adresa); fail("po odchodu Domů nesmí odpovídat") } catch (e: java.io.IOException) { /* správně */ }
+        neodpovida(p)
         try { rozdelane.getOutputStream().apply { write(telo.drop(10).toByteArray()); flush() } } catch (e: java.io.IOException) { /* přerušeno, správně */ }
         SystemClock.sleep(500)
         assertNotEquals("rozdělaný dotaz nic neuložil", 60, Volby(c).stridani)
