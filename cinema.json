@@ -1,9 +1,30 @@
 [
   {
-    "title": "Zkouska",
+    "title": "Dest",
     "location": "Fuki Cinema",
     "author": "Fuki",
-    "url_1080p": "https://github.com/jfnukal/fuki-cinema/releases/download/videa/Zkouska.mp4?v=538dc12961e6",
-    "url_4k": "https://github.com/jfnukal/fuki-cinema/releases/download/videa/Zkouska.mp4?v=538dc12961e6"
+    "url_1080p": "https://github.com/jfnukal/fuki-cinema/releases/download/videa/Dest.mp4?v=2f0cb422295e",
+    "url_4k": "https://github.com/jfnukal/fuki-cinema/releases/download/videa/Dest.mp4?v=2f0cb422295e"
+  },
+  {
+    "title": "Kinosal",
+    "location": "Fuki Cinema",
+    "author": "Fuki",
+    "url_1080p": "https://github.com/jfnukal/fuki-cinema/releases/download/videa/Kinosal.mp4?v=5c68f13781e2",
+    "url_4k": "https://github.com/jfnukal/fuki-cinema/releases/download/videa/Kinosal.mp4?v=5c68f13781e2"
+  },
+  {
+    "title": "More",
+    "location": "Fuki Cinema",
+    "author": "Fuki",
+    "url_1080p": "https://github.com/jfnukal/fuki-cinema/releases/download/videa/More.mp4?v=91b9bf9941ad",
+    "url_4k": "https://github.com/jfnukal/fuki-cinema/releases/download/videa/More.mp4?v=91b9bf9941ad"
+  },
+  {
+    "title": "Tunel",
+    "location": "Fuki Cinema",
+    "author": "Fuki",
+    "url_1080p": "https://github.com/jfnukal/fuki-cinema/releases/download/videa/Tunel.mp4?v=efaa38e6db5d",
+    "url_4k": "https://github.com/jfnukal/fuki-cinema/releases/download/videa/Tunel.mp4?v=efaa38e6db5d"
   }
 ]
