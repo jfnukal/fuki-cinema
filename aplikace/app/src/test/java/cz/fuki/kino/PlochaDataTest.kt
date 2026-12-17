@@ -272,17 +272,26 @@ class PlochaDataTest {
         assertEquals(1, hledal)
         assertTrue("samotná karta s časem na plochu nepatří", Plex.sloucit(listOf(r[0] to emptyList(), r[1] to null), emptyList(), true).isEmpty())
         assertEquals("s filmy zůstane i prázdná", 2, Plex.sloucit(listOf(r[0] to emptyList(), r[1] to listOf(film(1))), emptyList(), true).size)
+        // Kdo jinou řadu nechce, o kartu s časem nepřijde: bez času, po jeho vypršení, ani při výpadku.
+        val sama = listOf(Rada.STIHNU)
+        hledal = 0
+        assertEquals(1, Plex.sloucit(Plex.sNahradnim(sama, { emptyList() }) { hledal++; true }, emptyList(), true).size)
+        assertEquals("bez času se server nehledá", 0, hledal)
+        assertEquals(1, Plex.sloucit(Plex.sNahradnim(sama, { null }) { hledal++; false }, emptyList(), true).size)
+        assertEquals("s časem a bez odpovědi ano", 1, hledal)
+        assertEquals("v prosinci taky", listOf("stihnu"), Plex.sloucit(listOf(Rada("vanoce", "", "Vánoční filmy") to emptyList(), r[0] to emptyList()), emptyList(), true).map { it.first.druh })
         assertEquals(listOf("stihnu", "nove"), Rada.seznam(JSONArray(r.map { it.json() } + r[0].json())).map { it.druh })
     }
 
     @Test fun ceskyZvukAHdr() {
-        fun z(stopy: String) = Plex.prectiZnacky(JSONObject("""{"Media":[{"Part":[{"Stream":[$stopy]}]}]}"""))
+        fun z(stopy: String) = Plex.prectiZnacky(JSONObject("""{"Media":[{"Part":[{"Stream":[{"streamType":1},$stopy]}]}]}"""))!!
         for (s in listOf(""""languageCode":"cze"""", """"languageCode":"ces"""", """"languageTag":"cs"""", """"languageTag":"cs-CZ"""", """"title":"CZ Dabing 5.1"""", """"languageCode":"und","title":"Český dabing"""")) assertTrue(s, z("""{"streamType":2,$s}""").cz)
         for (s in listOf(""""languageCode":"eng"""", """"languageCode":"slo","title":"Slovak"""", """"title":"DTS 5.1"""", """"languageCode":"eng","title":"CZ komentář" """)) assertFalse(s, z("""{"streamType":2,$s}""").cz)
         assertFalse("české titulky nejsou zvuk", z("""{"streamType":3,"languageCode":"cze"}""").cz)
         for (s in listOf(""""colorTrc":"smpte2084"""", """"colorTrc":"arib-std-b67"""", """"DOVIPresent":true""", """"DOVIPresent":1""")) assertTrue(s, z("""{"streamType":1,$s}""").hdr)
         assertFalse(z("""{"streamType":1,"colorTrc":"bt709"}""").hdr)
-        assertEquals("seriál bez souboru", Znacky(false, false), Plex.prectiZnacky(JSONObject("{}")))
+        assertEquals("seriál soubor nemá", Znacky(false, false), Plex.prectiZnacky(JSONObject("""{"type":"show"}""")))
+        for (x in listOf("{}", """{"type":"movie","Media":[{"Part":[{}]}]}""", """{"type":"movie","Media":[{"Part":[{"Stream":[]}]}]}""")) assertNull("bez stop se neví: $x", Plex.prectiZnacky(JSONObject(x)))
     }
 
     @Test fun dalsiDilSerie() {
@@ -295,5 +304,14 @@ class PlochaDataTest {
         val rozkoukane = listOf(film(1).copy(naposledy = 300), film(2).copy(naposledy = 100))
         assertEquals(listOf("1", "7", "2"), Plex.vlozDalsi(rozkoukane, listOf(film(7).copy(naposledy = 200))).map { it.klic })
         assertEquals(listOf("1", "2", "7"), Plex.vlozDalsi(rozkoukane, listOf(film(7).copy(naposledy = 50), film(2).copy(naposledy = 900))).map { it.klic })
+    }
+
+    /** Nález z kontroly PR #21: velikost stránky není velikost kolekce. */
+    @Test fun serieSeCteCela() {
+        fun kolekce(celkem: Int, strana: Int) = { od: Int -> JSONObject().put("MediaContainer", JSONObject().put("totalSize", celkem).put("offset", od).put("Metadata", JSONArray((od until minOf(od + strana, celkem)).map { JSONObject().put("ratingKey", "$it") }))) }
+        assertNull("téma, ne série", Plex.serie(kolekce(100, 10)))
+        assertEquals(3, Plex.serie(kolekce(3, 2))!!.length()); assertEquals(20, Plex.serie(kolekce(20, 50))!!.length())
+        assertNull(Plex.serie(kolekce(1, 50))); assertNull(Plex.serie(kolekce(21, 50)))
+        assertThrows("nedočtená kolekce není malá série", java.io.IOException::class.java) { Plex.serie { od -> kolekce(3, 2)(if (od == 0) 0 else 9).also { it.getJSONObject("MediaContainer").put("offset", od) } } }
     }
 }

@@ -81,6 +81,7 @@ class Plocha : Activity() {
             odpocet.visibility = if (odpocet.text.isEmpty()) View.GONE else View.VISIBLE
             napisRadek()
             procistiStihnu()
+            vyberCasu?.obnov()
             casovac.postDelayed(this, 60_000 - System.currentTimeMillis() % 60_000)
         }
     }
@@ -234,7 +235,7 @@ class Plocha : Activity() {
         if (co is KartaCasu) return popisCasu()
         if (t != null) {
             vybranyTitul = t; nazev.text = t.nazev; napisRadek(); popis.text = t.popis
-            za(250) { obrazky.dej(fotka, t.pozadi, 1280, 720) { b -> if (strana == 1) { fotka.setImageBitmap(b); fotka.animate().alpha(1f).setDuration(400).start() } } }
+            za(250) { obrazky.dej(fotka, Plex.obrazekZ(t, t.pozadi), 1280, 720) { b -> if (strana == 1) { fotka.setImageBitmap(b); fotka.animate().alpha(1f).setDuration(400).start() } } }
         } else {
             fotka.tag = null
             fotka.animate().alpha(0f).setDuration(300).start()
@@ -247,7 +248,14 @@ class Plocha : Activity() {
         val cas = Stihnu.cas(volby)
         vybranyTitul = null
         nazev.text = if (cas == null) "Stihnu do…" else "Stihnu do ${Stihnu.slovy(cas)}"
-        radek.text = if (cas == null) "" else Stihnu.kolik(ukazane.rady.firstOrNull { it.first.druh == "stihnu" }?.second.orEmpty().size)
+        radek.text = if (cas == null) "" else when (ukazane.stihnu) {
+            Stihnu.Stav.HLEDA -> "Hledám filmy…"
+            Stihnu.Stav.CHYBA -> "Plex teď neodpovídá, zkus to za chvíli"
+            else -> {
+                val ted = Stihnu.ted()
+                Stihnu.kolik(filmyStihnu(ukazane).count { Stihnu.vejdeSe(it, cas, ted) }) + if (ukazane.stihnu == Stihnu.Stav.CAST) "  •  část Plexu neodpověděla, může jich být víc" else ""
+            }
+        }
         popis.text = if (cas == null) "Dej OK a nastav, kdy chceš končit. V řadě se ukážou neviděné a rozkoukané filmy, které do té doby stihneš dokoukat."
             else "Neviděné a rozkoukané filmy, které do té doby stihneš dokoukat. OK změní čas."
         fotka.tag = null
@@ -256,7 +264,7 @@ class Plocha : Activity() {
 
     private fun napisRadek() {
         val t = vybranyTitul ?: return
-        radek.text = listOfNotNull(t.radek.ifEmpty { null }, if (t.doKonce > 0) Plex.skonci(t.doKonce, Calendar.getInstance()) else null).joinToString("  •  ")
+        radek.text = listOfNotNull(t.radek.ifEmpty { null }, if (t.doKonce > 0) Plex.skonci(t.doKonce, Calendar.getInstance()) else null, if ((currentFocus as? Plakat)?.nestihne == true) "už ho nestihneš" else null).joinToString("  •  ")
     }
 
     private fun za(ms: Long, co: () -> Unit) = casovac.postAtTime({ co() }, SCENA, android.os.SystemClock.uptimeMillis() + ms)
@@ -266,7 +274,7 @@ class Plocha : Activity() {
         strana = s
         obsah.animate().translationY(-s * vyska.toFloat()).setDuration(320).start()
         // Až plakáty odjedou z obrazovky.
-        if (s == 0) casovac.postDelayed({ if (strana == 0) ukazOdlozene() }, 400)
+        if (s == 0) casovac.postDelayed({ if (strana == 0) { ukazOdlozene(); procistiStihnu() } }, 400)
     }
 
     /** Na obrazovku se vejdou dvě řady. Vybraná je vždy celá, ty nad ní by ležely přes popis filmu a ty pod ní by dole vykukovaly, proto zmizí. */
@@ -282,6 +290,7 @@ class Plocha : Activity() {
     internal fun nactiNovinky() {
         if (prace.isShutdown) return
         prace.execute {
+            var nactene = emptyList<Titul>()
             val venku = volby.cidlo.ifEmpty { null }?.let { zkus { Cidlo(Kino.sit(this)).ted(it) } }
             if (volby.poloha.isNotEmpty()) zkus { Pocasi(Kino.sit(this)).ted(volby.poloha) }?.let { s -> runOnUiThread { pocasi.text = if (venku != null) s.sCidlem(venku) else s.toString() } }
             else runOnUiThread { pocasi.text = venku?.let(Cidlo::slovy) ?: "" }
@@ -292,22 +301,34 @@ class Plocha : Activity() {
                 // V prosinci přibude sama: hned za rozkoukané, jinak první.
                 val vanoce = volby.vanoce && Vanoce.jsou()
                 if (vanoce) r.add(if (r.first().druh == "rozkoukane") 1 else 0, Rada("vanoce", "", "Vánoční filmy"))
-                val (server, t) = plex.rady(r)
-                runOnUiThread { (odlozene ?: ukazane).let { ukazTituly(Nabidka(server, Plex.sloucit(t, it.rady, it.server == server))) } }
+                val cislo = cisloHledani
+                val n = plex.rady(r)
+                nactene = n.rady.flatMap { it.second.orEmpty() }
+                runOnUiThread {
+                    val stare = odlozene ?: ukazane
+                    val stejny = stare.server == n.server
+                    val nova = Nabidka(n.server, Plex.sloucit(n.rady, stare.rady, stejny), when {
+                        n.rady.none { it.first.druh == "stihnu" && it.second == null } -> if (n.stihnuCele) Stihnu.Stav.CELE else Stihnu.Stav.CAST
+                        // Řada teď neodpověděla: zůstala v ní dřívější nabídka, nebo nic.
+                        stejny && filmyStihnu(stare).isNotEmpty() -> stare.stihnu
+                        else -> Stihnu.Stav.CHYBA
+                    })
+                    // Čas se mezitím změnil. Tahle nabídka je ještě ke starému, o novou si řeklo hledání.
+                    ukazTituly(if (cislo == cisloHledani) nova else zmenStihnu(nova, filmyStihnu(stare), stare.stihnu))
+                }
                 if (hledaSe.compareAndSet(false, true)) zkus { hledani.execute {
                     val nove = try { listOf(zkus { plex.obnovDalsi() }, if (vanoce) zkus { plex.obnovVanocni() } else null).any { it == true } } finally { hledaSe.set(false) }
                     if (nove) runOnUiThread { nactiNovinky() }
                 } } ?: hledaSe.set(false)
-            } else runOnUiThread { ukazTituly(Nabidka("", emptyList())) }
+            } else runOnUiThread { ukazTituly(PRAZDNA) }
             val videa = Kino.naPlochu(this)
             runOnUiThread { video.nastav(videa) }
-            doplnZnacky()
+            doplnZnacky(nactene)
         }
     }
 
     /** Český zvuk a HDR se ptají na každý film zvlášť, proto až po plakátech. Volá se mimo hlavní vlákno. */
-    private fun doplnZnacky() {
-        val t = (odlozene ?: ukazane).rady.flatMap { it.second }
+    private fun doplnZnacky(t: List<Titul>) {
         if (!plex.prihlasen || t.isEmpty()) return
         zkus { plex.zjistiZnacky(t) }
         runOnUiThread { for (i in 0 until rady.childCount) pas(i).let { p -> for (j in 0 until p.childCount) (p.getChildAt(j) as? Plakat)?.let { it.oznac(plex.znacky(it.titul)) } } }
@@ -335,8 +356,9 @@ class Plocha : Activity() {
     }
 
     /** Řady filmů a server, kterému patří. */
-    private data class Nabidka(val server: String, val rady: List<Pair<Rada, List<Titul>>>)
-    private var ukazane = Nabidka("", emptyList())
+    private data class Nabidka(val server: String, val rady: List<Pair<Rada, List<Titul>>>, val stihnu: Stihnu.Stav)
+    private val PRAZDNA = Nabidka("", emptyList(), Stihnu.Stav.CELE)
+    private var ukazane = PRAZDNA
     private var odlozene: Nabidka? = null
     private fun ukazOdlozene() { odlozene?.let(::ukazTituly) }
 
@@ -365,7 +387,8 @@ class Plocha : Activity() {
                 rada.addView(karta, rozmer())
                 radaStihnu = RadaStihnu(nadpis, karta, rada)
                 naplnStihnu(r)
-            } else for (x in r) rada.addView(plakat(n.server, x, i), rozmer())
+                procistiStihnu()
+            } else for (x in r) rada.addView(plakat(x, i), rozmer())
             sloupec.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; isFocusable = false; clipToPadding = false; clipChildren = false; overScrollMode = View.OVER_SCROLL_NEVER; addView(rada) }, MATCH_PARENT, WRAP_CONTENT)
         }
         naRadu(0, hned = true)
@@ -374,40 +397,53 @@ class Plocha : Activity() {
     }
 
     private fun rozmer() = LinearLayout.LayoutParams(v.px(168), v.px(252)).apply { rightMargin = v.px(22) }
-    private fun plakat(server: String, x: Titul, i: Int) = Plakat(this, v, x, i).apply {
+    private fun plakat(x: Titul, i: Int) = Plakat(this, v, x, i).apply {
         oznac(plex.znacky(x))
-        obrazky.dej(obrazek, x.plakat, 184, 276)
-        setOnClickListener { Spousteni.plex(this@Plocha, server, x.klic)?.let { t -> Toast.makeText(context, t, Toast.LENGTH_LONG).show() } }
+        obrazky.dej(obrazek, Plex.obrazekZ(x, x.plakat), 184, 276)
+        setOnClickListener { Spousteni.plex(this@Plocha, x.server, x.klic)?.let { t -> Toast.makeText(context, t, Toast.LENGTH_LONG).show() } }
     }
 
     // ---- Stihnu do… ----
 
-    /** Karta s časem zůstává na místě, mění se jen plakáty za ní. */
-    private fun naplnStihnu(filmy: List<Titul>, hleda: Boolean = false) {
-        val x = radaStihnu ?: return
+    /** Každá změna času má svoje číslo, ať pozdní odpověď ke starému času nepřepíše novou. */
+    @Volatile private var cisloHledani = 0
+
+    private fun filmyStihnu(n: Nabidka) = n.rady.firstOrNull { it.first.druh == "stihnu" }?.second.orEmpty()
+    private fun zmenStihnu(n: Nabidka, filmy: List<Titul>, stav: Stihnu.Stav) = n.copy(rady = n.rady.map { if (it.first.druh == "stihnu") it.first to filmy else it }, stihnu = stav)
+
+    private fun nadepisStihnu() {
         val cas = Stihnu.cas(volby)
-        x.nadpis.text = if (cas == null) Rada.STIHNU.jmeno else "Stihneš do ${Stihnu.slovy(cas)}"
-        x.karta.ukaz(cas, hleda)
-        x.pas.removeViews(1, x.pas.childCount - 1)
-        for (t in filmy) x.pas.addView(plakat(ukazane.server, t, x.karta.rada), rozmer())
+        radaStihnu?.run { nadpis.text = if (cas == null) Rada.STIHNU.jmeno else "Stihneš do ${Stihnu.slovy(cas)}"; karta.ukaz(cas, ukazane.stihnu == Stihnu.Stav.HLEDA) }
     }
 
-    private fun zmenStihnu(n: Nabidka, filmy: List<Titul>) = n.copy(rady = n.rady.map { if (it.first.druh == "stihnu") it.first to filmy else it })
+    /** Karta s časem zůstává na místě, mění se jen plakáty za ní. */
+    private fun naplnStihnu(filmy: List<Titul>) {
+        nadepisStihnu()
+        val x = radaStihnu ?: return
+        if ((1 until x.pas.childCount).map { (x.pas.getChildAt(it) as Plakat).titul } == filmy) return
+        x.pas.removeViews(1, x.pas.childCount - 1)
+        for (t in filmy) x.pas.addView(plakat(t, x.karta.rada), rozmer())
+    }
 
-    /** Čas běží: co se už nestihne, z řady zmizí. Když Fuki vybírá film, nechá se být. */
+    /** Čas běží: co se už nestihne, z řady zmizí. Když Fuki vybírá film, zůstanou plakáty na místě a jen zešednou. */
     private fun procistiStihnu() {
-        if (radaStihnu == null || strana != 0) return
-        val ted = System.currentTimeMillis()
+        val x = radaStihnu ?: return
+        val ted = Stihnu.ted()
         val cas = Stihnu.cas(volby, ted)
-        val jsou = ukazane.rady.firstOrNull { it.first.druh == "stihnu" }?.second ?: return
-        val zbyly = if (cas == null) emptyList() else jsou.filter { Stihnu.vejdeSe(it, cas, ted) }
-        if (zbyly == jsou && cas != null) return
-        ukazane = zmenStihnu(ukazane, zbyly)
-        naplnStihnu(zbyly)
+        fun stihne(t: Titul) = cas != null && Stihnu.vejdeSe(t, cas, ted)
+        if (strana == 0) {
+            val jsou = filmyStihnu(ukazane)
+            val zbyly = jsou.filter(::stihne)
+            if (zbyly != jsou) ukazane = zmenStihnu(ukazane, zbyly, ukazane.stihnu)
+            return naplnStihnu(zbyly)
+        }
+        nadepisStihnu()
+        for (j in 1 until x.pas.childCount) (x.pas.getChildAt(j) as Plakat).let { it.nestihne = !stihne(it.titul) }
+        if (currentFocus is KartaCasu) popisCasu() else napisRadek()
     }
 
     private fun otevriVyber() {
-        val ted = System.currentTimeMillis()
+        val ted = Stihnu.ted()
         zavriVyber()
         vyberCasu = VyberCasu(this, v, Stihnu.cas(volby, ted)?.let { Stihnu.posun(it, 0, ted) } ?: Stihnu.navrh(ted)) { cas -> zavriVyber(); if (cas != null) hledejStihnu(cas) }
             .also { koren.addView(it, MATCH_PARENT, MATCH_PARENT) }
@@ -417,23 +453,20 @@ class Plocha : Activity() {
 
     private fun hledejStihnu(cas: Long) {
         volby.stihnuDo = cas
-        fun ukaz(f: List<Titul>, hleda: Boolean) {
-            ukazane = zmenStihnu(ukazane, f)
-            odlozene = odlozene?.let { zmenStihnu(it, f) }
-            naplnStihnu(f, hleda)
+        val cislo = ++cisloHledani
+        fun ukaz(f: List<Titul>, stav: Stihnu.Stav) {
+            ukazane = zmenStihnu(ukazane, f, stav)
+            odlozene = odlozene?.let { zmenStihnu(it, f, stav) }
+            naplnStihnu(f)
             if (currentFocus is KartaCasu) popisCasu()
         }
-        ukaz(emptyList(), true)
-        radek.text = "Hledám filmy…"
+        ukaz(emptyList(), Stihnu.Stav.HLEDA)
         zkus { prace.execute {
-            val f = zkus { plex.rada(Rada.STIHNU) }
-            runOnUiThread {
-                // Mezitím si mohl čas změnit znovu, pak platí až další odpověď.
-                if (volby.stihnuDo != cas) return@runOnUiThread
-                ukaz(f.orEmpty(), false)
-                if (f == null) radek.text = "Plex teď neodpovídá, zkus to za chvíli"
-            }
-            if (f != null) doplnZnacky()
+            if (cislo != cisloHledani) return@execute
+            // Server mohl mezitím dostat jinou adresu.
+            val n = zkus { plex.stihnu(cas) } ?: zkus { plex.najdiServer(); plex.stihnu(cas) }
+            runOnUiThread { if (cislo == cisloHledani) ukaz(n?.filmy.orEmpty(), if (n == null) Stihnu.Stav.CHYBA else if (n.cele) Stihnu.Stav.CELE else Stihnu.Stav.CAST) }
+            if (n != null) doplnZnacky(n.filmy)
         } }
     }
 

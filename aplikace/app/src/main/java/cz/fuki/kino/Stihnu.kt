@@ -15,6 +15,12 @@ object Stihnu {
     const val CTVRTHODINA = 15 * 60_000L
     private const val HODINA = 4 * CTVRTHODINA
 
+    /** Hodiny, zkoušky si je posouvají. */
+    internal var ted: () -> Long = { System.currentTimeMillis() }
+
+    /** Co se ví o nabídce. Bez úplné odpovědi se nesmí tvrdit, že se nic nevejde. */
+    enum class Stav { CELE, HLEDA, CAST, CHYBA }
+
     private fun nahoru(ms: Long) = (ms + CTVRTHODINA - 1) / CTVRTHODINA * CTVRTHODINA
 
     /** Za dvě hodiny, na celou čtvrthodinu. */
@@ -26,7 +32,7 @@ object Stihnu {
     fun slovy(cas: Long): String = SimpleDateFormat("H:mm", Locale.US).format(Date(cas))
 
     /** Nastavený čas, null = není, nebo už uplynul. */
-    fun cas(v: Volby, ted: Long = System.currentTimeMillis()): Long? = v.stihnuDo.takeIf { it > ted }
+    fun cas(v: Volby, ted: Long = Stihnu.ted()): Long? = v.stihnuDo.takeIf { it > ted }
 
     fun vejdeSe(t: Titul, cas: Long, ted: Long) = t.doKonce > 0 && ted + t.doKonce <= cas
 
@@ -55,8 +61,11 @@ internal class VyberCasu(c: Context, private val v: Vzhled, zacatek: Long, priva
 
     private fun ukaz() {
         velky.text = Stihnu.slovy(cas)
-        zbyva.text = "za ${Plex.cas(cas - System.currentTimeMillis())}"
+        obnov()
     }
+
+    /** Čas běží, i když se nic nemačká. */
+    fun obnov() { (cas - Stihnu.ted()).let { zbyva.text = if (it > 0) "za ${Plex.cas(it)}" else "to už bylo" } }
 
     fun klavesa(k: Int) {
         val o = when (k) {
@@ -64,11 +73,20 @@ internal class VyberCasu(c: Context, private val v: Vzhled, zacatek: Long, priva
             KeyEvent.KEYCODE_DPAD_DOWN -> -Stihnu.CTVRTHODINA
             KeyEvent.KEYCODE_DPAD_RIGHT -> 4 * Stihnu.CTVRTHODINA
             KeyEvent.KEYCODE_DPAD_LEFT -> -4 * Stihnu.CTVRTHODINA
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> return hotovo(cas)
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> return potvrd()
             KeyEvent.KEYCODE_BACK -> return hotovo(null)
             else -> return
         }
-        cas = Stihnu.posun(cas, o, System.currentTimeMillis())
+        cas = Stihnu.posun(cas, o, Stihnu.ted())
         ukaz()
+    }
+
+    /** Výběr mohl zůstat otevřený dlouho. Čas, který už je pryč nebo skoro tady, se neuloží, nabídne se nový. */
+    private fun potvrd() {
+        val ted = Stihnu.ted()
+        if (cas - ted >= Stihnu.CTVRTHODINA) return hotovo(cas)
+        cas = Stihnu.posun(cas, 0, ted)
+        ukaz()
+        zbyva.text = "${zbyva.text}   •   ten předchozí čas už utekl, potvrď nový"
     }
 }

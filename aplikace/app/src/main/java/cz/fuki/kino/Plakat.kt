@@ -56,6 +56,10 @@ internal class Plakat(c: Context, v: Vzhled, val titul: Titul, rada: Int) : Kart
         oznac(null)
     }
 
+    /** Film, který se do nastaveného času už nestihne. Zůstane na místě, jen zešedne. */
+    var nestihne = false
+        set(ano) { field = ano; vnitrek.alpha = if (ano) .3f else 1f }
+
     /** Zvuk a HDR se zjišťují až po vykreslení, proto se značky umí doplnit. */
     fun oznac(z: Znacky?) {
         val v1 = listOfNotNull(if (z?.cz == true) "CZ" else null)

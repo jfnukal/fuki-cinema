@@ -42,6 +42,8 @@ class Obrazovka : Activity() {
     private var pracuje = false
     private val aplikace by lazy { Spousteni.aplikace(this) }
     private var knihovny: List<Plex.Knihovna>? = null
+    /** Přihlášení, kterému [knihovny] patří. */
+    private var knihovnyCi = ""
     private var slozky: List<Vlastni.Slozka>? = null
     private var chybaPlexu = false
 
@@ -113,7 +115,7 @@ class Obrazovka : Activity() {
 
     private fun dalsiRada() = Stranka("Přidat řadu", "Přidá se na konec, pořadí pak změníš.") {
         val je = volby.rady.map { it.druh to it.klic }
-        val k = knihovny
+        val k = knihovny?.takeIf { knihovnyCi == volby.plexKlic }
         (Rada.VYCHOZI + Rada.STIHNU + k.orEmpty().map { Rada("knihovna", it.klic, it.jmeno.trim().take(40)) }).filter { it.druh to it.klic !in je && it.jmeno.isNotEmpty() }
             .map { r -> Radek(if (r.druh == "knihovna") "Knihovna ${r.jmeno}" else r.jmeno) { volby.rady = volby.rady + r; zpet() } } +
             listOfNotNull(when {
@@ -310,12 +312,19 @@ class Obrazovka : Activity() {
         if (Vlastni.povoleno(this)) otevriSlozky() else rekni("Bez povolení vlastní videa ukázat nejdou")
 
     private fun nactiKnihovny() {
-        if (knihovny != null || volby.plexKlic.isEmpty()) return
+        val ci = volby.plexKlic
+        if (ci.isEmpty() || knihovny != null && knihovnyCi == ci) return
+        knihovny = null
         chybaPlexu = false
         Thread {
             val plex = Plex(Kino.sit(applicationContext), volby)
             val k = try { try { plex.knihovny() } catch (e: java.io.IOException) { plex.najdiServer(); plex.knihovny() } } catch (e: Exception) { null }
-            runOnUiThread { knihovny = k; chybaPlexu = k == null; if (!isDestroyed && tady.nadpis == "Přidat řadu") kresli() }
+            runOnUiThread {
+                // Odpověď, která přišla až po odpojení nebo přihlášení jiného účtu, už nepatří sem.
+                if (volby.plexKlic != ci) return@runOnUiThread
+                knihovny = k; knihovnyCi = ci; chybaPlexu = k == null
+                if (!isDestroyed && tady.nadpis == "Přidat řadu") kresli()
+            }
         }.start()
     }
 
