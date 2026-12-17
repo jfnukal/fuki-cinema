@@ -88,11 +88,11 @@ class Obrazovka : Activity() {
     // ---- stránky ----
 
     private fun hlavni() = Stranka("Nastavení", "Šipkami vyber řádek. Hodnotu mezi ‹ › změníš šipkou vlevo a vpravo.") { listOfNotNull(
+        Radek("Otevřít plochu Kino", dal = true) { startActivity(Intent(this, Plocha::class.java)) },
         nabidka?.let { n -> Radek("Nainstalovat novou verzi 0.${n.cislo}") { prace("Stahuji novou verzi…") {
             val okno = Aktualizace.priprav(applicationContext, n)
             runOnUiThread { startActivity(okno) }
         } } },
-        Radek("Otevřít plochu Kino", dal = true) { startActivity(Intent(this, Plocha::class.java)) },
         vyber("Střídat videa", STRIDANI, { "po $it s" }, { volby.stridani }) { volby.stridani = it },
         vyber("Klidová obrazovka", KLID, { "po $it min" }, { volby.klid }) { volby.klid = it },
         Radek("Filmy z Plexu", { if (volby.plexKlic.isEmpty()) "nepřipojeno" else pocet(volby.rady.size, "řada", "řady", "řad") }, dal = true) { otevri(filmy.stranka); nactiKnihovny() },
@@ -335,8 +335,8 @@ class Obrazovka : Activity() {
         runOnUiThread {
             val pribyla = nabidka == null && n != null
             nabidka = n
-            // Řádek přibude nahoře, výběr zůstane na tom, na čem byl.
-            if (pribyla) cesta.first().misto++
+            // Řádek přibude hned pod plochou, výběr zůstane na tom, na čem byl.
+            if (pribyla && cesta.first().misto > 0) cesta.first().misto++
             if (pribyla && cesta.size == 1 && !isDestroyed) kresli()
         }
     }
