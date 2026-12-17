@@ -272,7 +272,7 @@ class PlochaTest {
         assertEquals(413, http(p.adresa, "x".repeat(70_000)).first)
         assertEquals(1, ulozeno.get())
         t.konec()
-        try { http(p.adresa); fail("po zavření obrazovky nesmí odpovídat") } catch (e: java.io.IOException) { /* správně */ }
+        try { http(p.adresa); fail("po zavření obrazovky nesmí odpovídat") } catch (e: java.net.ConnectException) { /* správně */ }
     }
 
     /** Nález z kontroly PR #9: kdo v síti jen poslouchá, nesmí vidět odkaz na kalendář ani nic poslat. */
@@ -311,7 +311,7 @@ class PlochaTest {
         i.context.startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         cekej("server se nevypnul") { na { o.telefon == null } }
         assertFalse("obrazovka jen zmizela, nezanikla", o.isDestroyed)
-        try { http(p.adresa); fail("po odchodu Domů nesmí odpovídat") } catch (e: java.io.IOException) { /* správně */ }
+        try { http(p.adresa); fail("po odchodu Domů nesmí odpovídat") } catch (e: java.net.ConnectException) { /* správně */ }
         try { rozdelane.getOutputStream().apply { write(telo.drop(10).toByteArray()); flush() } } catch (e: java.io.IOException) { /* přerušeno, správně */ }
         SystemClock.sleep(500)
         assertNotEquals("rozdělaný dotaz nic neuložil", 60, Volby(c).stridani)
