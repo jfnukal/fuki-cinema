@@ -180,9 +180,9 @@ class PlochaDataTest {
     }
 
     @Test fun vanocniFilmy() {
-        for (n in listOf("Sám doma", "Sám doma 2: Ztracen v New Yorku", "Láska nebeská", "Vánoční koleda", "Polární expres", "Mrazík", "Grinch", "Elf", "S čerty nejsou žerty", "Anděl Páně 2", "Tři oříšky pro Popelku")) assertTrue(n, Vanoce.film(n))
+        for (n in listOf("Gremlins", "Sám doma", "Sám doma 2: Ztracen v New Yorku", "Láska nebeská", "Vánoční koleda", "Polární expres", "Mrazík", "Grinch", "Elf", "S čerty nejsou žerty", "Anděl Páně 2", "Tři oříšky pro Popelku")) assertTrue(n, Vanoce.film(n))
         assertTrue("původní název", Vanoce.film("Cokoli", "Home Alone"))
-        for (n in listOf("Elfové", "Samotář", "Samet", "Láska", "Pán prstenů", "")) assertFalse(n, Vanoce.film(n))
+        for (n in listOf("Gremlins 2: The New Batch", "Gremlins 2", "Elfové", "Samotář", "Samet", "Láska", "Pán prstenů", "")) assertFalse(n, Vanoce.film(n))
         val v = Plex.vyberVanocni(JSONArray("""[{"ratingKey":"1","type":"movie","title":"Sám doma","duration":60000,"Role":[{"tag":"x"}],"Media":[{"videoResolution":"4k","Part":[{"file":"/cesta"}]}]},{"ratingKey":"2","title":"Jiný"}]"""))
         assertEquals(1, v.size); assertFalse(v[0].has("Role")); assertFalse("$v".contains("cesta")); assertTrue(Plex.precti(JSONObject().put("MediaContainer", JSONObject().put("Metadata", JSONArray(v))))[0].ve4k)
     }
@@ -199,5 +199,51 @@ class PlochaDataTest {
         Dnes.den(t, cas(2026, 12, 17)).let { assertEquals(listOf("Úklid", "Trénink"), it.udalosti.map { u -> u.nazev }); assertEquals("17:00", it.udalosti[1].cas); assertEquals("Svátek má Daniel", it.svatek); assertEquals(listOf("9:15"), it.zitra.map { u -> u.cas }) }
         Dnes.den(t, cas(2026, 12, 18)).let { assertEquals("Svátek mají Adam a Eva", it.svatek); assertEquals("Dnes už nic", it.prazdno); assertTrue(it.zitra.isEmpty()) }
         assertEquals("stará odpověď není prázdný den", "Kalendář teď neodpovídá", Dnes.den(t, cas(2026, 12, 20)).prazdno)
+    }
+
+    private fun film(n: Int, nazev: String = "Vánoce $n") = Titul("$n", nazev, "", "", "", "", 0f)
+
+    @Test fun plexNaJineAdrese() {
+        val r = listOf(Rada("rozkoukane", "", "Rozkoukané"), Rada("vanoce", "", "Vánoční filmy"), Rada("nove", "", "Nové"))
+        for (vanocni in listOf(listOf(film(9)), emptyList())) {
+            var server = "A"
+            var hledal = 0
+            val nacti = { x: Rada -> if (x.druh == "vanoce") (if (server == "A") vanocni else emptyList()) else if (server == "A") null else listOf(film(1, server)) }
+            val t = Plex.sNahradnim(r, nacti) { hledal++; server = "B"; true }
+            assertEquals("uložená vánoční řada nesmí výpadek zakrýt", 1, hledal)
+            assertEquals(listOf("B", null, "B"), t.map { it.second?.firstOrNull()?.nazev })
+        }
+        var hledal = 0
+        Plex.sNahradnim(r, { if (it.druh == "nove") listOf(film(1)) else null }) { hledal++; true }
+        assertEquals("jedna řada stačí, server žije", 0, hledal)
+        val stare = listOf(r[0] to listOf(film(5)))
+        val ted = listOf<Pair<Rada, List<Titul>?>>(r[0] to null, r[2] to listOf(film(1)))
+        assertEquals(listOf("5", "1"), Plex.sloucit(ted, stare, true).map { it.second[0].klic })
+        assertEquals("plakáty z jiného serveru pryč", listOf("1"), Plex.sloucit(ted, stare, false).map { it.second[0].klic })
+    }
+
+    @Test fun velkaKnihovnaCela() {
+        fun stranka(od: Int, kolik: Int, vsech: Int, celkem: Boolean = true) = JSONObject().put("MediaContainer", JSONObject().apply {
+            if (celkem) put("totalSize", vsech).put("offset", od)
+            put("Metadata", JSONArray((od until minOf(vsech, od + kolik)).map { JSONObject().put("ratingKey", "$it").put("title", if (it == vsech - 1) "Sám doma" else "Film $it") }))
+        })
+        var dotazu = 0
+        assertEquals("poslední film z 6001", listOf("6000"), Plex.projdi { od -> dotazu++; stranka(od, 200, 6001) }.map { it.getString("ratingKey") })
+        assertEquals(31, dotazu)
+        assertEquals("server posílá kratší stránky", 1, Plex.projdi { stranka(it, 50, 420) }.size)
+        assertEquals("bez totalSize", 1, Plex.projdi { stranka(it, 50, 420, false) }.size)
+        assertEquals("server na stránky nedbá", 1, Plex.projdi { stranka(0, 999, 420, false) }.size)
+        assertEquals("prázdná knihovna", 0, Plex.projdi { stranka(0, 200, 0) }.size)
+        assertThrows("konec dřív", java.io.IOException::class.java) { Plex.projdi { od -> if (od >= 200) stranka(420, 200, 420).also { it.getJSONObject("MediaContainer").put("offset", od) } else stranka(od, 200, 420) } }
+        assertThrows("pořád první stránka", java.io.IOException::class.java) { Plex.projdi { stranka(0, 200, 420) } }
+    }
+
+    @Test fun vadnyKalendarSeNeulozi() {
+        val ted = cas(2026, 12, 17)
+        val json = """{"dny":[{"datum":"2026-12-17","svatek":[],"udalosti":[{"cas":"","nazev":"Úklid"}]}]}"""
+        val ical = ical("UID:a\r\nSUMMARY:Kroužek\r\nDTSTART:20261217T170000")
+        Dnes.over(json, ted); Dnes.over(ical, ted); Dnes.over("BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n", ted)
+        for (s in listOf("""{"dny":[null]}""", """{"dny":[]}""", "{}", "", "<html>", json.dropLast(3), json.replace("12-17", "12-10"), json.replace(""""Úklid"""", "null"), json.replace(""""cas":""""", """"cas":5"""), json.replace("[{\"cas\"", "[null,{\"cas\""),
+            "BEGIN:VCALENDAR", ical.substringBefore("END:VEVENT"), ical.replace("END:VCALENDAR", ""), ical.replace("END:VEVENT\r\n", ""))) assertThrows(s, Exception::class.java) { Dnes.over(s, ted) }
     }
 }

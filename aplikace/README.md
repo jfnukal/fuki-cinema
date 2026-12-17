@@ -62,3 +62,5 @@ Dostane je jen kód sloučený do `main`, z návrhu vznikne vždy zkušební APK
 - Kalendář (`Dnes`) bere iCal, nebo domácí panel: `{"dny":[{"datum":"2026-12-17","svatek":["Daniel"],"udalosti":[{"cas":"17:00","nazev":"Trénink"}]}]}`. Klíč se píše za `#` a odchází jen v hlavičce. Den, který v odpovědi chybí, není prázdný den.
 - Vánoce (1. 12. až 6. 1.) jdou vypnout v telefonu. Filmy hledá `Plex.obnovVanocni` podle názvů nejvýš jednou za půl dne a až po ostatních řadách, výsledek zůstává v projektoru.
 - „Skončí v“ se počítá z toho, co z filmu zbývá, a s časem na hodinách.
+- Kalendář se před uložením ověří celý a vymění naráz. Vadná odpověď nikdy nepřepíše poslední dobrou.
+- Řady filmů se nemění, dokud je vybraný plakát. Nové se ukážou po návratu k lístkům. Plakáty patří serveru, ze kterého přišly.

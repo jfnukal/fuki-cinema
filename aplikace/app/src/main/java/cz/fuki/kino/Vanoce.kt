@@ -27,9 +27,9 @@ object Vanoce {
     private val SLOVA = Regex("vanoc|vianoc|christmas|xmas|santa claus|stedry den|stedry vecer|jezisek")
     /** Stačí začátek názvu, ať se chytí i druhé díly. */
     private val ZACATKY = listOf("sam doma", "home alone", "laska nebeska", "love actually", "polarni expres", "the polar express", "grinch", "jak grinch", "how the grinch",
-        "rolnicky kam se podivas", "jingle all the way", "tri orisky pro popelku", "andel pane", "s certy nejsou zerty", "zly santa", "bad santa", "gremlins", "krampus",
+        "rolnicky kam se podivas", "jingle all the way", "tri orisky pro popelku", "andel pane", "s certy nejsou zerty", "zly santa", "bad santa", "krampus",
         "zazrak v new yorku", "miracle on 34th street", "it s a wonderful life", "santa je usak", "princ a vecernice", "pysna princezna", "byl jednou jeden kral")
-    private val PRESNE = setOf("mrazik", "morozko", "pelisky", "klaus", "elf", "the holiday", "smrtonosna past", "smrtonosna past 2", "die hard", "die hard 2", "the santa clause", "last christmas")
+    private val PRESNE = setOf("mrazik", "morozko", "pelisky", "klaus", "elf", "the holiday", "gremlins", "smrtonosna past", "smrtonosna past 2", "die hard", "die hard 2", "the santa clause", "last christmas")
 
     private fun klic(s: String) = Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "").replace(Regex("[^a-z0-9]+"), " ").trim()
 

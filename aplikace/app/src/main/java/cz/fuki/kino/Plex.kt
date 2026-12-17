@@ -78,6 +78,11 @@ class Plex(private val sit: Sit, private val volby: Volby, private val web: Stri
         else -> tituly("/library/sections/${r.klic}/recentlyAdded").distinctBy { it.celek }
     }
 
+    /** Všechny řady plochy a server, ze kterého jsou. Null u řady = teď se nenačetla. */
+    fun rady(r: List<Rada>): Pair<String, List<Pair<Rada, List<Titul>?>>> = sNahradnim(r, { zkus { rada(it) } }, { zkus { najdiServer() } != null }).let { (server?.id ?: "") to it }
+
+    private fun <T> zkus(co: () -> T): T? = try { co() } catch (e: Exception) { android.util.Log.w("FukiKino", e.javaClass.simpleName); null }
+
     /** Vánoční filmy, které [obnovVanocni] našel naposledy. Na síť se neptá. */
     private fun vanocni(): List<Titul> = ulozeneVanocni()?.let { (o, _) -> precti(o) }.orEmpty()
 
@@ -85,20 +90,18 @@ class Plex(private val sit: Sit, private val volby: Volby, private val web: Stri
         JSONObject(volby.vanocniFilmy).takeIf { it.getString("server") == server?.id }?.let { it to it.getLong("kdy") }
     } catch (e: org.json.JSONException) { null }
 
-    /** Projde celé filmové knihovny, proto jen jednou za půl dne. Vrátí, jestli se něco změnilo. */
+    /** Projde celé filmové knihovny, proto jen jednou za půl dne. Když se to nepovede celé, zůstane, co bylo. Vrátí, jestli se něco změnilo. */
     fun obnovVanocni(ted: Long = System.currentTimeMillis()): Boolean {
         val s = server ?: return false
         val stare = ulozeneVanocni()
         if (stare != null && ted - stare.second in 0 until 12 * 3_600_000) return false
         val nalez = ArrayList<JSONObject>()
-        for (k in knihovny().filter { it.filmy }) for (strana in 0 until 25) {
-            val h = hlavicky(s.klic) + mapOf("X-Plex-Container-Start" to "${strana * STRANA}", "X-Plex-Container-Size" to "$STRANA")
-            val o = JSONObject(String(sit.data("${s.adresa}/library/sections/${k.klic}/all?type=1&excludeElements=Genre,Country,Director,Writer,Role,Collection", hlavicky = h, jakoServer = s.jmenoCertifikatu, cekej = 6_000)))
-            val p = o.getJSONObject("MediaContainer").optJSONArray("Metadata") ?: break
-            nalez += vyberVanocni(p)
-            // Starší servery na stránky nedbají a pošlou vše naráz.
-            if (p.length() != STRANA) break
+        for (k in knihovny().filter { it.filmy }) nalez += projdi { od ->
+            val h = hlavicky(s.klic) + mapOf("X-Plex-Container-Start" to "$od", "X-Plex-Container-Size" to "$STRANA")
+            JSONObject(String(sit.data("${s.adresa}/library/sections/${k.klic}/all?type=1&excludeElements=Genre,Country,Director,Writer,Role,Collection", hlavicky = h, jakoServer = s.jmenoCertifikatu, cekej = 6_000)))
         }
+        // Mezitím se mohl změnit server, pak nález patří jinam.
+        if (server?.id != s.id) return false
         val nove = JSONArray(nalez.distinctBy { it.optString("ratingKey") }.sortedBy { it.optString("title") }.take(40))
         val stejne = stare?.first?.getJSONObject("MediaContainer")?.getJSONArray("Metadata")?.toString() == nove.toString()
         volby.vanocniFilmy = JSONObject().put("server", s.id).put("kdy", ted).put("MediaContainer", JSONObject().put("Metadata", nove)).toString()
@@ -121,6 +124,37 @@ class Plex(private val sit: Sit, private val volby: Volby, private val web: Stri
     companion object {
         private const val STRANA = 200
         private val POLE = listOf("ratingKey", "type", "title", "year", "duration", "viewOffset", "thumb", "art", "summary")
+
+        /** Když mlčí všechny řady ze sítě, zkusí najít server na jiné adrese. Vánoční řada je uložená v projektoru, o síti nic neříká. */
+        internal fun sNahradnim(r: List<Rada>, nacti: (Rada) -> List<Titul>?, najdi: () -> Boolean): List<Pair<Rada, List<Titul>?>> {
+            val t = r.map { it to nacti(it) }
+            return if (t.filter { it.first.druh != "vanoce" }.all { it.second == null } && najdi()) r.map { it to nacti(it) } else t
+        }
+
+        /** Nenačtená řada zůstane, jaká byla, ale jen ze stejného serveru. Z jiného by plakáty otevíraly cizí filmy. */
+        internal fun sloucit(t: List<Pair<Rada, List<Titul>?>>, stare: List<Pair<Rada, List<Titul>>>, stejnyServer: Boolean): List<Pair<Rada, List<Titul>>> =
+            t.map { (x, n) -> x to (n ?: if (stejnyServer) stare.firstOrNull { it.first == x }?.second.orEmpty() else emptyList()) }.filter { it.second.isNotEmpty() }
+
+        /** Celá knihovna po stránkách, dlouhých tak, jak je server opravdu pošle. Nedokončené procházení je chyba, ne kratší seznam. */
+        internal fun projdi(stranka: (Int) -> JSONObject): List<JSONObject> {
+            val v = ArrayList<JSONObject>()
+            var od = 0
+            var minula: String? = null
+            while (true) {
+                val o = stranka(od).getJSONObject("MediaContainer")
+                val p = o.optJSONArray("Metadata") ?: JSONArray()
+                val celkem = if (o.has("totalSize")) o.getInt("totalSize") else null
+                if (o.has("offset") && o.getInt("offset") != od) throw IOException("Plex poslal jinou stránku")
+                if (p.length() == 0) { if (celkem != null && od < celkem) throw IOException("Knihovna nepřišla celá"); return v }
+                val prvni = p.getJSONObject(0).optString("ratingKey")
+                // Server, který na stránky nedbá, pošle pokaždé všechno.
+                if (prvni == minula) { if (celkem != null) throw IOException("Plex opakuje stránku"); return v }
+                minula = prvni
+                v += vyberVanocni(p)
+                od += p.length()
+                if (celkem != null && od >= celkem) return v
+            }
+        }
 
         /** Vánoční z jedné stránky knihovny, jen s tím, co plocha potřebuje. */
         internal fun vyberVanocni(p: JSONArray): List<JSONObject> = (0 until p.length()).map { p.getJSONObject(it) }
