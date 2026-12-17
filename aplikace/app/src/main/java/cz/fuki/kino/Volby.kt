@@ -58,6 +58,8 @@ class Volby(c: Context) {
 
     /** Odkaz na vlastní teploměr. Za # může být klíč, viz [Cidlo]. */
     var cidlo: String by Text("cidlo")
+    /** Složka v projektoru s vlastními videi na pozadí, viz [Vlastni]. */
+    var vlastni: String by Text("vlastni")
     var kalendar: String by Text("kalendar")
     var mesto: String by Text("mesto")
     /** „49.19,16.61“ */
@@ -66,15 +68,25 @@ class Volby(c: Context) {
     /** Poslední server, na který se povedlo připojit. */
     var plexServer: String by Text("plexServer")
 
-    /** Po kolika minutách se na ploše střídají videa. 0 = až dohraje. */
+    /** Po kolika vteřinách se na ploše střídají videa. 0 = až dohraje. Verze do 0.32 ukládaly minuty. */
     var stridani: Int
-        get() = p.getInt("stridani", 5)
-        set(v) = p.edit().putInt("stridani", v.coerceIn(0, 60)).apply()
+        get() = p.getInt("stridaniS", p.getInt("stridani", 5) * 60)
+        set(v) = p.edit().putInt("stridaniS", if (v <= 0) 0 else v.coerceIn(5, 3_600)).apply()
 
     /** Po kolika minutách bez ovladače zůstane jen video a hodiny. 0 = nikdy. */
     var klid: Int
         get() = p.getInt("klid", 3)
         set(v) = p.edit().putInt("klid", v.coerceIn(0, 60)).apply()
+
+    /** Vánoční videa, filmy a odpočet, viz [Vanoce]. */
+    var vanoce: Boolean
+        get() = p.getBoolean("vanoce", true)
+        set(v) = p.edit().putBoolean("vanoce", v).apply()
+
+    /** Co našel [Plex.obnovVanocni]. */
+    var vanocniFilmy: String
+        get() = p.getString("vanocniFilmy", "")!!
+        set(v) = p.edit().putString("vanocniFilmy", v).apply()
 
     var podleKarty: Boolean
         get() = p.getBoolean("podleKarty", true)

@@ -1,10 +1,10 @@
 #!/bin/bash
 # Vykreslí scény ve 4K do složky hotovo/. Po přerušení naváže. Video patří do vydání, ne do gitu.
-# Použití: bash sceny/vykresli.sh [kinosal more dest tunel]
+# Použití: bash sceny/vykresli.sh [kinosal more], bez názvů všechny
 set -e
 cd "$(dirname "$0")"
 mkdir -p hotovo casti
-for s in ${@:-kinosal more dest tunel}; do
+for s in ${@:-$(basename -s .c *.c)}; do
   [ -f "hotovo/$s.mp4" ] && continue
   gcc -Ofast -march=native -w -o "casti/$s" "$s.c" -lm -lpthread
   : > "casti/$s.txt"

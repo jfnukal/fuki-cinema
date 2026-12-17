@@ -128,7 +128,7 @@ class Synchronizace(
     private val zdroj: Zdroj = Zdroj(),
     private val volno: () -> Long = { slozka.usableSpace },
 ) {
-    data class Vysledek(val zmena: Boolean, val zprava: String, val karty: Map<String, String>? = null)
+    data class Vysledek(val zmena: Boolean, val zprava: String, val karty: Map<String, String>? = null, val obdobi: Map<String, String>? = null)
 
     private val seznam = Seznam(slozka)
 
@@ -147,6 +147,7 @@ class Synchronizace(
         val ted = try { seznam.hraje().map { it.name } } catch (e: IOException) { null }
         val chci = Vyber.vyber(soubory, nastaveni, (ted ?: seznam.videa()).map(Video::nazev).toSet())
         val karty = Vyber.karty(nastaveni)
+        val obdobi = Vyber.obdobi(nastaveni)
         if (chci.isEmpty()) return Vysledek(false, "Na GitHubu není žádné video, hraje dál to poslední")
 
         val chybi = chci.filter { !File(slozka, it.soubor).isFile }
@@ -162,7 +163,7 @@ class Synchronizace(
         val zmena = nove != ted
         if (zmena) seznam.uloz(nove)
         seznam.uklid()
-        return Vysledek(zmena, if (zmena) "Nová videa: ${chci.joinToString { Video.popis(it.soubor) }}" else "Vše aktuální", karty)
+        return Vysledek(zmena, if (zmena) "Nová videa: ${chci.joinToString { Video.popis(it.soubor) }}" else "Vše aktuální", karty, obdobi)
     }
 
     companion object {

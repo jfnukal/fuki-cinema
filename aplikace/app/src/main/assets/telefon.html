@@ -33,13 +33,15 @@ label{display:block;margin:16px 0 6px}.prep{display:flex;align-items:center;gap:
 
 <h2>Rodinný kalendář</h2><p id="kalTed"></p>
 <input id="kalendar" type="url" aria-label="Odkaz na kalendář" placeholder="https://…" autocomplete="off">
-<p style="margin-top:10px">Odkaz iCal z vývozu kalendáře. Zůstane jen v projektoru. Kdo ho zná, vidí události, proto ho nikam jinam nedávej.</p>
+<p style="margin-top:10px">Odkaz z domácího panelu nebo iCal z vývozu kalendáře. Zůstane jen v projektoru. Kdo ho zná, vidí události, proto ho nikam jinam nedávej.</p>
 <button id="kalSmaz" hidden>Odpojit kalendář</button>
 
 <h2>Video na pozadí</h2>
-<label for="stridani">Střídat videa</label><select id="stridani"><option value="0">až dohrají</option><option value="1">po 1 minutě</option><option value="3">po 3 minutách</option><option value="5">po 5 minutách</option><option value="10">po 10 minutách</option><option value="30">po 30 minutách</option><option value="60">po hodině</option></select>
+<label for="stridani">Střídat videa</label><select id="stridani"><option value="0">až dohrají</option><option value="10">po 10 sekundách</option><option value="20">po 20 sekundách</option><option value="30">po 30 sekundách</option><option value="60">po 1 minutě</option><option value="180">po 3 minutách</option><option value="300">po 5 minutách</option><option value="600">po 10 minutách</option><option value="1800">po 30 minutách</option><option value="3600">po hodině</option></select>
 <label for="klid">Schovat lístky, když nikdo nesahá na ovladač</label><select id="klid"><option value="0">nikdy</option><option value="1">po 1 minutě</option><option value="3">po 3 minutách</option><option value="5">po 5 minutách</option><option value="10">po 10 minutách</option></select>
-<div class="prep"><input type="checkbox" id="podleKarty"><label for="podleKarty" style="margin:0">Měnit video podle vybraného lístku</label></div>
+<label for="vlastni">Vlastní videa ze složky v projektoru</label><select id="vlastni" disabled><option value="">nepoužívat</option></select><p id="vlTed" style="margin-top:8px">Hledám složky s videi…</p>
+<div class="prep"><input type="checkbox" id="podleKarty"><label for="podleKarty" style="margin:0">Vybraný lístek hned pustí svoje video</label></div>
+<div class="prep"><input type="checkbox" id="vanoce"><label for="vanoce" style="margin:0">V prosinci Vánoce: videa, filmy z Plexu a odpočet</label></div>
 
 <div id="dole"><button id="uloz">Uložit do projektoru</button><span id="zprava" role="status"></span></div>
 <script src="sifra.js"></script>
@@ -47,7 +49,7 @@ label{display:block;margin:16px 0 6px}.prep{display:flex;align-items:center;gap:
 const KLIC=location.hash.slice(1);
 // Všechno jde zašifrované klíčem z QR kódu. Ten je za #, takže ho prohlížeč po síti neposílá.
 async function zeptej(d){let r;try{const z=Sifra.zavri(Sifra.klic(KLIC),'dotaz',JSON.stringify(d));r=await fetch('./',{method:'POST',body:z});if(!r.ok)throw 0;const o=JSON.parse(Sifra.otevri(Sifra.klic(KLIC),'odpoved '+z.slice(0,16),await r.text()));if(o.chyba)return Promise.reject(Error(o.chyba));return o}catch(e){throw Error(r&&r.status==403?'Tenhle kód už neplatí. Namiř foťák na nový.':'Projektor neodpovídá. Je na plátně pořád QR kód?')}}
-const $=i=>document.getElementById(i);let L=[],A=[],M=null,R=[],K=[];
+const $=i=>document.getElementById(i);let L=[],A=[],M=null,R=[],K=[],VL='';
 const OBR={Plex:'plex',YouTube:'youtube',Xbox:'xbox',Filmy:'filmy','Seriály':'serialy',Hudba:'hudba',Televize:'televize',Fotky:'fotky','Prohlížeč':'prohlizec',Soubory:'soubory',Aplikace:'aplikace','Nastavení':'nastaveni','HDMI 1':'hdmi1','HDMI 2':'hdmi2','HDMI 3':'hdmi3'};
 const co=l=>l.druh=='hdmi'?'Vstup HDMI '+l.cil:l.druh=='vse'?'Seznam všech aplikací':l.druh=='nastaveni'?'Nastavení Fuki Kino':(A.find(a=>a.balicek==l.cil)||{jmeno:l.cil+' (není v projektoru)'}).jmeno;
 function tl(t,popis,f,off){const b=document.createElement('button');b.textContent=t;b.setAttribute('aria-label',popis);b.onclick=f;b.disabled=!!off;if(off)b.style.opacity=.35;return b}
@@ -58,18 +60,21 @@ function kresliRady(){radky('rady',R,'Nadpis řady',40,coRada,kresliRady);const 
  const v=[{druh:'rozkoukane',klic:'',jmeno:'Rozkoukané'},{druh:'nove',klic:'',jmeno:'Nově přidané'},...K.map(k=>({druh:'knihovna',klic:k.klic,jmeno:k.jmeno}))].filter(r=>!je(r.druh,r.klic));
  $('pridejRadu').replaceChildren(new Option(v.length?'Vyber…':'Všechno už na ploše je',''),...v.map(r=>new Option(r.druh=='knihovna'?'Knihovna '+r.jmeno:r.jmeno,JSON.stringify(r))));$('pridejRadu').disabled=!v.length||R.length>7}
 async function plex(){try{const p=await zeptej({co:'plex'});K=p.knihovny;$('plexTed').textContent=p.prihlasen?'Každá řada je na ploše jeden pás plakátů. Pořadí změníš šipkou.':'Plex zatím není připojený. V projektoru dej Připojit Plex.';kresliRady()}catch(e){$('plexTed').textContent='Plex teď neodpovídá, knihovny proto nejdou přidat.'}}
+async function videa(){const s=$('vlastni'),t=$('vlTed');try{const v=await zeptej({co:'videa'});const n=p=>p.replace(/^\/storage\/(emulated\/0\/?)?/,'')||'hlavní složka';const k=c=>c==1?'1 video':c<5?c+' videa':c+' videí';
+ s.replaceChildren(new Option('nepoužívat',''),...v.slozky.map(x=>new Option(n(x.cesta)+' ('+k(x.pocet)+')',x.cesta)));if(v.vybrano&&![...s.options].some(o=>o.value==v.vybrano))s.add(new Option(n(v.vybrano)+' (teď nedostupná)',v.vybrano));s.value=v.vybrano;VL=v.vybrano;s.disabled=!v.povoleno;
+ t.textContent=!v.povoleno?'Nejdřív v projektoru ve Fuki Kino dej Vlastní videa: povolit.':v.slozky.length?'Přehraje se všechno, co ve složce je. Složku s celými filmy nevybírej.':'V projektoru jsem žádná videa nenašel.'}catch(e){t.textContent='Složky se nepovedlo načíst.'}}
 function kresli(){radky('listky',L,'Jméno lístku',24,co,kresli);
  const v=[['','Vyber…'],['hdmi|1|HDMI 1','Vstup HDMI 1'],['hdmi|2|HDMI 2','Vstup HDMI 2'],['hdmi|3|HDMI 3','Vstup HDMI 3'],['vse||Aplikace','Všechny aplikace'],['nastaveni||Nastavení','Nastavení Fuki Kino'],...A.map(a=>['app|'+a.balicek+'|'+a.jmeno,a.jmeno])];
  $('pridej').replaceChildren(...v.map(([k,t])=>new Option(t,k)))}
 function ukaz(s){L=s.listky;A=s.aplikace;R=s.rady;kresli();kresliRady();$('cidTed').textContent=s.cidlo?'Teploměr je připojený. Nový odkaz ho nahradí.':'Když ho připojíš, ukáže se skutečná teplota místo předpovědi.';$('cidSmaz').hidden=!s.cidlo;$('cidlo').value='';$('mestoTed').textContent=s.mesto?'Teď: '+s.mesto:'Zatím není vybrané žádné město.';$('kalTed').textContent=s.kalendar?'Kalendář je připojený. Nový odkaz ho nahradí.':'Na ploše se ukáže, co rodinu dnes čeká.';$('kalSmaz').hidden=!s.kalendar;$('kalendar').value='';
- for(const k of['stridani','klid']){if(![...$(k).options].some(o=>o.value==s[k]))$(k).add(new Option('po '+s[k]+' min',s[k]));$(k).value=s[k]}$('podleKarty').checked=s.podleKarty}
-async function posli(o){$('zprava').textContent='Ukládám…';try{const n=await zeptej({co:'uloz',data:o});M=null;ukaz(n);$('mesta').replaceChildren();$('zprava').textContent='Uloženo.'}catch(e){$('zprava').textContent=e.message}}
+ for(const k of['stridani','klid']){if(![...$(k).options].some(o=>o.value==s[k]))$(k).add(new Option('po '+s[k]+(k=='klid'?' min':' s'),s[k]));$(k).value=s[k]}$('podleKarty').checked=s.podleKarty;$('vanoce').checked=s.vanoce}
+async function posli(o){$('zprava').textContent='Ukládám…';try{const n=await zeptej({co:'uloz',data:o});M=null;if('vlastni' in o)VL=o.vlastni;ukaz(n);$('mesta').replaceChildren();$('zprava').textContent='Uloženo.'}catch(e){$('zprava').textContent=e.message}}
 $('pridej').onchange=e=>{const[druh,cil,jmeno]=e.target.value.split('|');if(druh){L.push({druh,cil,jmeno:jmeno.slice(0,24),obrazek:OBR[jmeno]||(/youtube|smarttube/i.test(cil+jmeno)?'youtube':'')});kresli()}};
 $('pridejRadu').onchange=e=>{if(e.target.value){R.push(JSON.parse(e.target.value));kresliRady()}};
 $('cidSmaz').onclick=()=>posli({cidlo:''});
 $('najdi').onclick=async()=>{$('zprava').textContent='';const li=t=>{const l=document.createElement('li');l.textContent=t;return l};try{const m=(await zeptej({co:'mesto',q:$('mesto').value})).mesta;$('mesta').replaceChildren(...(m.length?m.map(x=>{const l=document.createElement('li');const b=tl(x.jmeno,x.jmeno,()=>{M=x;$('mestoTed').textContent='Vybráno: '+x.jmeno+' (ještě ulož)';$('mesta').replaceChildren()});b.style.width='100%';b.style.textAlign='left';l.append(b);return l}):[li('Nic takového neznám.')]))}catch(e){$('mesta').replaceChildren(li(e.message))}};
 $('mesto').onkeydown=e=>{if(e.key=='Enter')$('najdi').click()};
 $('kalSmaz').onclick=()=>posli({kalendar:''});
-$('uloz').onclick=()=>{const o={listky:L,rady:R,stridani:+$('stridani').value,klid:+$('klid').value,podleKarty:$('podleKarty').checked};if(M){o.mesto=M.jmeno;o.poloha=M.poloha}if($('kalendar').value.trim())o.kalendar=$('kalendar').value;if($('cidlo').value.trim())o.cidlo=$('cidlo').value;posli(o)};
-zeptej({co:'stav'}).then(s=>{ukaz(s);return plex()}).catch(e=>{$('zprava').textContent=e.message});
+$('uloz').onclick=()=>{const o={listky:L,rady:R,stridani:+$('stridani').value,klid:+$('klid').value,podleKarty:$('podleKarty').checked,vanoce:$('vanoce').checked};if(!$('vlastni').disabled&&$('vlastni').value!=VL){o.vlastni=$('vlastni').value;}if(M){o.mesto=M.jmeno;o.poloha=M.poloha}if($('kalendar').value.trim())o.kalendar=$('kalendar').value;if($('cidlo').value.trim())o.cidlo=$('cidlo').value;posli(o)};
+zeptej({co:'stav'}).then(s=>{ukaz(s);videa();return plex()}).catch(e=>{$('zprava').textContent=e.message});
 </script></body></html>

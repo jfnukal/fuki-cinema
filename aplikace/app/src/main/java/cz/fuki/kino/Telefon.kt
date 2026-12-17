@@ -155,6 +155,9 @@ class Telefon(private val c: Context, private val pocasi: Pocasi, private val ul
             val k = if (plex.prihlasen) try { plex.knihovny() } catch (e: IOException) { plex.najdiServer(); plex.knihovny() } else emptyList()
             JSONObject().put("prihlasen", plex.prihlasen).put("knihovny", JSONArray(k.map { JSONObject().put("klic", it.klic).put("jmeno", it.jmeno) }))
         }
+        // Zvlášť: prohledání úložiště chvíli trvá.
+        "videa" -> JSONObject().put("povoleno", Vlastni.povoleno(c)).put("vybrano", volby.vlastni)
+            .put("slozky", JSONArray(Vlastni.slozky().map { JSONObject().put("cesta", it.cesta).put("pocet", it.pocet) }))
         "uloz" -> {
             synchronized(this) { check(!zavreno) { "Nastavení je zavřené" }; uloz(d.getJSONObject("data")) }
             ulozeno()
@@ -168,7 +171,7 @@ class Telefon(private val c: Context, private val pocasi: Pocasi, private val ul
         .put("aplikace", JSONArray(Spousteni.aplikace(c).map { JSONObject().put("balicek", it.balicek).put("jmeno", it.jmeno) }))
         .put("rady", JSONArray(volby.rady.map { it.json() }))
         .put("kalendar", volby.kalendar.isNotEmpty()).put("cidlo", volby.cidlo.isNotEmpty())
-        .put("mesto", volby.mesto).put("stridani", volby.stridani).put("klid", volby.klid).put("podleKarty", volby.podleKarty)
+        .put("mesto", volby.mesto).put("stridani", volby.stridani).put("klid", volby.klid).put("podleKarty", volby.podleKarty).put("vanoce", volby.vanoce)
 
     /** Uloží jen to, co stránka poslala. */
     private fun uloz(o: JSONObject) {
@@ -182,6 +185,12 @@ class Telefon(private val c: Context, private val pocasi: Pocasi, private val ul
             require(k.isEmpty() || Regex("^https://\\S+$").matches(k)) { "Odkaz na teploměr musí začínat https://" }
             volby.cidlo = k
         }
+        if (o.has("vlastni")) {
+            val s = o.getString("vlastni")
+            // Jen složka, kterou jsme sami nabídli. Telefon nesmí ukázat jinam.
+            require(s.isEmpty() || Vlastni.slozky().any { it.cesta == s }) { "Tahle složka v projektoru už není" }
+            volby.vlastni = s
+        }
         if (o.has("rady")) volby.rady = Rada.seznam(o.getJSONArray("rady")).also { require(it.isNotEmpty()) { "Aspoň jedna řada filmů musí zůstat" } }
         if (o.has("mesto")) {
             val p = o.optString("poloha")
@@ -192,6 +201,7 @@ class Telefon(private val c: Context, private val pocasi: Pocasi, private val ul
         if (o.has("listky")) volby.listky = Listek.seznam(o.getJSONArray("listky")).also { require(it.isNotEmpty()) { "Aspoň jeden lístek musí zůstat" } }
         if (o.has("stridani")) volby.stridani = o.getInt("stridani")
         if (o.has("klid")) volby.klid = o.getInt("klid")
+        if (o.has("vanoce")) volby.vanoce = o.getBoolean("vanoce")
         if (o.has("podleKarty")) volby.podleKarty = o.getBoolean("podleKarty")
     }
 

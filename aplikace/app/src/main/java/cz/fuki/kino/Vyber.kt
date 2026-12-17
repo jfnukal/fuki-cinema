@@ -51,6 +51,15 @@ object Vyber {
         }
     }
 
+    /** Videa jen na část roku, třeba {"Zima": "12-01/01-06"}. */
+    fun obdobi(nastaveni: JSONObject): Map<String, String> {
+        if (!nastaveni.has("obdobi") || nastaveni.isNull("obdobi")) return emptyMap()
+        val o = nastaveni.get("obdobi") as? JSONObject ?: throw IllegalArgumentException("nastaveni.json: obdobi musí být dvojice video a část roku")
+        return o.keys().asSequence().associateWith { k ->
+            (o.get(k) as? String)?.takeIf { Obdobi.z(it) != null } ?: throw IllegalArgumentException("nastaveni.json: období $k má být jako 12-01/01-06")
+        }
+    }
+
     /** Které video patří ke které kartě. Klíč je balíček aplikace nebo název karty, hodnota název videa bez přípony. */
     fun karty(nastaveni: JSONObject): Map<String, String> {
         if (!nastaveni.has("karty") || nastaveni.isNull("karty")) return emptyMap()

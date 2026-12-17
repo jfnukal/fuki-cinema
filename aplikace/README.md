@@ -17,7 +17,9 @@ do projektoru a řekne Projectivy, že se tapeta změnila. Android 6 a novějš�
 | `VideoPozadi.kt` | přehrávání za plochou, střídání, video k lístku |
 | `Spousteni.kt` | otevření aplikace, filmu v Plexu a vstupu HDMI |
 | `Plex.kt` | přihlášení kódem na plex.tv/link, nalezení serveru, rozkoukané a nové |
-| `Kalendar.kt` | dnešní události z odkazu iCal včetně opakování |
+| `Kalendar.kt` | události z odkazu iCal včetně opakování |
+| `Vanoce.kt` | odpočet, vánoční filmy a část roku, kdy se video smí ukázat |
+| `Uvod.kt` | podpis Fuki, jednou po zapnutí projektoru |
 | `Pocasi.kt` | Open-Meteo.com, bez přihlášení |
 | `Telefon.kt`, `assets/telefon.html`, `assets/sifra.js`, `Pripojeni.kt` | nastavení z telefonu přes QR kód |
 | `Volby.kt` | co je nastavené; zůstává jen v projektoru |
@@ -43,7 +45,7 @@ do projektoru a řekne Projectivy, že se tapeta změnila. Android 6 a novějš�
 - Plocha musí fungovat bez internetu, bez Plexu i bez jediného videa.
 - Nastavení (`Obrazovka`) nezávisí na ploše. Je to záchranná cesta k aktualizaci.
 - I video předané podle karty musí být v evidenci (`predejKarte`). Chrání se poslední dvě, seznam je neuvolní.
-- Videa uvedená v `karty` se při běžném střídání vynechávají. Neznámý název videa se ignoruje, špatný tvar `karty` je chyba.
+- Na ploše Kino se střídají všechna videa. `karty` jen určují, které se pustí hned po vybrání lístku, střídání pak jde dál. V Projectivy se videa z `karty` při běžném střídání vynechávají. Neznámý název videa se ignoruje, špatný tvar `karty` je chyba.
 - První stisk ovladače v klidu jen probudí plochu, nic nespustí.
 
 ## Sestavení
@@ -55,3 +57,10 @@ Dostane je jen kód sloučený do `main`, z návrhu vznikne vždy zkušební APK
 - `Domu.kt` je služba usnadnění, zapíná ji jen člověk v nastavení projektoru. Nečte obsah obrazovky a kromě Domů pouští všechny klávesy dál. Android 6 dá klávesu jen jedné takové službě a Projectivy má taky svou, proto je tam i návrat podle toho, že se Projectivy ukázala. **Se skutečnou Projectivy to zatím vyzkoušené není.**
 - Řady filmů (`Volby.rady`) se vybírají v telefonu: rozkoukané, novinky ze všeho, novinky z jedné knihovny. Řada, která se nenačte, zůstane jaká byla.
 - Teploměr (`Cidlo`) čte `{"teplota": 3.4, "kdy": ms}`. Klíč se píše do odkazu za `#` a odchází v hlavičce `Authorization`. Údaj starší než 6 hodin se nepoužije.
+
+## Kalendář, Vánoce, konec filmu
+- Kalendář (`Dnes`) bere iCal, nebo domácí panel: `{"dny":[{"datum":"2026-12-17","svatek":["Daniel"],"udalosti":[{"cas":"17:00","nazev":"Trénink"}]}]}`. Klíč se píše za `#` a odchází jen v hlavičce. Den, který v odpovědi chybí, není prázdný den.
+- Vánoce (1. 12. až 6. 1.) jdou vypnout v telefonu. Filmy hledá `Plex.obnovVanocni` podle názvů nejvýš jednou za půl dne a až po ostatních řadách, výsledek zůstává v projektoru.
+- „Skončí v“ se počítá z toho, co z filmu zbývá, a s časem na hodinách.
+- Kalendář se před uložením ověří celý a vymění naráz. Vadná odpověď nikdy nepřepíše poslední dobrou.
+- Řady filmů se nemění, dokud je vybraný plakát. Nové se ukážou po návratu k lístkům. Plakáty patří serveru, ze kterého přišly.

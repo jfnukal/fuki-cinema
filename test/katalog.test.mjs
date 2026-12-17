@@ -35,6 +35,8 @@ test('jedna zvolená tapeta, vypnuté video, překlep v nastavení', () => {
   const v = [s('Storm.mp4'), s('Beacon.mp4')]
   assert.deepEqual(sestav(v, { jen: 'Storm' }).katalog.map((p) => p.title), ['Storm'])
   assert.deepEqual(sestav(v, { vypnute: ['Storm'] }).katalog.map((p) => p.title), ['Beacon'])
+  assert.deepEqual(sestav(v, { obdobi: { Storm: '12-01/01-06' } }).katalog.map((p) => p.title), ['Beacon'])
+  assert.deepEqual(sestav(v, { jen: 'Storm', obdobi: { Storm: '12-01/01-06' } }).katalog.map((p) => p.title), ['Storm'])
   assert.throws(() => sestav(v, { jen: 'Strom' }), /Strom.*Beacon|Strom.*Storm/)
 })
 test('nevhodná jména a nedokončené nahrávání se přeskočí s varováním', () => {
@@ -184,7 +186,7 @@ test('odpověď bez assets vysvětlí chybu a zachová katalog', (t) => {
 
 test('chybná nastavení nezmění výběr potichu', () => {
   const v = [s('Storm.mp4'), s('Sto.mp4')]
-  for (const nastaveni of [{ vypnute: 'Storm' }, { jen: false }, { popisky: { Sto: 5 } }, []]) {
+  for (const nastaveni of [{ vypnute: 'Storm' }, { jen: false }, { popisky: { Sto: 5 } }, { obdobi: [] }, []]) {
     assert.throws(() => sestav(v, nastaveni), /nastaveni.json/)
   }
   assert.equal(sestav([s('constructor.mp4')]).katalog[0].title, 'constructor')
