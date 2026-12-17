@@ -1,0 +1,56 @@
+name: Videa
+# Schválené scény ze složky sceny/ si GitHub vykreslí a nahraje do vydání `videa` sám. Trvá to desítky minut.
+# Návrh (pull request) je jen zkušebně vykreslí, nahrává se až po sloučení.
+on:
+  pull_request:
+    paths: ['sceny/**', '.github/workflows/videa.yml']
+  push:
+    branches: [main]
+    paths: ['sceny/**', '.github/workflows/videa.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: videa-${{ github.ref }}
+jobs:
+  vykresli:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      matrix:
+        scena: [kinosal, dest, tunel, more]
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+      - run: bash sceny/vykresli.sh ${{ matrix.scena }}
+      - name: Zkontrolovat a pojmenovat
+        run: |
+          s=${{ matrix.scena }}; v="$(echo ${s:0:1} | tr a-z A-Z)${s:1}.mp4"; mkdir ven; mv "sceny/hotovo/$s.mp4" "ven/$v"; ls -l ven
+          p=$(ffprobe -v error -count_frames -select_streams v -show_entries stream=codec_name,profile,width,height,r_frame_rate,nb_read_frames -of csv=p=0 "ven/$v"); echo "$p"
+          [ "$p" = "hevc,Main,3840,2160,24/1,480" ]
+          [ "$(stat -c %s "ven/$v")" -gt 10000000 ]
+          ffmpeg -v error -ss 5 -i "ven/$v" -frames:v 1 -vf scale=480:-2 -q:v 4 n.jpg; base64 -w 3000 n.jpg | sed "s/^/@@$s@/"
+      - uses: actions/upload-artifact@v4
+        with: { name: "video-${{ matrix.scena }}", path: ven, retention-days: 3, compression-level: 0 }
+  nahraj:
+    needs: vykresli
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { pattern: video-*, path: ven, merge-multiple: true }
+      - name: Nahrát všechna čtyři, pak odebrat zkušební video
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          [ "$(ls ven | wc -l)" = 4 ]
+          gh release upload videa ven/*.mp4 --clobber
+          if gh release view videa --json assets -q '.assets[].name' | grep -qx Zkouska.mp4; then gh release delete-asset videa Zkouska.mp4 -y; fi
+  katalog:
+    needs: nahraj
+    permissions:
+      contents: write
+    uses: ./.github/workflows/katalog.yml
