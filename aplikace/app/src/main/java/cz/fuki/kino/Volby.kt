@@ -67,6 +67,11 @@ class Volby(c: Context) {
         get() = p.getBoolean("domu", true)
         set(v) = p.edit().putBoolean("domu", v).apply()
 
+    /** Plocha Kino se sama otevře po zapnutí projektoru, viz [PoZapnuti]. Zapíná se přes [PoZapnuti.nastav]. */
+    var poZapnuti: Boolean
+        get() = p.getBoolean("poZapnuti", false)
+        set(v) = p.edit().putBoolean("poZapnuti", v).apply()
+
     /** Odkaz na vlastní teploměr. Za # může být klíč, viz [Cidlo]. */
     var cidlo: String by Text("cidlo")
     /** Složka v projektoru s vlastními videi na pozadí, viz [Vlastni]. */

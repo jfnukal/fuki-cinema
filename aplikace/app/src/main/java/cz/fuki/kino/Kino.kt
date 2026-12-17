@@ -169,6 +169,9 @@ object Kino {
     }
 
     private fun pamet(c: Context) = c.getSharedPreferences("kino", Context.MODE_PRIVATE)
+
+    /** Nouzový návrat: Kino se přestane samo otevírat, ať už tlačítkem Domů, nebo po zapnutí. */
+    fun nouze(c: Context) { Volby(c).domu = false; PoZapnuti.nastav(c, false) }
 }
 
 /** Android ho zavolá po instalaci nové verze. */

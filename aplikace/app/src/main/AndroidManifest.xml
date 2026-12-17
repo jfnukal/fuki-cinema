@@ -79,6 +79,14 @@
             <meta-data android:name="android.accessibilityservice" android:resource="@xml/domu" />
         </service>
 
+        <!-- Po startu projektoru otevře plochu Kino, jen když si to Fuki zapne. -->
+        <receiver android:name=".PoStartu" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+            </intent-filter>
+        </receiver>
+
         <receiver android:name=".PoInstalaci" android:exported="false">
             <intent-filter><action android:name="android.intent.action.MY_PACKAGE_REPLACED" /></intent-filter>
         </receiver>

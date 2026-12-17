@@ -101,8 +101,8 @@ class Obrazovka : Activity() {
         Radek("Pozadí", { if (volby.vlastni.isEmpty()) "" else "s vlastními videi" }, dal = true) { otevri(pozadi()) },
         Radek("Počasí a kalendář", { volby.mesto.substringBefore(',') }, dal = true) { otevri(pocasi()) },
         Radek("Připojení a systém", { "verze ${BuildConfig.VERSION_NAME}" }, dal = true) { otevri(system()) },
-        Radek("Nouzový návrat k Projectivy", dal = true) { otevri(potvrd("Nouzový návrat", "Tlačítko Domů přestane otevírat Kino a otevře se Projectivy. Nic se nesmaže. Zpátky to zapneš v Připojení a systém.", "Vrátit Projectivy") {
-            volby.domu = false
+        Radek("Nouzový návrat k Projectivy", dal = true) { otevri(potvrd("Nouzový návrat", "Tlačítko Domů přestane otevírat Kino, po zapnutí zůstane Projectivy a hned se otevře. Nic se nesmaže. Zpátky to zapneš v Připojení a systém.", "Vrátit Projectivy") {
+            Kino.nouze(this)
             Spousteni.aplikaci(this, Kino.PROJECTIVY)?.let { rekni("Projectivy: $it") }
         }) })
     }
@@ -187,6 +187,8 @@ class Obrazovka : Activity() {
     private fun system() = Stranka("Připojení a systém", "Odkazy, město a vlastní jména lístků nastavíš nejlíp telefonem.") { listOf(
         Radek("Nastavit z telefonu", { "QR kód" }, dal = true) { naTelefon() },
         Radek("Tlačítko Domů", { if (!Domu.povolena(this)) "nastavit na Kino" else if (volby.domu) "‹  otevře Kino  ›" else "‹  otevře Projectivy  ›" }, "Na ovladači", zmen = if (Domu.povolena(this)) { _ -> domu() } else null) { domu() },
+        Radek("Po zapnutí projektoru", { if (volby.poZapnuti) "‹  otevře Kino  ›" else "‹  nechá Projectivy  ›" },
+            if (PoZapnuti.vypnulaPojistka(this)) "Vypnulo se samo: plocha se po zapnutí dvakrát nerozběhla" else "Po startu i po probuzení ze spánku", zmen = { PoZapnuti.nastav(this, !volby.poZapnuti) }) { PoZapnuti.nastav(this, !volby.poZapnuti) },
         Radek("Zkontrolovat nová videa a verzi") { prace("Kontroluji GitHub…") { Kino.zkontroluj(applicationContext); hledejNovou() } },
         Radek("Zkouška TV", { "ČT sport a ČT2" }, "Jestli projektor přehraje živé vysílání", dal = true) { startActivity(Intent(this, ZkouskaTv::class.java)) })
     }
