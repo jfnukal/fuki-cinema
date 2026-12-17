@@ -17,6 +17,7 @@ import android.graphics.Shader
 import android.net.Uri
 import android.os.IBinder
 import android.os.SystemClock
+import android.util.Base64
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
@@ -211,6 +212,10 @@ class PlochaTest {
         assertEquals(listOf("Kinosal"), ptej(Event.CardFocused(title = "Plex", packageName = "com.plexapp.android")))
         assertEquals("stejná karta nic nemění", emptyList<String>(), ptej(Event.CardFocused(title = "Plex", packageName = "com.plexapp.android")))
         assertEquals(listOf("Tunel"), ptej(Event.CardFocused(title = "HDMI 3")))
+        val vsechna = Seznam(Kino.slozka(c)).hraje().map { it.name }
+        Seznam(Kino.slozka(c)).apply { uloz(hraje().map { it.name }.filter { "More" in it }); predej(); predej(); uklid() }
+        assertEquals("obě předaná videa ke kartám úklid nechal", 3, Seznam(Kino.slozka(c)).videa().size)
+        Seznam(Kino.slozka(c)).uloz(vsechna)
         assertEquals("cizí karta vrátí běžné video", listOf("More"), ptej(Event.CardFocused(title = "Cizí", packageName = "cizi.aplikace")))
         assertEquals("a dál už nic nemění", emptyList<String>(), ptej(Event.CardFocused(title = "Jiná", packageName = "jina.aplikace")))
         Volby(c).podleKarty = false
@@ -227,35 +232,95 @@ class PlochaTest {
 
     private fun http(url: String, telo: String? = null): Pair<Int, String> {
         val s = URL(url).openConnection() as HttpURLConnection
+        s.connectTimeout = 8_000; s.readTimeout = 8_000
         if (telo != null) { s.requestMethod = "POST"; s.doOutput = true; s.outputStream.use { it.write(telo.toByteArray()) } }
         val k = s.responseCode
         return k to ((if (k < 400) s.inputStream else s.errorStream)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: "")
     }
 
+    /** Telefon: totéž, co dělá assets/telefon.html. */
+    private class Prohlizec(mistni: String) {
+        val adresa = mistni.substringBefore('#')
+        val sifra = Sifra(Base64.decode(mistni.substringAfter('#'), Base64.URL_SAFE))
+        fun zavri(dotaz: String) = sifra.zavri("dotaz", dotaz)
+        fun otevri(zavreny: String, odpoved: String) = JSONObject(sifra.otevri("odpoved " + zavreny.take(16), odpoved))
+    }
+    private fun Prohlizec.zeptej(dotaz: String): JSONObject { val z = zavri(dotaz); val (k, o) = http(adresa, z); assertEquals(200, k); return otevri(z, o) }
+
     @Test fun nastaveniZTelefonu() {
         val ulozeno = AtomicInteger()
         val t = Telefon(c, Pocasi(Kino.sit(c), domov.adresa, domov.adresa)) { ulozeno.incrementAndGet() }
-        val bezHesla = t.mistni.substringBeforeLast('/').substringBeforeLast('/')
-        assertEquals(404, http("$bezHesla/").first)
-        assertEquals(404, http("$bezHesla/${"0".repeat(32)}/stav").first)
-        assertTrue(http(t.mistni).second.contains("<title>Fuki Kino</title>"))
+        val p = Prohlizec(t.mistni)
+        val koren = p.adresa.substringBeforeLast('/').substringBeforeLast('/')
+        assertEquals(404, http("$koren/").first)
+        assertEquals(404, http("$koren/000000000000/").first)
+        assertTrue(http(p.adresa).second.contains("<title>Fuki Kino</title>"))
+        assertTrue(http("${p.adresa}sifra.js").second.contains("var Sifra="))
         assertEquals(listOf("Plex", "Xbox", "Aplikace", "Nastavení"), Spousteni.vychozi(emptyList()).map { it.jmeno })
         Volby(c).apply { kalendar = "https://tajny.example/abc.ics"; plexKlic = "plexovy-klic" }
-        val stav = http("${t.mistni}stav").second
-        assertFalse("odkaz ani klíč se nesmí vracet", "tajny.example" in stav || "plexovy-klic" in stav)
-        assertTrue(JSONObject(stav).getBoolean("kalendar"))
-        assertTrue(http("${t.mistni}mesto?q=Brno").second.contains("49.19"))
+        val stav = p.zeptej("""{"co":"stav"}""")
+        assertFalse("odkaz ani klíč se nesmí vracet", "tajny.example" in "$stav" || "plexovy-klic" in "$stav")
+        assertTrue(stav.getBoolean("kalendar"))
+        assertTrue("${p.zeptej("""{"co":"mesto","q":"Brno"}""")}".contains("49.19"))
 
-        val (kod, po) = http("${t.mistni}uloz", """{"listky":[{"druh":"hdmi","cil":"3","jmeno":"Xbox Dětský","obrazek":"xbox"}],"mesto":"Brno","poloha":"49.19522,16.60796","stridani":10,"kalendar":"webcal://muj.example/k.ics"}""")
-        assertEquals(po, 200, kod)
+        val po = p.zeptej("""{"co":"uloz","data":{"listky":[{"druh":"hdmi","cil":"3","jmeno":"Xbox Dětský","obrazek":"xbox"}],"mesto":"Brno","poloha":"49.19522,16.60796","stridani":10,"kalendar":"webcal://muj.example/k.ics"}}""")
+        assertFalse("$po", po.has("chyba"))
         assertEquals(1, ulozeno.get())
         Volby(c).apply { assertEquals("https://muj.example/k.ics", kalendar); assertEquals(10, stridani); assertEquals("49.19522,16.60796", poloha); assertEquals("Xbox Dětský", listky.single().jmeno) }
         assertEquals("co stránka neposlala, zůstává", "plexovy-klic", Volby(c).plexKlic)
-        for (spatne in listOf("""{"kalendar":"http://nezabezpecene.example"}""", """{"listky":[]}""", """{"mesto":"x","poloha":"nesmysl"}""", "neni json")) assertEquals(spatne, 400, http("${t.mistni}uloz", spatne).first)
-        assertEquals(413, http("${t.mistni}uloz", "x".repeat(70_000)).first)
+        for (spatne in listOf("""{"kalendar":"http://nezabezpecene.example"}""", """{"listky":[]}""", """{"mesto":"x","poloha":"nesmysl"}""")) assertTrue(spatne, p.zeptej("""{"co":"uloz","data":$spatne}""").has("chyba"))
+        assertEquals(413, http(p.adresa, "x".repeat(70_000)).first)
         assertEquals(1, ulozeno.get())
         t.konec()
-        try { http(t.mistni); fail("po zavření obrazovky nesmí odpovídat") } catch (e: java.io.IOException) { /* správně */ }
+        try { http(p.adresa); fail("po zavření obrazovky nesmí odpovídat") } catch (e: java.io.IOException) { /* správně */ }
+    }
+
+    /** Nález z kontroly PR #9: kdo v síti jen poslouchá, nesmí vidět odkaz na kalendář ani nic poslat. */
+    @Test fun poSitiJdeJenZasifrovanyObsah() {
+        val ulozeno = AtomicInteger()
+        val t = Telefon(c, Pocasi(Kino.sit(c), domov.adresa, domov.adresa)) { ulozeno.incrementAndGet() }
+        val p = Prohlizec(t.mistni)
+        val z = p.zavri("""{"co":"uloz","data":{"kalendar":"https://tajny.example/k.ics"}}""")
+        val (_, odpoved) = http(p.adresa, z)
+        for (x in listOf(z, odpoved)) for (tajne in listOf("tajny", "kalendar", "listky")) assertFalse(tajne in x || tajne in String(Base64.decode(x, 0), Charsets.ISO_8859_1))
+        assertEquals("zachycený dotaz podruhé neprojde", 403, http(p.adresa, z).first)
+        for (x in listOf(" $z", z.take(3) + "\n" + z.drop(3), z.take(9) + " " + z.drop(9))) assertEquals("ani jinak zapsaný", 403, http(p.adresa, x).first)
+        assertEquals("nezašifrovaný", 403, http(p.adresa, """{"co":"uloz","data":{"stridani":1}}""").first)
+        assertEquals("cizí klíč", 403, http(p.adresa, Sifra(Sifra.nahoda(16)).zavri("dotaz", """{"co":"stav"}""")).first)
+        assertEquals("odpověď není dotaz", 403, http(p.adresa, odpoved).first)
+        val zmenene = p.zavri("""{"co":"stav"}""").let { it.dropLast(8) + (if (it[it.length - 8] == 'A') 'B' else 'A') + it.takeLast(7) }
+        assertEquals("pozměněný", 403, http(p.adresa, zmenene).first)
+        assertEquals(1, ulozeno.get())
+        t.konec()
+        // Zpráva, kterou zašifrovala knihovna ve stránce (a nezávisle ověřil Python).
+        assertEquals("""{"co":"stav","č":"ěščřžýáíé"}""", Sifra(ByteArray(16) { it.toByte() }).otevri("dotaz", "ZGVmZ2hpamtsbW5vYUAtyvk4monvXyEyqujvYRKyWjsJbHyeeaooUgIxSjAbP//nIjpaJ5drs+Q6m07llWbtf0eLGg=="))
+    }
+
+    /** Nález z kontroly PR #9: tlačítko Domů obrazovku nezničí, jen schová. */
+    @Test fun domuVypneNastaveniHned() {
+        val o = i.startActivitySync(Intent(c, PresTelefon::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as PresTelefon
+        val prvni = na { o.telefon!!.mistni }
+        val p = Prohlizec(prvni)
+        assertTrue(p.zeptej("""{"co":"stav"}""").has("listky"))
+        // Rozdělaný dotaz: telefon poslal hlavičku a část obsahu.
+        val telo = p.zavri("""{"co":"uloz","data":{"stridani":60}}""")
+        val rozdelane = java.net.Socket("127.0.0.1", URL(p.adresa).port)
+        rozdelane.getOutputStream().apply { write("POST ${URL(p.adresa).path} HTTP/1.1\r\nContent-Length: ${telo.length}\r\n\r\n${telo.take(10)}".toByteArray()); flush() }
+        SystemClock.sleep(300)
+
+        i.context.startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        cekej("server se nevypnul") { na { o.telefon == null } }
+        assertFalse("obrazovka jen zmizela, nezanikla", o.isDestroyed)
+        try { http(p.adresa); fail("po odchodu Domů nesmí odpovídat") } catch (e: java.io.IOException) { /* správně */ }
+        try { rozdelane.getOutputStream().apply { write(telo.drop(10).toByteArray()); flush() } } catch (e: java.io.IOException) { /* přerušeno, správně */ }
+        SystemClock.sleep(500)
+        assertNotEquals("rozdělaný dotaz nic neuložil", 60, Volby(c).stridani)
+        rozdelane.close()
+
+        c.startActivity(Intent(c, PresTelefon::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+        cekej("po návratu běží znovu") { na { o.telefon != null } }
+        assertNotEquals("s novým klíčem", prvni.substringAfter('#'), na { o.telefon!!.mistni }.substringAfter('#'))
+        na { o.finish() }
     }
 
     @Test fun obrazovkyJdouOtevrit() {

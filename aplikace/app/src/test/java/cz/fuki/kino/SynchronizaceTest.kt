@@ -212,6 +212,61 @@ class SynchronizaceTest {
         assertEquals(1, hraje().size)
     }
 
+    /** Nález z kontroly PR #9: video podle karty se předávalo mimo evidenci. */
+    @Test fun videoKeKarteSeNesmazeDokudHoMuzeHratProjectivy() {
+        fun verze(x: String) { vydani(video("Bezne.mp4", "b$x"), video("Plex.mp4", "p$x"), video("Xbox.mp4", "x$x")); assertTrue(sync().spust().zmena) }
+        fun jmeno(v: String) = Seznam(slozka).hraje().single { it.name.startsWith(v) }.name
+        fun karta(v: String) = Seznam(slozka).predejKarte(jmeno(v))!!
+        verze("1")
+        val plex1 = karta("Plex")
+        projectivy(); projectivy()
+        // Seznam mezitím dvakrát převzala, ale na plátně pořád hraje video karty.
+        verze("2"); projectivy(); projectivy(); sync().spust()
+        verze("3"); projectivy(); projectivy(); sync().spust()
+        assertEquals("p1", plex1.readText())
+
+        // Nová verze předaná kartě dřív, než si Projectivy řekla o seznam.
+        verze("4")
+        val xbox4 = karta("Xbox")
+        verze("5"); sync().spust()
+        assertEquals("předaná karta", "x4", xbox4.readText())
+        assertEquals("předchozí může ještě dohrávat", "p1", plex1.readText())
+
+        val plex5 = karta("Plex")
+        assertEquals("stejná karta nic neuvolní", plex5, karta("Plex"))
+        sync().spust()
+        assertTrue(plex5.isFile && xbox4.isFile)
+        assertFalse("starší už nikdo nehraje", plex1.exists())
+        val bezne = karta("Bezne"); val xbox5 = karta("Xbox")
+        verze("6"); projectivy(); projectivy(); sync().spust()
+        assertTrue(bezne.isFile && xbox5.isFile)
+        assertFalse("nic nezůstane navždy", xbox4.exists() || plex5.exists())
+    }
+
+    @Test fun kartaSeNepredaKdyzSiNejsmeJisti() {
+        vymen("A")
+        val a = Seznam(slozka).hraje().single()
+        assertNull("co nehraje, to se nepředá", Seznam(slozka).predejKarte("V.cizi.mp4"))
+        poskod("vydano.json", "{")
+        assertNull("evidence nejde přečíst", Seznam(slozka).predejKarte(a.name))
+        // Obnova evidence nesmí zapomenout na video karty, které hraje.
+        vymen("B")
+        Seznam(slozka).predej(a.name); Seznam(slozka).predej(a.name)
+        sync().spust()
+        assertTrue(a.isFile)
+    }
+
+    @Test fun evidenceStarsiVerzePlatiDal() {
+        vymen("A")
+        val a = projectivy().single()
+        poskod("vydano.json", """{"ted":["${a.name}"],"drive":[],"prevzato":true}""")
+        vymen("B")
+        assertTrue(a.isFile)
+        assertNotNull(Seznam(slozka).predejKarte(Seznam(slozka).hraje().single().name))
+        vymen("C")
+        assertEquals("A drží seznam, B karta, C platí", 3, slozka.listFiles()!!.count { it.name.endsWith(".mp4") })
+    }
+
     private fun poskod(soubor: String, obsah: String) = File(slozka, soubor).writeText(obsah)
 
     @Test fun poskozenaEvidencePredanychVideiNicNesmaze() {

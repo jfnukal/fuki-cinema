@@ -16,6 +16,8 @@ class Tapety : Service() {
 
     /** Které video karty je právě na plátně. Null = běžné střídání. */
     @Volatile private var scena: Uri? = null
+    /** Soubor, který dostala Projectivy při poslední změně karty. */
+    @Volatile private var predana: String? = null
 
     private val spojeni = object : IWallpaperProviderService.Stub() {
         override fun getWallpapers(event: Event?): List<Wallpaper> {
@@ -23,7 +25,7 @@ class Tapety : Service() {
             // Prázdný seznam = nech na plátně, co tam je.
             if (event != null && event !is Event.TimeElapsed) return emptyList()
             Kino.naplanuj(applicationContext)
-            val videa = Kino.bezKaret(applicationContext, Kino.predej(applicationContext))
+            val videa = Kino.bezKaret(applicationContext, Kino.predej(applicationContext, predana))
             if (videa.isEmpty()) return listOf(Wallpaper(nahradni(), WallpaperType.DRAWABLE))
             return videa.map(::video)
         }
@@ -33,9 +35,12 @@ class Tapety : Service() {
             if (!Volby(applicationContext).podleKarty) return emptyList()
             val v = Kino.scena(applicationContext, e.packageName, e.title)
             if (v == scena) return emptyList()
-            scena = v
             val dal = v ?: Kino.pozadi(applicationContext).randomOrNull() ?: return emptyList()
-            return listOf(video(dal))
+            // Co se nepovede zapsat, to se nepředá: úklid by soubor mohl smazat. Zkusí se to při další kartě.
+            val predane = Kino.predejKarte(applicationContext, dal) ?: return emptyList()
+            scena = v
+            predana = predane.lastPathSegment
+            return listOf(video(predane))
         }
 
         // Aplikace nemá nic, co by se zálohovalo s nastavením Projectivy.
