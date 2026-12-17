@@ -397,6 +397,48 @@ class PlochaTest {
         c.unbindService(spojeni)
     }
 
+    private fun klip() { val s = Kino.slozka(c).apply { mkdirs() }; Klip.vyrob(File(s, "Klip.000000000000.mp4"), 2); Seznam(s).uloz(listOf("Klip.000000000000.mp4")) }
+
+    /** Fuki: „Zlepšení loop u videí“. Dvouvteřinové video se musí opakovat, aniž by se obraz zastavil. */
+    @Test fun opakovaniSeNezasekne() {
+        klip()
+        val p = otevri()
+        cekej("video hraje") { na { p.video.hraje } != null }
+        val h = na { p.video.prehravac }
+        assertTrue("$h", h is PlynulyPrehravac)
+        val kdy = java.util.Collections.synchronizedList(ArrayList<Long>())
+        SystemClock.sleep(2_000)
+        na { (h as PlynulyPrehravac).naSnimek = { kdy += it } }
+        SystemClock.sleep(9_000)
+        val t = synchronized(kdy) { kdy.toList() }
+        val mezery = t.zipWithNext { a, b -> (b - a) / 1_000_000 }
+        android.util.Log.w("FukiKino", "smycka: ${t.size} snimku, nejdelsi mezery ${mezery.sortedDescending().take(6)} ms")
+        assertTrue("snímků ${t.size}", t.size > 100)
+        assertTrue("mezery ${mezery.sortedDescending().take(6)}", mezery.max() < 250)
+        assertSame("pořád tentýž přehrávač", h, na { p.video.prehravac })
+        na { p.finish() }
+    }
+
+    /** Fuki: „Proč nejde zvuk u filmu“. */
+    @Test fun zvukVidei() {
+        klip()
+        val p = otevri()
+        fun hlasitost() = na { p.video.prehravac?.hlasitost }
+        cekej("zvuk naplno") { na { (p.video.prehravac as? PlynulyPrehravac)?.maZvuk } == true && hlasitost() == 1f }
+        na { p.klid(true) }; cekej("v klidu ticho") { hlasitost() == 0f }
+        na { p.klid(false) }; cekej("po probuzení zase") { hlasitost() == 1f }
+        Volby(c).zvuk = 30
+        na { i.callActivityOnStop(p); i.callActivityOnStart(p) }; cekej("potichu") { hlasitost() == .3f }
+        Volby(c).zvuk = 0
+        na { i.callActivityOnStop(p); i.callActivityOnStart(p) }
+        cekej("vypnutý zvuk se ani nečte") { na { (p.video.prehravac as? PlynulyPrehravac)?.let { it.hraje && !it.maZvuk } } == true }
+        Volby(c).zvuk = 100; Volby(c).plynule = false
+        na { i.callActivityOnStop(p); i.callActivityOnStart(p) }
+        cekej("základní přehrávač") { na { p.video.prehravac is ZakladniPrehravac && p.video.hraje != null } }
+        SystemClock.sleep(5_000); assertNotNull("opakuje taky", na { p.video.hraje })
+        na { p.finish() }
+    }
+
     /** Skutečné úložiště Androidu, skutečné povolení. */
     @Test fun vlastniVideaZUloziste() {
         fun prikaz(p: String) { i.uiAutomation.executeShellCommand(p).use { android.os.ParcelFileDescriptor.AutoCloseInputStream(it).readBytes() } }
@@ -552,7 +594,7 @@ class PlochaTest {
         fun naRadek(zacatek: String) { repeat(12) { if (!vyber(o).startsWith(zacatek)) klavesa(DOLU) }; assertTrue("řádek $zacatek, je ${vyber(o)}", vyber(o).startsWith(zacatek)) }
         fun nahoru() { repeat(12) { klavesa(NAHORU) } }
         fun jmena() = Spousteni.listky(c).map { it.jmeno }
-        nahoru(); naRadek("Střídat videa: po 5 minutách")
+        nahoru(); assertEquals("plocha je hned první", "Otevřít plochu Kino", vyber(o)); naRadek("Střídat videa: po 5 minutách")
         snimek("20-nastaveni")
         klavesa(VPRAVO); assertEquals(600, v.stridani); assertEquals("Střídat videa: po 10 minutách", vyber(o))
         repeat(2) { klavesa(KeyEvent.KEYCODE_DPAD_LEFT) }; assertEquals(180, v.stridani)
@@ -576,7 +618,7 @@ class PlochaTest {
         klavesa(ZPET); assertTrue(vyber(o), vyber(o).startsWith("Lístky na ploše")); klavesa(OK); klavesa(OK); klavesa(DOLU); klavesa(OK)
         assertEquals(listOf("Aplikace"), jmena())
         klavesa(ZPET); klavesa(ZPET)
-        naRadek("Pozadí"); klavesa(OK); naRadek("Video podle lístku: zapnuto"); klavesa(VPRAVO); assertFalse(v.podleKarty); snimek("25-pozadi"); klavesa(ZPET)
+        naRadek("Pozadí"); klavesa(OK); naRadek("Zvuk videí: naplno"); klavesa(VPRAVO); assertEquals(0, v.zvuk); naRadek("Video podle lístku: zapnuto"); klavesa(VPRAVO); assertFalse(v.podleKarty); snimek("25-pozadi"); klavesa(ZPET)
         naRadek("Počasí"); klavesa(OK); snimek("26-pocasi"); klavesa(ZPET)
         naRadek("Připojení"); klavesa(OK); snimek("27-system"); klavesa(ZPET)
         naRadek("Nouzový návrat"); klavesa(OK); assertEquals("nebezpečné není předvybrané", "Nechat být", vyber(o)); snimek("28-nouze")

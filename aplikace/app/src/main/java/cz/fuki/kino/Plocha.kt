@@ -182,6 +182,8 @@ class Plocha : Activity() {
         nakresliListky()
         if (strana == 0) ukazOdlozene()
         video.stridani = volby.stridani
+        video.zvuk = volby.zvuk
+        video.plynule = volby.plynule
         video.nastav(Kino.naPlochu(this))
         // První výběr a návrat z jiné aplikace nehlásí změnu výběru, video k lístku by se nepustilo.
         listky.post { if (currentFocus == null) listky.getChildAt(0)?.requestFocusFromTouch(); currentFocus?.let(::vybrano) }
@@ -272,6 +274,7 @@ class Plocha : Activity() {
     private fun naStranu(s: Int) {
         if (s == strana) return
         strana = s
+        video.ticho = vKlidu || s == 1
         obsah.animate().translationY(-s * vyska.toFloat()).setDuration(320).start()
         // Až plakáty odjedou z obrazovky.
         if (s == 0) casovac.postDelayed({ if (strana == 0) { ukazOdlozene(); procistiStihnu() } }, 400)
@@ -480,6 +483,7 @@ class Plocha : Activity() {
     internal fun klid(ano: Boolean) {
         if (ano == vKlidu) return
         vKlidu = ano
+        video.ticho = ano || strana == 1
         if (ano) zavriVyber()
         obsah.animate().alpha(if (ano) 0f else 1f).setDuration(if (ano) 1_200 else 200).start()
         if (strana == 1) fotka.animate().alpha(if (ano) 0f else 1f).setDuration(600).start()
