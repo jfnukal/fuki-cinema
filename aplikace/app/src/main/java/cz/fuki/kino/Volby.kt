@@ -78,6 +78,16 @@ class Volby(c: Context) {
         get() = p.getInt("klid", 3)
         set(v) = p.edit().putInt("klid", v.coerceIn(0, 60)).apply()
 
+    /** Vánoční videa, filmy a odpočet, viz [Vanoce]. */
+    var vanoce: Boolean
+        get() = p.getBoolean("vanoce", true)
+        set(v) = p.edit().putBoolean("vanoce", v).apply()
+
+    /** Co našel [Plex.obnovVanocni]. */
+    var vanocniFilmy: String
+        get() = p.getString("vanocniFilmy", "")!!
+        set(v) = p.edit().putString("vanocniFilmy", v).apply()
+
     var podleKarty: Boolean
         get() = p.getBoolean("podleKarty", true)
         set(v) = p.edit().putBoolean("podleKarty", v).apply()
