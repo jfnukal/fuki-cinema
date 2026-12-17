@@ -31,7 +31,7 @@ class VideoPozadi(c: Context) : FrameLayout(c), SurfaceHolder.Callback {
     private var vadnych = 0
     private var hrajeUri: Uri? = null
     private val dalsi = Runnable { vystridej() }
-    private val cerno = Runnable { hrajeUri?.let(::naZakladni) }
+    private var restartu = 0
 
     /** Vteřiny na jedno video, 0 = až dohraje. */
     var stridani = 300
@@ -88,12 +88,17 @@ class VideoPozadi(c: Context) : FrameLayout(c), SurfaceHolder.Callback {
     private fun pust(v: Uri?) {
         hodiny.removeCallbacks(dalsi)
         if (v == hrajeUri && prehravac != null) return naplanuj()
+        // Odložený pokus o staré video už neplatí.
+        hodiny.removeCallbacksAndMessages(CEKA)
         tma.animate().cancel()
         tma.animate().alpha(1f).setDuration(if (prehravac == null) 0 else 350).withEndAction { otevri(v) }.start()
     }
 
+    private fun za(ms: Long, znacka: Any, co: () -> Unit) = hodiny.postAtTime({ co() }, znacka, android.os.SystemClock.uptimeMillis() + ms)
+
     private fun otevri(v: Uri?) {
         zavri()
+        if (v != hrajeUri) restartu = 0
         hrajeUri = v
         if (v == null || !hotovePlatno || stoji) return
         val plynuly = plynule && v !in neplynula
@@ -101,21 +106,29 @@ class VideoPozadi(c: Context) : FrameLayout(c), SurfaceHolder.Callback {
         val u = object : Prehravac.Udalosti {
             var platne = true
             override fun pripraveno() { if (platne) naplanuj() }
-            override fun videt() { if (platne) { vadnych = 0; hodiny.removeCallbacks(cerno); tma.animate().alpha(0f).setDuration(700).start() } }
-            override fun dohralo() { if (platne) posun() }
+            override fun videt() {
+                if (!platne) return
+                hodiny.removeCallbacksAndMessages(SNIMEK)
+                tma.animate().alpha(0f).setDuration(700).start()
+                // První snímek nestačí. V pořádku je video, až když chvíli vydrží hrát.
+                za(stabilniMs, STABILNI) { vadnych = 0; restartu = 0 }
+            }
+            override fun dohralo() { if (platne) { vadnych = 0; restartu = 0; posun() } }
             override fun chyba(spadlAndroid: Boolean) {
                 if (!platne) return
-                // Spadl přehrávač Androidu, ne video. Za chvíli se sám zvedne.
-                if (spadlAndroid && vadnych++ < 5) { zavri(); tma.animate().alpha(1f).setDuration(350).start(); hodiny.postDelayed({ if (prehravac == null) otevri(v) }, 3_000) }
-                else if (plynuly) naZakladni(v)
+                // Spadl přehrávač Androidu, ne video. Za chvíli se sám zvedne, ale donekonečna se to nezkouší.
+                if (spadlAndroid && restartu++ < RESTARTU) { zavri(); tma.animate().alpha(1f).setDuration(350).start(); za(restartMs, CEKA) { otevri(v) } }
+                else if (plynuly && !spadlAndroid) naZakladni(v)
                 else vadne()
             }
         }
         zneplatni = { u.platne = false }
-        prehravac = try { if (plynuly) PlynulyPrehravac(context, v, platno.holder.surface, zvuk > 0, u) else ZakladniPrehravac(context, v, platno.holder, u) } catch (e: RuntimeException) { android.util.Log.w("FukiKino", "přehrávač: ${e.javaClass.simpleName}"); null }
+        prehravac = try { tovarna?.invoke(v, plynuly, u) ?: if (plynuly) PlynulyPrehravac(context, v, platno.holder.surface, zvuk > 0, u) else ZakladniPrehravac(context, v, platno.holder, u) }
+            catch (e: RuntimeException) { android.util.Log.w("FukiKino", "přehrávač: ${e.javaClass.simpleName}"); null }
         if (prehravac == null) return if (plynuly) naZakladni(v) else vadne()
         prehravac?.hlasitost = cil()
-        if (plynuly) hodiny.postDelayed(cerno, 10_000)
+        // Přehrávač, který mlčí a nic neukáže, nesmí nechat plochu černou.
+        za(snimekMs, SNIMEK) { if (plynuly) naZakladni(v) else vadne() }
     }
 
     /** Plynulý přehrávač videu nerozumí, nebo hraje, ale na plátně nic není. Zkusí to ten v Androidu, už napořád. */
@@ -145,16 +158,30 @@ class VideoPozadi(c: Context) : FrameLayout(c), SurfaceHolder.Callback {
         zavri()
         // Když nejde žádné, zůstane klidné tmavé pozadí a zkusí se to znovu za minutu.
         if (++vadnych <= videa.size) otevri(nasledujici())
-        else { hrajeUri = null; hodiny.postDelayed({ vadnych = 0; if (prehravac == null) otevri(videa.firstOrNull()) }, 60_000) }
+        else { hrajeUri = null; za(60_000, CEKA) { vadnych = 0; otevri(videa.firstOrNull()) } }
     }
 
-    private fun zavri() { hodiny.removeCallbacks(cerno); ladeni?.cancel(); zneplatni(); prehravac?.konec(); prehravac = null }
+    /** Zavře přehrávač a zruší všechno, co na něj čekalo: hlídání prvního snímku i odložený nový pokus. */
+    private fun zavri() {
+        for (z in listOf(SNIMEK, STABILNI, CEKA)) hodiny.removeCallbacksAndMessages(z)
+        ladeni?.cancel(); zneplatni(); prehravac?.konec(); prehravac = null
+    }
 
     override fun surfaceCreated(h: SurfaceHolder) { hotovePlatno = true; tma.alpha = 1f; otevri(hrajeUri ?: scena ?: videa.firstOrNull()) }
     override fun surfaceChanged(h: SurfaceHolder, f: Int, s: Int, v: Int) = Unit
     override fun surfaceDestroyed(h: SurfaceHolder) { hotovePlatno = false; hodiny.removeCallbacksAndMessages(null); zavri() }
 
     companion object {
+        private val SNIMEK = Any()
+        private val STABILNI = Any()
+        private val CEKA = Any()
+        /** Kolikrát se po pádu přehrávače Androidu zkusí stejné video. */
+        private const val RESTARTU = 3
+        // Zkoušky si časy zkracují a místo skutečného přehrávače dosazují vlastní.
+        internal var snimekMs = 10_000L
+        internal var restartMs = 3_000L
+        internal var stabilniMs = 3_000L
+        internal var tovarna: ((Uri, Boolean, Prehravac.Udalosti) -> Prehravac)? = null
         /** Další v pořadí, po posledním zase první. */
         internal fun <T> poNem(vse: List<T>, hraje: T?): T? = if (vse.isEmpty()) null else vse[(vse.indexOf(hraje) + 1) % vse.size]
     }

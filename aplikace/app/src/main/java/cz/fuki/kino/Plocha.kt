@@ -188,6 +188,7 @@ class Plocha : Activity() {
         Domu.spusteno = 0
         nakresliListky()
         if (strana == 0) ukazOdlozene()
+        video.stoji = false
         video.stridani = volby.stridani
         video.zvuk = volby.zvuk
         video.plynule = volby.plynule
@@ -215,6 +216,8 @@ class Plocha : Activity() {
         zavriVyber()
         casovac.removeCallbacksAndMessages(null)
         if (!::obsah.isInitialized) return
+        // Ze zhasnuté plochy se odchází potichu: video pustí až návrat, ne odchod.
+        if (zhasnuto) { zhasnuto = false; noc.animate().cancel(); noc.alpha = 0f; noc.visibility = View.GONE }
         klid(false)
         // Kdo plochu v klidu opustil, tomu nespadla. Jinak by tři rychlá otevření vypadala jako tři pády.
         Pojistka.vporadku(this)
