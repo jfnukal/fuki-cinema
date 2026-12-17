@@ -19,11 +19,13 @@ export function sestav(soubory, nastaveni = {}, puvodni = []) {
   const objekt = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
   const text = (v) => typeof v === 'string' && v.trim().length > 0
   if (!objekt(nastaveni)) throw new Error('nastaveni.json musí obsahovat objekt')
-  const { jen = null, vypnute = [], popisky = {} } = nastaveni
+  const { jen = null, vypnute = [], popisky = {}, obdobi = {} } = nastaveni
   if (jen !== null && !text(jen)) throw new Error('nastaveni.json: jen musí být název nebo null')
   if (!Array.isArray(vypnute) || !vypnute.every(text)) throw new Error('nastaveni.json: vypnute musí být pole názvů')
   if (!objekt(popisky) || !Object.values(popisky).every(text)) throw new Error('nastaveni.json: popisky musí být objekt s texty')
-  const vybrano = (j) => jen ? j === jen : !vypnute.includes(j)
+  if (!objekt(obdobi)) throw new Error('nastaveni.json: obdobi musí být objekt')
+  // Katalog se sestavuje jen při změně, část roku neuhlídá. Sezónní videa proto ukazuje jen aplikace Fuki Kino.
+  const vybrano = (j) => jen ? j === jen : !vypnute.includes(j) && !Object.hasOwn(obdobi, j)
   // Popisek lze změnit. Rozhoduje přesný název souboru včetně případného -1080p.
   const pouzivane = new Set(puvodni.flatMap(p => [p.url_4k, p.url_1080p])
     .filter(Boolean).map(url => new URL(url).pathname.split('/').at(-1)))

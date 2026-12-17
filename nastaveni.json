@@ -2,6 +2,10 @@
   "jen": null,
   "vypnute": [],
   "popisky": {},
+  "obdobi": {
+    "Zima": "12-01/01-06",
+    "Krb": "12-01/01-06"
+  },
   "karty": {
     "com.plexapp.android": "Kinosal",
     "YouTube": "Dest",

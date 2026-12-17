@@ -8,6 +8,8 @@ Původní videa v náladě „Temný kinosál“. Nejsou natočená ani generova
 | `dest.c` | déšť na okně, rozmazaná světla města | YouTube |
 | `tunel.c` | zelená chodba | Xbox (HDMI 3) |
 | `more.c` | moře v noci, měsíc a mraky | běžné střídání |
+| `zima.c` | chalupa se světýlky, sněží | běžné střídání, jen 1. 12. až 6. 1. |
+| `krb.c` | krb, stromeček a punčochy | běžné střídání, jen 1. 12. až 6. 1. |
 
 3840 × 2160, 24 snímků/s, 20 vteřin. Konec navazuje na začátek bez střihu, všechny pohyby mají za smyčku celý počet opakování.
 Vykreslení a nahrání: po sloučení do `main` je udělá GitHub sám (`.github/workflows/videa.yml`). Na počítači `bash sceny/vykresli.sh`. Hotová videa patří do vydání `videa`, do gitu ne.
