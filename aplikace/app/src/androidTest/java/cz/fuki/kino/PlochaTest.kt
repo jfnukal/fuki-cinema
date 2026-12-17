@@ -212,8 +212,10 @@ class PlochaTest {
         assertEquals(listOf("Kinosal"), ptej(Event.CardFocused(title = "Plex", packageName = "com.plexapp.android")))
         assertEquals("stejná karta nic nemění", emptyList<String>(), ptej(Event.CardFocused(title = "Plex", packageName = "com.plexapp.android")))
         assertEquals(listOf("Tunel"), ptej(Event.CardFocused(title = "HDMI 3")))
+        val vsechna = Seznam(Kino.slozka(c)).hraje().map { it.name }
         Seznam(Kino.slozka(c)).apply { uloz(hraje().map { it.name }.filter { "More" in it }); predej(); predej(); uklid() }
         assertEquals("obě předaná videa ke kartám úklid nechal", 3, Seznam(Kino.slozka(c)).videa().size)
+        Seznam(Kino.slozka(c)).uloz(vsechna)
         assertEquals("cizí karta vrátí běžné video", listOf("More"), ptej(Event.CardFocused(title = "Cizí", packageName = "cizi.aplikace")))
         assertEquals("a dál už nic nemění", emptyList<String>(), ptej(Event.CardFocused(title = "Jiná", packageName = "jina.aplikace")))
         Volby(c).podleKarty = false
