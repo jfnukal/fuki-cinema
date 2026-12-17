@@ -7,7 +7,9 @@ import java.io.IOException
 import java.net.URLEncoder
 
 /** Film nebo díl z domácího Plexu. */
-data class Titul(val klic: String, val nazev: String, val radek: String, val popis: String, val plakat: String, val pozadi: String, val zhlednuto: Float)
+data class Titul(val klic: String, val nazev: String, val radek: String, val popis: String, val plakat: String, val pozadi: String, val zhlednuto: Float,
+    /** Stejné u všech dílů a sérií jednoho seriálu. */
+    val celek: String = klic)
 
 /**
  * Rozkoukané a nové věci z Plexu. Přihlašuje se kódem na plex.tv/link, heslo aplikace nikdy nevidí.
@@ -65,9 +67,9 @@ class Plex(private val sit: Sit, private val volby: Volby, private val web: Stri
 
     fun rada(r: Rada): List<Titul> = when (r.druh) {
         "rozkoukane" -> tituly("/library/onDeck")
-        "nove" -> tituly("/library/recentlyAdded")
-        // U seriálů přijde každý díl zvlášť, na ploše stačí seriál jednou.
-        else -> tituly("/library/sections/${r.klic}/recentlyAdded").distinctBy { it.nazev to it.plakat }
+        // U seriálů přijde každý díl nebo série zvlášť, na ploše stačí seriál jednou.
+        "nove" -> tituly("/library/recentlyAdded").distinctBy { it.celek }
+        else -> tituly("/library/sections/${r.klic}/recentlyAdded").distinctBy { it.celek }
     }
 
     private fun tituly(cesta: String): List<Titul> {
@@ -144,7 +146,8 @@ class Plex(private val sit: Sit, private val volby: Volby, private val web: Stri
             val nazev = when (t("type")) { "episode" -> t("grandparentTitle"); "season" -> t("parentTitle"); else -> "" }.ifEmpty { t("title") }
             return Titul(klic, nazev, casti.filter { it.isNotEmpty() }.joinToString("  •  "), t("summary").ifEmpty { t("parentSummary") },
                 t("grandparentThumb").ifEmpty { t("thumb") }.ifEmpty { t("parentThumb") }, t("art").ifEmpty { t("grandparentArt") },
-                if (delka > 0) (od.toFloat() / delka).coerceIn(0f, 1f) else 0f)
+                if (delka > 0) (od.toFloat() / delka).coerceIn(0f, 1f) else 0f,
+                when (t("type")) { "episode" -> t("grandparentRatingKey"); "season" -> t("parentRatingKey"); else -> "" }.ifEmpty { klic })
         }
 
         internal fun cas(ms: Long): String {
