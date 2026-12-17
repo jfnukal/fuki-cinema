@@ -132,21 +132,21 @@ class Plocha : Activity() {
         addView(posuv, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.BOTTOM or Gravity.START).apply { leftMargin = v.px(96); rightMargin = v.px(96); bottomMargin = v.px(92) })
         dnes = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE; background = v.sklo(28); setPadding(v.px(32), v.px(24), v.px(36), v.px(26)) }
         addView(dnes, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP or Gravity.START).apply { leftMargin = v.px(96); topMargin = v.px(64) })
-        napoveda = v.text(24, Vzhled.TLUMENA, co = "Dolů: filmy z Plexu").apply { visibility = View.GONE }
+        napoveda = v.text(24, Vzhled.TLUMENA, co = "").apply { visibility = View.GONE; maxLines = 1; ellipsize = TextUtils.TruncateAt.END; maxWidth = v.px(1600) }
         addView(napoveda, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.BOTTOM or Gravity.START).apply { leftMargin = v.px(130); bottomMargin = v.px(44) })
     }
 
     private fun druhaStrana() = FrameLayout(this).apply {
         clipChildren = false
-        nazev = v.text(72, Vzhled.BILA, true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
+        nazev = v.text(64, Vzhled.BILA, true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
         radek = v.text(30, Vzhled.DATUM).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
-        popis = v.text(28, Vzhled.BILA).apply { maxLines = 4; ellipsize = TextUtils.TruncateAt.END; setLineSpacing(0f, 1.3f) }
+        popis = v.text(28, Vzhled.BILA).apply { ellipsize = TextUtils.TruncateAt.END; setLineSpacing(0f, 1.3f) }
         // Pozadí z Plexu bývá světlé: vlevo a dole přitmavit, aby šlo číst.
-        addView(View(context).apply { background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(0xC0000000.toInt(), 0x60000000, 0x18000000)) }, MATCH_PARENT, MATCH_PARENT)
+        addView(View(context).apply { background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(0xC8000000.toInt(), 0x98000000.toInt(), 0x80000000.toInt())) }, MATCH_PARENT, MATCH_PARENT)
         addView(LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            addView(nazev); addView(radek, mezera(nahore = 18)); addView(popis, mezera(nahore = 22))
-        }, FrameLayout.LayoutParams(v.px(1040), WRAP_CONTENT).apply { leftMargin = v.px(96); topMargin = v.px(64) })
+            addView(nazev); addView(radek, mezera(nahore = 14)); addView(popis, mezera(nahore = 16))
+        }, FrameLayout.LayoutParams(v.px(1100), WRAP_CONTENT).apply { leftMargin = v.px(96); topMargin = v.px(NAHORE) })
         rady = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; clipChildren = false }
         addView(rady, MATCH_PARENT, 0)
     }
@@ -279,6 +279,9 @@ class Plocha : Activity() {
         rady.removeAllViews()
         val naStrance = minOf(t.size, 2)
         rady.layoutParams = FrameLayout.LayoutParams(MATCH_PARENT, v.px(RADA) * t.size).apply { topMargin = vyska - v.px(40) - v.px(RADA) * naStrance }
+        // Popis smí mít jen tolik řádků, kolik se vejde nad nadpis první řady (ten má nad sebou ještě 18).
+        val misto = vyska - v.px(40) - v.px(RADA) * naStrance - v.px(NAHORE) - nazev.lineHeight - radek.lineHeight - v.px(14 + 16) + v.px(14)
+        popis.maxLines = (misto / popis.lineHeight).coerceIn(1, 8)
         for ((i, x) in t.withIndex()) {
             val (co, r) = x
             val sloupec = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; clipChildren = false }
@@ -292,6 +295,7 @@ class Plocha : Activity() {
             sloupec.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; isFocusable = false; clipToPadding = false; clipChildren = false; overScrollMode = View.OVER_SCROLL_NEVER; addView(rada) }, MATCH_PARENT, WRAP_CONTENT)
         }
         naRadu(0, hned = true)
+        napoveda.text = "Dolů: ${t.joinToString(", ") { it.first.jmeno }}"
         napoveda.visibility = if (rady.childCount > 0) View.VISIBLE else View.GONE
     }
 
@@ -332,7 +336,7 @@ class Plocha : Activity() {
         init {
             isFocusable = true
             isClickable = true
-            contentDescription = "${titul.nazev}, ${titul.radek}"
+            contentDescription = "${titul.nazev}, ${titul.radek}${if (titul.ve4k) ", 4K" else ""}"
             val r = v.px(14).toFloat()
             val vnitrek = FrameLayout(c).apply {
                 setBackgroundColor(Vzhled.KARTA)
@@ -341,13 +345,17 @@ class Plocha : Activity() {
                 // Jméno zůstane vidět, jen když plakát není nebo se nestáhl.
                 addView(v.text(24, Vzhled.TLUMENA, co = titul.nazev).apply { gravity = Gravity.CENTER; setPadding(v.px(12), 0, v.px(12), 0); maxLines = 5 }, MATCH_PARENT, MATCH_PARENT)
                 addView(obrazek, MATCH_PARENT, MATCH_PARENT)
+                if (titul.ve4k) addView(v.text(20, Vzhled.BILA, true, "4K").apply {
+                    setPadding(v.px(9), v.px(3), v.px(9), v.px(3))
+                    background = GradientDrawable().apply { cornerRadius = v.px(8).toFloat(); setColor(0xD0101318.toInt()) }
+                }, LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP or Gravity.END).apply { topMargin = v.px(10); rightMargin = v.px(10) })
                 if (titul.zhlednuto > 0) {
                     addView(View(c).apply { setBackgroundColor(0xB0000000.toInt()) }, LayoutParams(MATCH_PARENT, v.px(8), Gravity.BOTTOM))
                     addView(View(c).apply { setBackgroundColor(Vzhled.JANTAR) }, LayoutParams((v.px(168) * titul.zhlednuto).toInt(), v.px(8), Gravity.BOTTOM))
                 }
             }
             addView(vnitrek, MATCH_PARENT, MATCH_PARENT)
-            ramecek.background = GradientDrawable().apply { cornerRadius = r; setStroke(v.px(5), Vzhled.JANTAR) }
+            ramecek.background = GradientDrawable().apply { cornerRadius = r; setStroke(v.px(4), Vzhled.JANTAR) }
             ramecek.alpha = 0f
             addView(ramecek, MATCH_PARENT, MATCH_PARENT)
         }
@@ -364,6 +372,8 @@ class Plocha : Activity() {
         private val SCENA = Any()
         /** Výška jedné řady plakátů i s nadpisem. */
         private const val RADA = 344
+        /** Odkud shora začíná název filmu. */
+        private const val NAHORE = 48
     }
 }
 
