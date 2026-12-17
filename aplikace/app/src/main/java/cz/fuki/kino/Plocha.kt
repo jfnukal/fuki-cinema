@@ -279,8 +279,8 @@ class Plocha : Activity() {
         rady.removeAllViews()
         val naStrance = minOf(t.size, 2)
         rady.layoutParams = FrameLayout.LayoutParams(MATCH_PARENT, v.px(RADA) * t.size).apply { topMargin = vyska - v.px(40) - v.px(RADA) * naStrance }
-        // Popis smí mít jen tolik řádků, kolik se vejde nad nadpis první řady.
-        val misto = vyska - v.px(40) - v.px(RADA) * naStrance - v.px(NAHORE) - nazev.lineHeight - radek.lineHeight - v.px(14 + 16 + 12)
+        // Popis smí mít jen tolik řádků, kolik se vejde nad nadpis první řady (ten má nad sebou ještě 18).
+        val misto = vyska - v.px(40) - v.px(RADA) * naStrance - v.px(NAHORE) - nazev.lineHeight - radek.lineHeight - v.px(14 + 16) + v.px(14)
         popis.maxLines = (misto / popis.lineHeight).coerceIn(1, 8)
         for ((i, x) in t.withIndex()) {
             val (co, r) = x
