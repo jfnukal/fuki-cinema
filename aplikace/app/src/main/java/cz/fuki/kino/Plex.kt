@@ -9,7 +9,9 @@ import java.net.URLEncoder
 /** Film nebo díl z domácího Plexu. */
 data class Titul(val klic: String, val nazev: String, val radek: String, val popis: String, val plakat: String, val pozadi: String, val zhlednuto: Float,
     /** Stejné u všech dílů a sérií jednoho seriálu. */
-    val celek: String = klic)
+    val celek: String = klic,
+    /** Stejný film bývá v Plexu dvakrát, ve 4K a v běžné kvalitě. */
+    val ve4k: Boolean = false)
 
 /**
  * Rozkoukané a nové věci z Plexu. Přihlašuje se kódem na plex.tv/link, heslo aplikace nikdy nevidí.
@@ -147,7 +149,8 @@ class Plex(private val sit: Sit, private val volby: Volby, private val web: Stri
             return Titul(klic, nazev, casti.filter { it.isNotEmpty() }.joinToString("  •  "), t("summary").ifEmpty { t("parentSummary") },
                 t("grandparentThumb").ifEmpty { t("thumb") }.ifEmpty { t("parentThumb") }, t("art").ifEmpty { t("grandparentArt") },
                 if (delka > 0) (od.toFloat() / delka).coerceIn(0f, 1f) else 0f,
-                when (t("type")) { "episode" -> t("grandparentRatingKey"); "season" -> t("parentRatingKey"); else -> "" }.ifEmpty { klic })
+                when (t("type")) { "episode" -> t("grandparentRatingKey"); "season" -> t("parentRatingKey"); else -> "" }.ifEmpty { klic },
+                m.optJSONArray("Media")?.let { p -> (0 until p.length()).any { p.optJSONObject(it)?.optString("videoResolution").equals("4k", true) } } ?: false)
         }
 
         internal fun cas(ms: Long): String {

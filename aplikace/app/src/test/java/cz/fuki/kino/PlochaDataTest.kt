@@ -115,6 +115,12 @@ class PlochaDataTest {
         assertFalse("dávný stisk", Domu.vratit(20_000, 10_000, 0))
     }
 
+    @Test fun znacka4k() {
+        fun f(media: String) = Plex.precti(JSONObject("""{"MediaContainer":{"Metadata":[{"ratingKey":"1","type":"movie","title":"F"$media}]}}""")).single().ve4k
+        assertTrue(f(""","Media":[{"videoResolution":"1080"},{"videoResolution":"4k"}]"""))
+        assertFalse(f(""","Media":[{"videoResolution":"1080"}]""")); assertFalse(f(""","Media":[{}]""")); assertFalse(f(""))
+    }
+
     @Test fun serialJeNaPloseJednou() {
         fun d(k: Int, typ: String, serial: String, pole: String) = """{"ratingKey":"$k","type":"$typ","title":"T$k","$pole":"$serial"}"""
         val t = Plex.precti(JSONObject("""{"MediaContainer":{"Metadata":[${d(1, "episode", "50", "grandparentRatingKey")},${d(2, "episode", "50", "grandparentRatingKey")},${d(3, "season", "50", "parentRatingKey")},${d(4, "movie", "", "x")},${d(5, "movie", "", "x")},${d(6, "episode", "51", "grandparentRatingKey")}]}}"""))
