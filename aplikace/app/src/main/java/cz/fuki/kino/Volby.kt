@@ -68,16 +68,15 @@ class Volby(c: Context) {
         get() = p.getBoolean("domu", true)
         set(v) = p.edit().putBoolean("domu", v).apply()
 
-    /** Lístek Doma už se jednou nabídl, viz [Doma.nabidni]. */
-    var domaZna: Boolean
-        get() = p.getBoolean("domaZna", false)
-        set(v) = p.edit().putBoolean("domaZna", v).apply()
-
     /** Odkaz na vlastní teploměr. Za # může být klíč, viz [Cidlo]. */
     var cidlo: String by Text("cidlo")
     /** Složka v projektoru s vlastními videi na pozadí, viz [Vlastni]. */
     var vlastni: String by Text("vlastni")
     var kalendar: String by Text("kalendar")
+    /** Lístek Doma už se jednou nabídl, viz [Doma.nabidni]. */
+    var domaZna: Boolean
+        get() = p.getBoolean("domaZna", false)
+        set(v) = p.edit().putBoolean("domaZna", v).apply()
     var mesto: String by Text("mesto")
     /** „49.19,16.61“ */
     var poloha: String by Text("poloha")
