@@ -248,6 +248,7 @@ class PlochaTest {
         Uvod.maAnimace = { false }; assertFalse(Uvod.maSeUkazat(c))
         Uvod.maAnimace = { true }
         fun ukazuje(p: Plocha) = na { texty(p.window.decorView).contains("CREATED BY") }
+        Uvod.trva = 60_000
         val p = otevri()
         assertTrue(ukazuje(p))
         snimek("11-uvod")
@@ -258,6 +259,7 @@ class PlochaTest {
         na { p.finish() }
         val d = otevri(); assertFalse("podruhé už ne", ukazuje(d)); na { d.finish() }
         uvod(uzByl = false)
+        Uvod.trva = 3_200
         val t = otevri(); cekej("zmizí i samo") { !ukazuje(t) }
         klavesa(KeyEvent.KEYCODE_DPAD_RIGHT); assertNotEquals("první stisk už platí", "Plex", vybrane(t))
         na { t.finish() }
