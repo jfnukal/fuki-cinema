@@ -689,6 +689,7 @@ class PlochaTest {
         val ted = System.currentTimeMillis()
         val plex = Plex(Kino.sit(c), v)
         fun stihnu() = plex.stihnu(ted + HODINA, ted)
+        domov.rozkoukane = emptyList()
         val dlouhe = 9_000_000L
         fun jedna(od: Int) = seznam((od until minOf(od + 200, 3001)).map { film(it + 1, "F$it", if (it == 3000) 1_800_000 else dlouhe) }, 3001)
         domov.jinak = { x, od -> if ("/3/all" in x) jedna(od) else null }
@@ -750,6 +751,7 @@ class PlochaTest {
         klavesa(DOLU)
         Domov(i.context).use { b ->
             b.jinak = { x, _ -> if ("/3/all" in x) seznam(listOf(film(102, "Film z B"))) else if ("/metadata/" in x) seznam(listOf("""{"ratingKey":"102","type":"movie","Media":[{"Part":[{"Stream":[{"streamType":1,"colorTrc":"smpte2084"}]}]}]}""")) else null }
+            b.rozkoukane = emptyList()
             pripoj(b, "B")
             nastavCas()
             cekej("film z B") { plakaty(p).any { it.titul.nazev == "Film z B" } }
