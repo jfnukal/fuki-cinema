@@ -415,6 +415,8 @@ class PlochaTest {
         android.util.Log.w("FukiKino", "smycka: ${t.size} snimku, nejdelsi mezery ${mezery.sortedDescending().take(6)} ms")
         assertTrue("snímků ${t.size}", t.size > 100)
         assertTrue("mezery ${mezery.sortedDescending().take(6)}", mezery.max() < 250)
+        assertTrue("se zvukem", na { h.maZvuk })
+        val o = na { h.rozdil() }; assertTrue("zvuk je od obrazu $o ms", o in -500..500)
         assertSame("pořád tentýž přehrávač", h, na { p.video.prehravac })
         na { p.finish() }
     }

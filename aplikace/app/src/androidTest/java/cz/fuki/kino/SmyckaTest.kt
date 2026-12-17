@@ -20,7 +20,7 @@ class SmyckaTest {
         i.runOnMainSync { h = p.video.prehravac as? PlynulyPrehravac; h?.naSnimek = { k += it to SystemClock.uptimeMillis() % 100000 } }
         SystemClock.sleep(8000)
         val t = synchronized(k) { k.toList() }
-        android.util.Log.w("FukiKino", "zvuk $zvuk: ${t.size} snimku, mezery " + t.zipWithNext { a, b -> (b.first - a.first) / 1_000_000 to a.second }.filter { it.first > 80 }.joinToString { "${it.first} ms @${it.second}" })
+        var o = 0L; var m = false; i.runOnMainSync { o = h!!.rozdil(); m = h!!.maZvuk }; android.util.Log.w("FukiKino", "zvuk $zvuk (rozdil $o ms, hraje zvuk $m): ${t.size} snimku, mezery " + t.zipWithNext { a, b -> (b.first - a.first) / 1_000_000 to a.second }.filter { it.first > 80 }.joinToString { "${it.first} ms @${it.second}" })
         i.runOnMainSync { p.finish() }; SystemClock.sleep(1500)
     } }
 }
