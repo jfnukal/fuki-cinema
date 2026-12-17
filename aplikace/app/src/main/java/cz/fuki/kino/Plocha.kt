@@ -336,7 +336,7 @@ class Plocha : Activity() {
         init {
             isFocusable = true
             isClickable = true
-            contentDescription = "${titul.nazev}, ${titul.radek}"
+            contentDescription = "${titul.nazev}, ${titul.radek}${if (titul.ve4k) ", 4K" else ""}"
             val r = v.px(14).toFloat()
             val vnitrek = FrameLayout(c).apply {
                 setBackgroundColor(Vzhled.KARTA)
@@ -345,13 +345,17 @@ class Plocha : Activity() {
                 // Jméno zůstane vidět, jen když plakát není nebo se nestáhl.
                 addView(v.text(24, Vzhled.TLUMENA, co = titul.nazev).apply { gravity = Gravity.CENTER; setPadding(v.px(12), 0, v.px(12), 0); maxLines = 5 }, MATCH_PARENT, MATCH_PARENT)
                 addView(obrazek, MATCH_PARENT, MATCH_PARENT)
+                if (titul.ve4k) addView(v.text(20, Vzhled.BILA, true, "4K").apply {
+                    setPadding(v.px(9), v.px(3), v.px(9), v.px(3))
+                    background = GradientDrawable().apply { cornerRadius = v.px(8).toFloat(); setColor(0xD0101318.toInt()) }
+                }, LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP or Gravity.END).apply { topMargin = v.px(10); rightMargin = v.px(10) })
                 if (titul.zhlednuto > 0) {
                     addView(View(c).apply { setBackgroundColor(0xB0000000.toInt()) }, LayoutParams(MATCH_PARENT, v.px(8), Gravity.BOTTOM))
                     addView(View(c).apply { setBackgroundColor(Vzhled.JANTAR) }, LayoutParams((v.px(168) * titul.zhlednuto).toInt(), v.px(8), Gravity.BOTTOM))
                 }
             }
             addView(vnitrek, MATCH_PARENT, MATCH_PARENT)
-            ramecek.background = GradientDrawable().apply { cornerRadius = r; setStroke(v.px(5), Vzhled.JANTAR) }
+            ramecek.background = GradientDrawable().apply { cornerRadius = r; setStroke(v.px(4), Vzhled.JANTAR) }
             ramecek.alpha = 0f
             addView(ramecek, MATCH_PARENT, MATCH_PARENT)
         }
