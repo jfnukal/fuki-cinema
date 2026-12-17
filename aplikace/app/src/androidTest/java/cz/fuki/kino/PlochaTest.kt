@@ -742,6 +742,23 @@ class PlochaTest {
     /** Šipka dolů může přijít dřív, než se řady rozloží. */
     private fun naKartuCasu(p: Plocha) = cekej("karta s časem, je ${vybrane(p)}") { vybrane(p)?.startsWith("Stihnu do") == true || run { klavesa(DOLU); false } }
 
+    /** Stejný server, jiný člověk: pokračování filmu toho předchozího sem nepatří. */
+    @Test fun dalsiDilPatriUctu() {
+        val v = pripoj()
+        val plex = Plex(Kino.sit(c), v)
+        domov.serie = true
+        fun dalsi() = plex.rada(Rada("rozkoukane", "", "Rozkoukané")).map { it.nazev }.filter { it.startsWith("Kletba") }
+        fun jinyUcet() { v.plexServer = Plex.Server("stroj", "Doma", domov.adresa, null, "klic-druheho").json() }
+        assertTrue(plex.obnovDalsi()); assertEquals(listOf("Kletba 2"), dalsi())
+        jinyUcet()
+        assertEquals("hned po změně účtu", emptyList<String>(), dalsi())
+        Plex.zapomen(); pripoj()
+        // Účet se změní, zatímco se ještě hledá.
+        domov.jinak = { x, _ -> if ("collection=900" in x) jinyUcet(); null }
+        assertFalse(plex.obnovDalsi()); assertEquals(emptyList<String>(), dalsi())
+        v.vanocniFilmy = "něco"; plex.odhlas(); assertEquals("", v.vanocniFilmy)
+    }
+
     /** Vybere čas ovladačem. Karta s časem už musí být vybraná. */
     private fun nastavCas(vararg sipky: Int) { klavesa(OK); for (s in sipky) klavesa(s); klavesa(OK) }
 

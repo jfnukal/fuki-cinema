@@ -272,6 +272,12 @@ class PlochaDataTest {
         assertEquals(1, hledal)
         assertTrue("samotná karta s časem na plochu nepatří", Plex.sloucit(listOf(r[0] to emptyList(), r[1] to null), emptyList(), true).isEmpty())
         assertEquals("s filmy zůstane i prázdná", 2, Plex.sloucit(listOf(r[0] to emptyList(), r[1] to listOf(film(1))), emptyList(), true).size)
+        // Nic rozkoukaného není výpadek. A karta, která už na ploše je, při výpadku nezmizí.
+        val dve = listOf(Rada("rozkoukane", "", "Rozkoukané"), Rada.STIHNU)
+        val bezFilmu = Plex.sloucit(listOf(dve[0] to emptyList(), dve[1] to emptyList()), emptyList(), true)
+        assertEquals(listOf("stihnu"), bezFilmu.map { it.first.druh })
+        assertEquals(listOf("stihnu"), Plex.sloucit(listOf(dve[0] to null, dve[1] to null), bezFilmu, true).map { it.first.druh })
+        assertTrue("u jiného účtu ano", Plex.sloucit(listOf(dve[0] to null, dve[1] to null), bezFilmu, false).isEmpty())
         // Kdo jinou řadu nechce, o kartu s časem nepřijde: bez času, po jeho vypršení, ani při výpadku.
         val sama = listOf(Rada.STIHNU)
         hledal = 0
