@@ -47,6 +47,12 @@
         <activity android:name=".VsechnyAplikace" android:exported="false" android:theme="@style/Cela" />
         <activity android:name=".PresTelefon" android:exported="false" android:theme="@style/Cela" />
         <activity android:name=".PresPlex" android:exported="false" android:theme="@style/Cela" />
+        <!-- Přepnutí plátna na 50 Hz nesmí zkoušku spustit znovu od začátku. -->
+        <activity
+            android:name=".ZkouskaTv"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize|density"
+            android:exported="false"
+            android:theme="@style/Cela" />
 
         <!-- Podle ACTION_PICK_ICON pozná Projectivy sadu ikon. Ostatní dva zná většina launcherů. -->
         <activity android:name=".VyberListku" android:exported="true" android:theme="@style/Cela">

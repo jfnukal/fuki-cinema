@@ -1,0 +1,268 @@
+package cz.fuki.kino
+
+import android.content.Intent
+import android.net.Uri
+import android.os.SystemClock
+import android.view.KeyEvent
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import java.net.UnknownHostException
+import java.util.Collections
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import javax.net.ssl.SSLHandshakeException
+
+/**
+ * Zkouška TV na Androidu 6. Místo vysílání ČT hraje krátké video vyrobené v zařízení, na internet se nesahá.
+ * Jestli projektor přehraje skutečné vysílání, tahle zkouška neříká. To ukáže až obrazovka na projektoru.
+ */
+@RunWith(AndroidJUnit4::class)
+class ZkouskaTvTest {
+    private val i = InstrumentationRegistry.getInstrumentation()
+    private val c = i.targetContext
+    private val klip = File(c.cacheDir, "zkouska-tv-30.mp4")
+    private val ptali = Collections.synchronizedList(ArrayList<String>())
+    private var otevrena: ZkouskaTv? = null
+    @Volatile private var hz = 60f
+
+    private fun hrat() = Tv.Vysilani(Uri.fromFile(klip).toString(), chranene = false, hls = false)
+    private fun rezim(id: Int, hz: Float) = ZkouskaTv.Rezim(id, 1920, 1080, hz)
+
+    @Before fun priprav() {
+        if (!klip.exists()) Klip.vyrob(klip, 30)
+        Tv.zdroj = { s -> ptali += s.id; hrat() }
+        // Plátno emulátoru se mezi stroji liší, zkoušky proto mají vlastní: jen 60 Hz.
+        ZkouskaTv.rezimyPro = { rezim(1, 60f) to listOf(rezim(1, 60f)) }
+        ZkouskaTv.staciMs = 3_000
+    }
+    @After fun uklid() {
+        otevrena?.let { a -> i.runOnMainSync { a.finish() } }
+        Tv.zdroj = null; ZkouskaTv.rezimyPro = null; ZkouskaTv.staciMs = 10_000
+    }
+
+    private fun otevri() = (i.startActivitySync(Intent(c, ZkouskaTv::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as ZkouskaTv).also { otevrena = it; i.waitForIdleSync() }
+    private fun <T> na(co: () -> T): T { var v: T? = null; i.runOnMainSync { v = co() }; @Suppress("UNCHECKED_CAST") return v as T }
+    private fun cekej(co: String, kdy: () -> Boolean) { val k = SystemClock.uptimeMillis() + 20_000; while (!kdy()) { assertTrue(co, SystemClock.uptimeMillis() < k); SystemClock.sleep(100) } }
+    private fun text(a: ZkouskaTv) = na { a.popis.text.toString() }
+    private fun hraje(a: ZkouskaTv) = na { a.p?.isPlaying } == true
+    private fun klavesa(k: Int) { i.sendKeyDownUpSync(k); SystemClock.sleep(400) }
+    private fun zaznam() = Runtime.getRuntime().exec(arrayOf("logcat", "-d", "-v", "brief")).inputStream.bufferedReader().use { it.readText() }
+
+    @Test fun prehrajeZmeriAPrepne() {
+        val a = otevri()
+        cekej("první stanice hraje: ${text(a)}") { hraje(a) && text(a).contains("320×240") }
+        cekej("změří obraz, zvuk a plynulost: ${text(a)}") { text(a).let { it.contains("snímků za vteřinu") && it.contains("Zvuk:  AAC") && it.contains("Plynulost:  zahozeno") && it.contains("Přenos:  nechráněný") } }
+        cekej("po souvislém hraní zapíše výsledek: ${text(a)}") { text(a).contains("ČT sport:  hraje 320×240") }
+        text(a).let { t ->
+            assertTrue(t, t.contains("ČT sport  (1 ze 2)")); assertTrue(t, t.contains("Projektor:  Widevine")); assertTrue(t, t.contains("Plátno:  1920×1080 při 60 Hz, jiný režim nenabízí"))
+            assertTrue("výsledek nese skutečnou frekvenci plátna: $t", t.contains("zvuk ano") && t.contains("plátno 60 Hz"))
+            assertFalse("adresa vysílání není vidět: $t", t.contains("file:") || t.contains("http") || t.contains(klip.name))
+        }
+        val prvni = na { a.p }
+        klavesa(KeyEvent.KEYCODE_DPAD_RIGHT)
+        cekej("druhá stanice hraje: ${text(a)}") { text(a).contains("ČT2  (2 ze 2)") && hraje(a) }
+        assertNotSame("starý přehrávač je pryč", prvni, na { a.p }); assertEquals(listOf("CH_4", "CH_2"), ptali.toList())
+        assertTrue("výsledek první stanice zůstal: ${text(a)}", text(a).contains("ČT sport:  hraje 320×240"))
+        klavesa(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertTrue(text(a), text(a).contains("Plátno v tomhle rozlišení 50 Hz nenabízí"))
+        klavesa(KeyEvent.KEYCODE_BACK)
+        cekej("po Zpět je zavřeno") { a.isDestroyed }
+        assertNull("a nic nehraje", na { a.p })
+    }
+
+    /** Nález 1 z kontroly PR #26: žádost o 50 Hz není 50 Hz. Výsledek nese to, co plátno opravdu dělá. */
+    @Test fun zadostO50HzNeniPotvrzeni() {
+        ZkouskaTv.rezimyPro = { rezim(if (hz == 50f) 2 else 1, hz) to listOf(rezim(1, 60f), rezim(2, 50f)) }
+        val a = otevri()
+        cekej("výsledek při 60 Hz: ${text(a)}") { text(a).contains("ČT sport:  hraje 320×240") && text(a).contains("plátno 60 Hz") }
+        assertTrue(text(a), text(a).contains("umí i 1920×1080 při 50 Hz"))
+        klavesa(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertTrue(text(a), text(a).contains("Žádám o 50 Hz…"))
+        // Plátno žádost přešlo mlčky a běží dál na 60 Hz.
+        cekej("přizná, že se nepřepnulo: ${text(a)}") { text(a).contains("Projektor žádost o 50 Hz nevyslyšel, plátno dál běží na 60 Hz") }
+        text(a).let { t -> assertTrue(t, t.contains("plátno 60 Hz")); assertFalse("50 Hz se nikde netvrdí: $t", t.contains("plátno 50 Hz") || t.contains("běží na 50 Hz")) }
+        // Přepne se až opožděně. Měření začíná znovu a teprve nové nese 50 Hz.
+        hz = 50f
+        cekej("pozná skutečné přepnutí: ${text(a)}") { text(a).contains("Plátno běží na 50 Hz") }
+        assertTrue("měří se od začátku: ${text(a)}", Regex("měřím [0-2] s").containsMatchIn(text(a)))
+        assertTrue("starý výsledek zůstává pravdivý: ${text(a)}", text(a).contains("plátno 60 Hz"))
+        cekej("nový výsledek při 50 Hz: ${text(a)}") { text(a).contains("ČT sport:  hraje 320×240") && text(a).contains("plátno 50 Hz") }
+        // Další OK žádost vezme zpět.
+        klavesa(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertTrue(text(a), text(a).contains("Žádost o 50 Hz vzata zpět"))
+    }
+
+    /** Nález 3: první snímek a pak stojící obraz není úspěch, ani když přehrávač tvrdí, že je připravený. */
+    @Test fun stojiciObrazNeniUspech() {
+        ZkouskaTv.staciMs = 4_000
+        val a = otevri()
+        cekej("první snímek: ${text(a)}") { text(a).contains("Plynulost:") }
+        na { a.p!!.pause() }
+        SystemClock.sleep(7_000)
+        text(a).let { t ->
+            assertTrue(t, t.contains("ČT sport:  obraz stojí") && t.contains("souvisle nehrál ani 4 s")); assertTrue(t, Regex("Stav:  .*obraz stojí").containsMatchIn(t))
+            assertFalse("úspěch se nepíše: $t", t.contains("ČT sport:  hraje"))
+        }
+        // Stojící pokus nezůstane jako úspěch ani po přepnutí jinam.
+        klavesa(KeyEvent.KEYCODE_DPAD_RIGHT)
+        cekej("druhá hraje") { hraje(a) }
+        assertTrue(text(a), text(a).contains("ČT sport:  obraz stojí")); assertFalse(text(a), text(a).contains("ČT sport:  hraje"))
+        // Když hraje dost dlouho a zastaví se potom, řádek řekne obojí.
+        cekej("druhá má úspěch: ${text(a)}") { text(a).contains("ČT2:  hraje 320×240") }
+        na { a.p!!.pause() }
+        cekej("zastavení po úspěchu: ${text(a)}") { text(a).contains("ČT2:  obraz stojí") && text(a).contains("předtím hrál 320×240") }
+    }
+
+    /** Nález z návrhu v Issue #24: při rychlém A → B platí jen poslední požadavek. */
+    @Test fun opozdenaOdpovedPrvniStaniceNicNezmeni() {
+        val pustit = CountDownLatch(1)
+        // Schválně nejde přerušit: odpověď na první stanici dorazí pozdě, ať se děje cokoli.
+        Tv.zdroj = { s -> ptali += s.id; if (s.id == "CH_4") { val konec = SystemClock.uptimeMillis() + 15_000; while (pustit.count > 0 && SystemClock.uptimeMillis() < konec) try { Thread.sleep(50) } catch (e: InterruptedException) { /* čeká dál */ } }; hrat() }
+        val a = otevri()
+        cekej("ptá se na první") { ptali.contains("CH_4") }
+        klavesa(KeyEvent.KEYCODE_DPAD_RIGHT)
+        SystemClock.sleep(800)
+        assertNull("druhý dotaz čeká, až první skončí", na { a.p }); assertEquals(listOf("CH_4"), ptali.toList())
+        pustit.countDown()
+        cekej("hraje druhá, ne opožděná první: ${text(a)}") { text(a).contains("ČT2  (2 ze 2)") && hraje(a) }
+        val druhy = na { a.p }
+        SystemClock.sleep(1_000)
+        assertSame(druhy, na { a.p }); assertEquals(listOf("CH_4", "CH_2"), ptali.toList())
+    }
+
+    /**
+     * Druhé kolo kontroly: A → B → A, když původní dotaz na A skončí těsně po návratu. Poslední volbu smí pustit jen jedna cesta,
+     * jinak vzniknou dva přehrávače a jeden z nich už nikdo neuvolní.
+     */
+    @Test fun rychlyNavratNaPrvniStaniciNevyrobiDvaPrehravace() {
+        val pustit = CountDownLatch(1)
+        val prvni = java.util.concurrent.atomic.AtomicBoolean(true)
+        Tv.zdroj = { s -> ptali += s.id; if (prvni.getAndSet(false)) { val konec = SystemClock.uptimeMillis() + 15_000; while (pustit.count > 0 && SystemClock.uptimeMillis() < konec) try { Thread.sleep(20) } catch (e: InterruptedException) { /* čeká dál */ } }; hrat() }
+        val a = otevri()
+        cekej("ptá se na první") { ptali.size == 1 }
+        // Přes 300 ms na druhé stanici: její dotaz už čeká, až první skončí.
+        klavesa(KeyEvent.KEYCODE_DPAD_RIGHT)
+        SystemClock.sleep(200)
+        // Zpátky na první a původní dotaz skončí dřív, než uplyne jejích 300 ms.
+        i.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_LEFT)
+        SystemClock.sleep(50)
+        pustit.countDown()
+        cekej("první stanice hraje: ${text(a)}") { text(a).contains("ČT sport  (1 ze 2)") && hraje(a) }
+        SystemClock.sleep(1_500)
+        assertEquals("původní dotaz a jeden nový, na druhou stanici se nikdo neptal", listOf("CH_4", "CH_4"), ptali.toList())
+        assertEquals("vznikl jediný přehrávač", 1, na { a.vzniklo }); assertEquals(0, na { a.uvolneno }); assertTrue(hraje(a))
+        klavesa(KeyEvent.KEYCODE_BACK)
+        cekej("po Zpět je zavřeno") { a.isDestroyed }
+        assertEquals("a ten jediný se uvolnil", 1, na { a.uvolneno }); assertEquals(1, na { a.vzniklo })
+    }
+
+    /** Druhé kolo kontroly: plátno se přepne a hned nato přijde šipka. Co se naměřilo při 60 Hz, nesmí dostat nálepku 50 Hz. */
+    @Test fun prepnutiStaniceHnedPoZmeneRezimuNechaStaryVysledek() {
+        ZkouskaTv.rezimyPro = { rezim(if (hz == 50f) 2 else 1, hz) to listOf(rezim(1, 60f), rezim(2, 50f)) }
+        val a = otevri()
+        fun prvni() = text(a).lines().firstOrNull { it.startsWith("ČT sport:") } ?: ""
+        cekej("výsledek při 60 Hz: ${text(a)}") { prvni().contains("hraje 320×240") && prvni().contains("plátno 60 Hz") }
+        val pred = prvni()
+        // Jediný krok na hlavním vlákně: mezi změnou režimu a šipkou se nic nepřekreslí.
+        na { hz = 50f; a.onKeyDown(KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT)) }
+        assertEquals("výsledek první stanice zůstal, jak byl změřen", pred, prvni())
+        cekej("druhá stanice měří už při 50 Hz: ${text(a)}") { text(a).lines().any { it.startsWith("ČT2:") && it.contains("plátno 50 Hz") } }
+        assertEquals(pred, prvni())
+    }
+
+    /** Nález 4: dotazy na ČT se nehromadí a po odchodu žádný nezůstane viset. */
+    @Test fun dotazySeNehromadiAPoOdchoduSkonci() {
+        val pustit = CountDownLatch(1)
+        val naraz = AtomicInteger()
+        val nejvic = AtomicInteger()
+        Tv.zdroj = { s ->
+            ptali += s.id
+            val n = naraz.incrementAndGet()
+            synchronized(nejvic) { if (n > nejvic.get()) nejvic.set(n) }
+            try { pustit.await(60, TimeUnit.SECONDS) } finally { naraz.decrementAndGet() }
+            hrat()
+        }
+        val pred = Tv.aktivnich.get()
+        val a = otevri()
+        cekej("první dotaz běží") { ptali.size == 1 }
+        repeat(5) { klavesa(KeyEvent.KEYCODE_DPAD_RIGHT) }
+        cekej("ptá se na poslední volbu") { ptali.size >= 2 && naraz.get() == 1 }
+        assertEquals("vedle sebe běžel nejvýš jeden dotaz", 1, nejvic.get()); assertEquals(pred + 1, Tv.aktivnich.get())
+        assertEquals("poslední volba po pěti přepnutích", 1, na { a.kolikata })
+        klavesa(KeyEvent.KEYCODE_BACK)
+        // Zdroj nikdo nepustil. Dotaz skončil jen proto, že ho odchod zrušil.
+        cekej("po Zpět žádný dotaz neběží") { Tv.aktivnich.get() == pred && naraz.get() == 0 }
+        cekej("zavřeno") { a.isDestroyed }
+        SystemClock.sleep(600)
+        assertEquals("a žádný nový nevznikl", pred, Tv.aktivnich.get()); assertNull(na { a.p })
+    }
+
+    @Test fun chranenyPrenosNepusti() {
+        Tv.zdroj = { Tv.Vysilani("https://vysilani.priklad.test/tajne?drmOnly=true", chranene = true) }
+        val a = otevri()
+        cekej("řekne, že je chráněný: ${text(a)}") { text(a).contains("chráněný (DRM), zkouška ho nepouští") }
+        val t = text(a)
+        assertNull(na { a.p }); assertTrue(t, t.contains("Přenos:  chráněný (DRM)")); assertTrue(t, t.contains("ČT sport:  nejde"))
+        assertFalse(t, t.contains("priklad") || t.contains("tajne"))
+    }
+
+    @Test fun chybuNapiseBezAdresy() {
+        Tv.zdroj = { s -> if (s.id == "CH_4") throw UnknownHostException("tajne.priklad.test") else throw SSLHandshakeException("tajne.priklad.test: Trust anchor not found") }
+        val a = otevri()
+        cekej("bez internetu: ${text(a)}") { text(a).contains("Nejde: projektor je bez internetu nebo server neodpovídá") }
+        klavesa(KeyEvent.KEYCODE_DPAD_RIGHT)
+        cekej("certifikát: ${text(a)}") { text(a).contains("Nejde: projektor nevěří certifikátu serveru") }
+        val t = text(a)
+        assertNull(na { a.p }); assertFalse("žádná adresa na obrazovce: $t", t.contains("tajne") || t.contains("priklad"))
+        assertTrue("obě stanice mají výsledek: $t", t.contains("ČT sport:  nejde") && t.contains("ČT2:  nejde"))
+    }
+
+    /**
+     * Nález 2: vadný seznam vysílání. Media3 do výjimky přidává celý řádek seznamu a ten by se s adresou dostal do záznamu Androidu.
+     * Značka v adrese se proto nesmí objevit na obrazovce ani v záznamu.
+     */
+    @Test fun adresaZVadnehoSeznamuNeniVZaznamu() {
+        val znacka = "ZNACKA${SystemClock.elapsedRealtimeNanos()}"
+        val seznam = File(c.cacheDir, "vadny.m3u8").apply { writeText("#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"zvuk\",URI=\"https://vysilani.priklad.test/zvuk.m3u8?token=$znacka\"\n" +
+            "#EXT-X-STREAM-INF:BANDWIDTH=800000,AUDIO=\"zvuk\"\nhttps://vysilani.priklad.test/obraz.m3u8?token=$znacka\n") }
+        Tv.zdroj = { Tv.Vysilani(Uri.fromFile(seznam).toString(), chranene = false) }
+        val a = otevri()
+        cekej("přehrávač seznam odmítne: ${text(a)}") { text(a).contains("Nejde: ") }
+        SystemClock.sleep(500)
+        val t = text(a)
+        assertFalse("značka není na obrazovce: $t", t.contains(znacka) || t.contains("priklad"))
+        val z = zaznam()
+        assertTrue("záznam jde číst a chyba v něm je, jen bez textu", z.contains("přehrávač vysílání: "))
+        assertFalse("značka není v záznamu Androidu", z.contains(znacka))
+    }
+
+    /** Stejná cesta jako u televize: seznam vysílání a úsek, jen z disku a bez obrazu. Ověřuje, že aplikace HLS vůbec umí. */
+    @Test fun prehrajeMistniHls() {
+        val seznam = Klip.vyrobHls(File(c.cacheDir, "hls"), 8)
+        Tv.zdroj = { Tv.Vysilani(Uri.fromFile(seznam).toString(), chranene = false) }
+        val a = otevri()
+        cekej("HLS hraje: ${text(a)}") { hraje(a) && text(a).contains("Zvuk:  AAC, 1 kanál") }
+        val t = text(a)
+        assertTrue(t, t.contains("Stav:  Hraje")); assertTrue(t, t.contains("Obraz:  zatím žádný"))
+        assertFalse("bez obrazu se úspěch nepíše: $t", t.contains("ČT sport:  hraje"))
+    }
+
+    /** Tlačítko Domů a jiná aplikace: zvuk nesmí hrát dál. */
+    @Test fun poOdchoduNehrajeAPoNavratuZase() {
+        val a = otevri()
+        cekej("hraje") { hraje(a) }
+        na { i.callActivityOnStop(a) }
+        assertNull(na { a.p })
+        SystemClock.sleep(800)
+        assertNull("opožděně se nic nepustí", na { a.p })
+        na { i.callActivityOnStart(a) }
+        cekej("po návratu hraje") { hraje(a) }
+    }
+}

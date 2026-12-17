@@ -38,6 +38,12 @@ class Sit(korenyPem: String, iSystemove: Boolean = true) {
         socketFactory
     }
 
+    /**
+     * Přehrávač vysílání si stahuje sám a jinou cestou mu certifikáty podat nejde. Od téhle chvíle je proto zná každé
+     * zabezpečené spojení aplikace. Důvěra se tím jen rozšiřuje o kořeny, které aplikace nese, kontrola zůstává.
+     */
+    fun iProPrehravac() = HttpsURLConnection.setDefaultSSLSocketFactory(tovarna)
+
     fun text(url: String, prijmi: String = "application/vnd.github+json"): String = data(url, prijmi).toString(Charsets.UTF_8)
 
     /**
@@ -45,9 +51,11 @@ class Sit(korenyPem: String, iSystemove: Boolean = true) {
      * ale certifikát musí patřit tomuhle jménu. Kontrola se tím neoslabuje, jen se obejde DNS v domácím routeru.
      */
     fun data(url: String, prijmi: String = "application/json", hlavicky: Map<String, String> = emptyMap(), post: Boolean = false,
-             jakoServer: String? = null, cekej: Int = 20_000, nejvys: Int = 8_000_000): ByteArray {
+             jakoServer: String? = null, cekej: Int = 20_000, nejvys: Int = 8_000_000, drz: (HttpURLConnection) -> Unit = {}): ByteArray {
         val s = otevri(url, prijmi)
         try {
+            // Kdo si spojení podrží, může ho z jiného vlákna zrušit.
+            drz(s)
             s.connectTimeout = cekej
             hlavicky.forEach { (k, v) -> s.setRequestProperty(k, v) }
             if (jakoServer != null) {

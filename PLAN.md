@@ -26,9 +26,13 @@ Stav 17. 12. 2026, aplikace Fuki Kino 0.42. Rozhoduje Fuki. Kdo něco dokončí 
 
 ## Rozpracované (čeká na kontrolu a schválení)
 
-- 🟡 **Zvuk videí na pozadí** (Nastavení → Pozadí). V klidu a u filmů je ticho.
-- 🟡 **Zhasnutí obrazu** po 10 až 120 minutách bez ovladače: černo, tlumené hodiny, video stojí.
-- 🟡 **Opakování videí bez zaseknutí.** Nový přehrávač, ten z Androidu zůstává jako záloha.
+- 🟡 **TV: ČT sport a ČT2.** Návrh v issue #24, vzhled v #25 (Fuki vybral variantu C: lístek TV pustí rovnou poslední stanici, OK vysune seznam přes obraz).
+  - 🟡 Etapa 0: **Zkouška TV** v Nastavení → Připojení a systém. Pustí obě stanice a napíše obraz, zvuk, plynulost, ochranu přenosu a co umí plátno. Na projektoru zatím nevyzkoušeno.
+  - ⬜ Etapa 1: lístek TV, dvě stanice, přepínání, návrat. Až podle výsledku zkoušky.
+  - ⬜ Etapa 2: program a ČT sport Plus.
+- ✅ **Zvuk videí na pozadí** (verze 0.56, Nastavení → Pozadí). V klidu a u filmů je ticho. Na projektoru nepotvrzeno.
+- ✅ **Zhasnutí obrazu** po 10 až 120 minutách bez ovladače (verze 0.56): černo, tlumené hodiny, video stojí. Na projektoru nepotvrzeno.
+- ✅ **Opakování videí bez zaseknutí** (verze 0.56). Nový přehrávač, ten z Androidu zůstává jako záloha. Na projektoru nepotvrzeno.
 - ✅ **Nastavení přímo v aplikaci, ovladačem** (verze 0.47). Telefon zůstává na odkazy, město a vlastní jména lístků.
 - 🟡 **Nouzový návrat k Projectivy** v nastavení.
 - 🟡 **Stihnu do…:** zvolíš čas a uvidíš filmy, které do té doby stihneš. Co se mezitím nestihne, zešedne.
@@ -49,6 +53,7 @@ Stav 17. 12. 2026, aplikace Fuki Kino 0.42. Rozhoduje Fuki. Kdo něco dokončí 
 
 ## Na co narážíme
 
+- **TV stojí na neoficiální cestě.** ČT nemá veřejný návod, jak si o živé vysílání říct. Postup je převzatý z doplňku iVysílání pro Kodi a ze Streamlinku a může kdykoli přestat platit. Chráněné přenosy (DRM) se neobcházejí. Záloha je anténa a set-top box do HDMI.
 - Android 6, bez rootu a bez služeb Googlu. H.264 ve 4K jen do 30 snímků za vteřinu, VP9 a AV1 projektor hardwarově neumí.
 - Repozitář je veřejný: žádné klíče, osobní údaje ani cizí filmová videa.
 - Scény z filmů se nekopírují, děláme vlastní v podobné náladě.
