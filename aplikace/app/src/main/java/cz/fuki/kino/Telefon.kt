@@ -73,7 +73,7 @@ class Telefon(private val c: Context, private val pocasi: Pocasi, private val ul
     private val videne = HashSet<String>()
     private val spojeni = Collections.synchronizedSet(HashSet<Socket>())
     @Volatile private var zavreno = false
-    private val server = ServerSocket(0, 8)
+    private val server = ServerSocket(0, 8).apply { soTimeout = 200 }
     private val vlakna = Executors.newFixedThreadPool(4)
 
     /** Null = projektor není v domácí síti. */
@@ -83,20 +83,20 @@ class Telefon(private val c: Context, private val pocasi: Pocasi, private val ul
 
     init {
         Thread({
-            while (!server.isClosed) try {
+            // Server zavírá tohle vlákno samo. Zavření zvenku nechá na Androidu 6 občas viset telefon, který se zrovna připojil.
+            server.use { while (!zavreno) try {
                 val s = server.accept()
                 spojeni += s
                 if (zavreno) s.close()
                 // Prohlížeč si otevírá spojení do zásoby, jedno vlákno by na nich uvázlo.
-                vlakna.execute { try { s.use(::obsluz) } catch (e: IOException) { /* telefon spojení přerušil */ } finally { spojeni -= s } }
-            } catch (e: IOException) { /* zavřeno */ } catch (e: RejectedExecutionException) { /* zavřeno */ }
+                else vlakna.execute { try { s.use(::obsluz) } catch (e: IOException) { /* telefon spojení přerušil */ } finally { spojeni -= s } }
+            } catch (e: IOException) { /* nikdo se nepřipojil */ } catch (e: RejectedExecutionException) { /* zavřeno, spojení ukončí konec() */ } }
         }, "telefon").start()
     }
 
-    /** Hned: nic nového nepřijme, rozdělané dotazy přeruší a nic už neuloží. */
+    /** Hned: rozdělané dotazy přeruší, na nové neodpoví a nic už neuloží. Port se uvolní do 200 ms. */
     fun konec() {
         synchronized(this) { zavreno = true }
-        server.close()
         vlakna.shutdownNow()
         synchronized(spojeni) { spojeni.forEach { try { it.close() } catch (e: IOException) { /* už je */ } } }
     }
