@@ -679,7 +679,7 @@ class PlochaTest {
             v.stihnuDo = cas
             val p = otevri()
             cekej("karta s časem, čas $cas") { popisky(p).any { it.startsWith("Stihnu do … nastavit") } }
-            klavesa(DOLU); assertTrue(vybrane(p)!!, vybrane(p)!!.startsWith("Stihnu do"))
+            naKartuCasu(p)
             na { p.finish() }; cekej("zavřená") { p.isDestroyed }
         }
     }
@@ -739,6 +739,9 @@ class PlochaTest {
         assertFalse("beze změny se plocha znovu nenačítá", plex.obnovDalsi(ted + 4 * HODINA)); assertFalse(plex.obnovDalsi(ted + 4 * HODINA + 1))
     }
 
+    /** Šipka dolů může přijít dřív, než se řady rozloží. */
+    private fun naKartuCasu(p: Plocha) = cekej("karta s časem, je ${vybrane(p)}") { vybrane(p)?.startsWith("Stihnu do") == true || run { klavesa(DOLU); false } }
+
     /** Vybere čas ovladačem. Karta s časem už musí být vybraná. */
     private fun nastavCas(vararg sipky: Int) { klavesa(OK); for (s in sipky) klavesa(s); klavesa(OK) }
 
@@ -748,7 +751,7 @@ class PlochaTest {
         v.rady = listOf(Rada.STIHNU, Rada("nove", "", "Nově přidané"))
         val p = otevri()
         cekej("řady") { plakaty(p).isNotEmpty() }
-        klavesa(DOLU)
+        naKartuCasu(p)
         Domov(i.context).use { b ->
             b.jinak = { x, _ -> if ("/3/all" in x) seznam(listOf(film(102, "Film z B"))) else if ("/metadata/" in x) seznam(listOf("""{"ratingKey":"102","type":"movie","Media":[{"Part":[{"Stream":[{"streamType":1,"colorTrc":"smpte2084"}]}]}]}""")) else null }
             b.rozkoukane = emptyList()
@@ -772,7 +775,7 @@ class PlochaTest {
         val p = otevri()
         fun dlouhy() = plakaty(p).any { it.titul.nazev == "Láska nebeská" }
         cekej("na dlouhý večer se vejde") { dlouhy() }
-        klavesa(DOLU)
+        naKartuCasu(p)
         domov.zdrzeni = 5_000
         na { p.nactiNovinky() }
         val vlevo = KeyEvent.KEYCODE_DPAD_LEFT
@@ -794,7 +797,7 @@ class PlochaTest {
         v.rady = listOf(Rada.STIHNU, Rada("nove", "", "Nově přidané"))
         val p = otevri()
         cekej("řady") { plakaty(p).isNotEmpty() }
-        klavesa(DOLU); klavesa(OK)
+        naKartuCasu(p); klavesa(OK)
         val stary = na { p.vyberCasu!!.cas }
         Stihnu.ted = { System.currentTimeMillis() + 5 * HODINA }
         klavesa(OK)

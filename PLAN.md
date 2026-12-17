@@ -28,7 +28,7 @@ Stav 17. 12. 2026, aplikace Fuki Kino 0.42. Rozhoduje Fuki. Kdo něco dokončí 
 
 - 🟡 **Nastavení přímo v aplikaci, ovladačem.** Telefon zůstává na odkazy, město a vlastní jména lístků.
 - 🟡 **Nouzový návrat k Projectivy** v nastavení.
-- 🟡 **Stihnu do…:** zvolíš čas a uvidíš filmy, které do té doby stihneš.
+- 🟡 **Stihnu do…:** zvolíš čas a uvidíš filmy, které do té doby stihneš. Co se mezitím nestihne, zešedne.
 - 🟡 **Značky CZ zvuk a HDR** na plakátech. 3D ne, má v Plexu vlastní sekci.
 - 🟡 **Další díl filmové série** mezi rozkoukanými.
 - 🟡 **Řádek s počasím** čitelný i přes světlé video.
