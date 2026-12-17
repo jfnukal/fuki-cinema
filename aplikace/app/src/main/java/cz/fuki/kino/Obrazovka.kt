@@ -88,12 +88,14 @@ class Obrazovka : Activity() {
     // ---- stránky ----
 
     private fun hlavni() = Stranka("Nastavení", "Šipkami vyber řádek. Hodnotu mezi ‹ › změníš šipkou vlevo a vpravo.") { listOfNotNull(
+        Radek("Otevřít plochu Kino", dal = true) { startActivity(Intent(this, Plocha::class.java)) },
         nabidka?.let { n -> Radek("Nainstalovat novou verzi 0.${n.cislo}") { prace("Stahuji novou verzi…") {
             val okno = Aktualizace.priprav(applicationContext, n)
             runOnUiThread { startActivity(okno) }
         } } },
         vyber("Střídat videa", STRIDANI, { "po $it s" }, { volby.stridani }) { volby.stridani = it },
         vyber("Klidová obrazovka", KLID, { "po $it min" }, { volby.klid }) { volby.klid = it },
+        vyber("Zhasnout obraz", ZHASNOUT, { "po $it min" }, { volby.zhasnout }, "Černo a tlumené hodiny, video se zastaví") { volby.zhasnout = it },
         Radek("Filmy z Plexu", { if (volby.plexKlic.isEmpty()) "nepřipojeno" else pocet(volby.rady.size, "řada", "řady", "řad") }, dal = true) { otevri(filmy.stranka); nactiKnihovny() },
         Radek("Lístky na ploše", { pocet(Spousteni.listky(this).size, "lístek", "lístky", "lístků") }, dal = true) { otevri(listky.stranka) },
         Radek("Pozadí", { if (volby.vlastni.isEmpty()) "" else "s vlastními videi" }, dal = true) { otevri(pozadi()) },
@@ -150,6 +152,8 @@ class Obrazovka : Activity() {
         } }, "Ze složky v projektoru", dal = true) {
             if (Vlastni.povoleno(this)) otevriSlozky() else requestPermissions(arrayOf(android.Manifest.permission.READ_EXTERNAL_STORAGE), 1)
         },
+        vyber("Zvuk videí", ZVUK, { "na $it %" }, { volby.zvuk }, "Když ho video má. V klidu a u filmů je ticho.") { volby.zvuk = it },
+        prepinac("Plynulé opakování", "Vypni, jen kdyby se videa sekala nebo nebyla vidět", { volby.plynule }) { volby.plynule = it },
         prepinac("Video podle lístku", "Vybraný lístek hned pustí svoje video", { volby.podleKarty }) { volby.podleKarty = it },
         prepinac("Vánoce", "Od 1. 12. do 6. 1.: videa, filmy z Plexu a odpočet", { volby.vanoce }) { volby.vanoce = it })
     }
@@ -183,8 +187,7 @@ class Obrazovka : Activity() {
     private fun system() = Stranka("Připojení a systém", "Odkazy, město a vlastní jména lístků nastavíš nejlíp telefonem.") { listOf(
         Radek("Nastavit z telefonu", { "QR kód" }, dal = true) { naTelefon() },
         Radek("Tlačítko Domů", { if (!Domu.povolena(this)) "nastavit na Kino" else if (volby.domu) "‹  otevře Kino  ›" else "‹  otevře Projectivy  ›" }, "Na ovladači", zmen = if (Domu.povolena(this)) { _ -> domu() } else null) { domu() },
-        Radek("Zkontrolovat nová videa a verzi") { prace("Kontroluji GitHub…") { Kino.zkontroluj(applicationContext); hledejNovou() } },
-        Radek("Otevřít plochu Kino") { startActivity(Intent(this, Plocha::class.java)) })
+        Radek("Zkontrolovat nová videa a verzi") { prace("Kontroluji GitHub…") { Kino.zkontroluj(applicationContext); hledejNovou() } })
     }
 
     private fun domu() {
@@ -233,10 +236,10 @@ class Obrazovka : Activity() {
 
     // ---- řádky ----
 
-    private fun <T> vyber(popis: String, moznosti: List<Pair<T, String>>, jinak: (T) -> String, cti: () -> T, zapis: (T) -> Unit): Radek {
+    private fun <T> vyber(popis: String, moznosti: List<Pair<T, String>>, jinak: (T) -> String, cti: () -> T, podpis: String = "", zapis: (T) -> Unit): Radek {
         fun nabidka() = cti().let { t -> if (moznosti.any { it.first == t }) moznosti else listOf(t to jinak(t)) + moznosti }
         val zmen = { o: Int -> nabidka().let { m -> zapis(m[(m.indexOfFirst { it.first == cti() } + o + m.size) % m.size].first) } }
-        return Radek(popis, { "‹  ${nabidka().first { it.first == cti() }.second}  ›" }, zmen = zmen) { zmen(1) }
+        return Radek(popis, { "‹  ${nabidka().first { it.first == cti() }.second}  ›" }, podpis, zmen = zmen) { zmen(1) }
     }
 
     private fun prepinac(popis: String, podpis: String, cti: () -> Boolean, zapis: (Boolean) -> Unit) =
@@ -333,8 +336,8 @@ class Obrazovka : Activity() {
         runOnUiThread {
             val pribyla = nabidka == null && n != null
             nabidka = n
-            // Řádek přibude nahoře, výběr zůstane na tom, na čem byl.
-            if (pribyla) cesta.first().misto++
+            // Řádek přibude hned pod plochou, výběr zůstane na tom, na čem byl.
+            if (pribyla && cesta.first().misto > 0) cesta.first().misto++
             if (pribyla && cesta.size == 1 && !isDestroyed) kresli()
         }
     }
@@ -360,6 +363,8 @@ class Obrazovka : Activity() {
 
     private companion object {
         val STRIDANI = listOf(0 to "až dohrají", 10 to "po 10 sekundách", 20 to "po 20 sekundách", 30 to "po 30 sekundách", 60 to "po 1 minutě", 180 to "po 3 minutách", 300 to "po 5 minutách", 600 to "po 10 minutách", 1800 to "po 30 minutách", 3600 to "po hodině")
+        val ZHASNOUT = listOf(0 to "nikdy", 10 to "po 10 minutách", 20 to "po 20 minutách", 30 to "po 30 minutách", 60 to "po hodině", 120 to "po 2 hodinách")
+        val ZVUK = listOf(0 to "vypnutý", 30 to "potichu", 60 to "středně", 100 to "naplno")
         val KLID = listOf(0 to "nikdy", 1 to "po 1 minutě", 3 to "po 3 minutách", 5 to "po 5 minutách", 10 to "po 10 minutách")
         fun pocet(n: Int, jeden: String, dva: String, pet: String) = "$n ${if (n == 1) jeden else if (n in 2..4) dva else pet}"
     }

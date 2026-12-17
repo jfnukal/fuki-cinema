@@ -45,6 +45,8 @@ android {
 
 dependencies {
     implementation("androidx.annotation:annotation:1.9.1")
+    // Přehrávač videí na pozadí, stejný základ má i Plex. Umí opakovat bez zaseknutí.
+    implementation("androidx.media3:media3-exoplayer:1.8.0")
     // Jen výpočet QR kódu, žádný foťák.
     implementation("com.google.zxing:core:3.5.3")
     testImplementation("junit:junit:4.13.2")

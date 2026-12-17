@@ -31,6 +31,8 @@ Na ploše Kino se takové video pustí hned po vybrání lístku a pak se stří
 
 Video jen na část roku: `"obdobi": { "Zima": "12-01/01-06" }` (měsíc-den od/do). Ukazuje ho jen aplikace Fuki Kino, Overflight ne.
 
+Zvuk: na ploše Kino hraje, když ho video má (hlasitost v Nastavení → Pozadí). V klidové obrazovce a u řad filmů je ticho.
+
 Co je hotové a co se chystá: [`PLAN.md`](PLAN.md).
 
 Původní scény a zadání pro další jsou ve složce [`sceny`](sceny/README.md). Aplikace do projektoru: [`aplikace`](aplikace/README.md).

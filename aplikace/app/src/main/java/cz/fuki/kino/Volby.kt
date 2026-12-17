@@ -84,10 +84,25 @@ class Volby(c: Context) {
         get() = p.getInt("stridaniS", p.getInt("stridani", 5) * 60)
         set(v) = p.edit().putInt("stridaniS", if (v <= 0) 0 else v.coerceIn(5, 3_600)).apply()
 
+    /** Hlasitost videí na pozadí v procentech, 0 = vypnuto. Týká se jen videí, která zvuk mají. */
+    var zvuk: Int
+        get() = p.getInt("zvuk", 100)
+        set(v) = p.edit().putInt("zvuk", v.coerceIn(0, 100)).apply()
+
+    /** Opakování videa bez zaseknutí. Vypnuto = přehrávač, který je v Androidu. */
+    var plynule: Boolean
+        get() = p.getBoolean("plynule", true)
+        set(v) = p.edit().putBoolean("plynule", v).apply()
+
     /** Po kolika minutách bez ovladače zůstane jen video a hodiny. 0 = nikdy. */
     var klid: Int
         get() = p.getInt("klid", 3)
         set(v) = p.edit().putInt("klid", v.coerceIn(0, 60)).apply()
+
+    /** Po kolika minutách bez ovladače obraz zčerná a zůstanou jen tlumené hodiny. 0 = nikdy. */
+    var zhasnout: Int
+        get() = p.getInt("zhasnout", 30)
+        set(v) = p.edit().putInt("zhasnout", v.coerceIn(0, 240)).apply()
 
     /** Vánoční videa, filmy a odpočet, viz [Vanoce]. */
     var vanoce: Boolean

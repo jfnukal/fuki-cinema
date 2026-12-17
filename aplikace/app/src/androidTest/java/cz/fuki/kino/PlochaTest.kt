@@ -63,6 +63,8 @@ class PlochaTest {
         Plex.zapomen()
         Vanoce.dnes = { Calendar.getInstance() }
         Stihnu.ted = { System.currentTimeMillis() }
+        Plocha.minuta = 60_000
+        VideoPozadi.tovarna = null; VideoPozadi.snimekMs = 10_000; VideoPozadi.restartMs = 3_000; VideoPozadi.stabilniMs = 3_000
         uvod(uzByl = true)
         Kino.slozka(c).deleteRecursively()
         bezKontrol(c)
@@ -397,6 +399,166 @@ class PlochaTest {
         c.unbindService(spojeni)
     }
 
+    private fun klip() { val s = Kino.slozka(c).apply { mkdirs() }; Klip.vyrob(File(s, "Klip.000000000000.mp4"), 2); Seznam(s).uloz(listOf("Klip.000000000000.mp4")) }
+
+    /** Fuki: „Zlepšení loop u videí“. Dvouvteřinové video se musí opakovat, aniž by se obraz zastavil. */
+    @Test fun opakovaniSeNezasekne() {
+        klip()
+        val p = otevri()
+        cekej("video hraje") { na { p.video.hraje } != null }
+        assertTrue("${na { p.video.prehravac }}", na { p.video.prehravac } is PlynulyPrehravac)
+        val h = na { p.video.prehravac } as PlynulyPrehravac
+        val kdy = java.util.Collections.synchronizedList(ArrayList<Long>())
+        SystemClock.sleep(2_000)
+        na { h.naSnimek = { kdy += it } }
+        SystemClock.sleep(9_000)
+        val t = synchronized(kdy) { kdy.toList() }
+        val mezery = t.zipWithNext { a, b -> (b - a) / 1_000_000 }
+        android.util.Log.w("FukiKino", "smycka: ${t.size} snimku, nejdelsi mezery ${mezery.sortedDescending().take(6)} ms")
+        assertTrue("snímků ${t.size}", t.size > 100)
+        assertTrue("mezery ${mezery.sortedDescending().take(6)}", mezery.max() < 250)
+        assertTrue("se zvukem", na { h.maZvuk })
+        val o = na { h.rozdil() }; assertTrue("zvuk je od obrazu $o ms", o in -500..500)
+        assertSame("pořád tentýž přehrávač", h as Any, na { p.video.prehravac })
+        na { p.finish() }
+    }
+
+    // ---- nálezy z kontroly PR #23: náhradní přehrávače, které se chovají, jak zkouška potřebuje ----
+
+    private class Nahradni(val video: String, val plynuly: Boolean, val u: Prehravac.Udalosti) : Prehravac {
+        var zavreny = false
+        override val hraje get() = !zavreny
+        override val delka = 0L
+        override var opakuj = false
+        override var hlasitost = 0f
+        override fun konec() { zavreny = true }
+    }
+    /** [co] říká, jak se přehrávač daného videa zachová hned po otevření. */
+    private fun nahradni(co: (Nahradni) -> Unit): MutableList<Nahradni> {
+        val vse = java.util.Collections.synchronizedList(ArrayList<Nahradni>())
+        val hlavni = android.os.Handler(android.os.Looper.getMainLooper())
+        VideoPozadi.tovarna = { v, plynuly, u -> Nahradni(Video.popis(v.lastPathSegment!!), plynuly, u).also { n -> vse += n; hlavni.post { if (!n.zavreny) co(n) } } }
+        return vse
+    }
+    private fun hraje(p: Plocha) = na { (p.video.prehravac as? Nahradni)?.video }
+
+    @Test fun mlciciPrehravacNenechaCerno() {
+        videa("More", "Dest")
+        Volby(c).stridani = 0
+        VideoPozadi.snimekMs = 1_200
+        val vse = nahradni { if (it.video == "Dest") { it.u.pripraveno(); it.u.videt() } }
+        val p = otevri()
+        cekej("po dvou mlčících pokusech hraje druhé video, je ${vse.map { it.video }}") { hraje(p) == "Dest" }
+        assertEquals("plynulý, základní, pak další video", listOf("More" to true, "More" to false, "Dest" to true), vse.map { it.video to it.plynuly })
+        val dest = na { p.video.prehravac }
+        // Opožděná hlášení zavřených přehrávačů.
+        na { vse[0].u.chyba(false); vse[1].u.chyba(true); vse[1].u.videt(); vse[0].u.dohralo() }
+        SystemClock.sleep(2_500)
+        assertSame("druhé video hraje dál", dest, na { p.video.prehravac }); assertEquals(3, vse.size)
+        na { p.finish() }
+    }
+
+    @Test fun opakovanePadyPrejdouNaDalsiVideo() {
+        videa("More", "Dest")
+        Volby(c).stridani = 0
+        VideoPozadi.restartMs = 250
+        for (poSnimku in listOf(true, false)) {
+            val vse = nahradni { if (it.video == "Dest") { it.u.pripraveno(); it.u.videt() } else { if (poSnimku) { it.u.pripraveno(); it.u.videt() }; it.u.chyba(true) } }
+            val p = otevri()
+            cekej("po pádech hraje druhé video (po snímku: $poSnimku), je ${vse.map { it.video }}") { hraje(p) == "Dest" }
+            assertEquals("první pokus a tři další, po snímku: $poSnimku", 4, vse.count { it.video == "More" })
+            na { p.finish() }; cekej("zavřená") { p.isDestroyed }
+        }
+    }
+
+    @Test fun odlozenyPokusNepustiOdebraneVideo() {
+        videa("More")
+        VideoPozadi.restartMs = 1_500
+        val vse = nahradni { it.u.chyba(true) }
+        val p = otevri()
+        cekej("první pád") { vse.size == 1 && na { p.video.prehravac == null } }
+        na { p.video.nastav(emptyList()) }
+        SystemClock.sleep(3_000)
+        assertEquals("žádný další přehrávač nevznikl", 1, vse.size); assertNull(na { p.video.prehravac })
+        na { p.finish() }
+    }
+
+    /** Nález z druhého kola kontroly PR #23: video vybrané přes lístek se po odebrání nesmí vrátit při probuzení ani s novým plátnem. */
+    @Test fun probuzeniNepustiOdebraneVideoListku() {
+        videa("More")
+        val vse = nahradni { it.u.pripraveno(); it.u.videt() }
+        val p = otevri()
+        val a = Kino.naPlochu(c).first()
+        // Jednou se zhasne hned (přechod do tmy se nedokončí), podruhé až po něm.
+        for (hned in listOf(true, false)) {
+            na { p.video.nastav(listOf(a)) }
+            cekej("hraje, hned: $hned") { hraje(p) == "More" }
+            na { p.video.scena(a); p.video.nastav(emptyList()); if (hned) p.video.stoji = true }
+            SystemClock.sleep(800)
+            na { p.video.stoji = true }
+            val pred = vse.size
+            na { p.video.stoji = false }
+            SystemClock.sleep(1_500)
+            assertEquals("probuzení nic nevytvořilo, hned: $hned", pred, vse.size); assertNull(na { p.video.prehravac })
+            na { p.video.surfaceCreated(p.video.platno.holder) }
+            SystemClock.sleep(500)
+            assertEquals("nové plátno taky ne, hned: $hned", pred, vse.size); assertNull(na { p.video.prehravac })
+        }
+        na { p.finish() }
+    }
+
+    /** Fuki: „Ať furt nejede jen video do nekonečna na pozadí.“ */
+    @Test fun poDlouheDobeZhasne() {
+        klip()
+        val v = Volby(c)
+        v.klid = 3; v.zhasnout = 10
+        Plocha.minuta = 500
+        val p = otevri()
+        cekej("nejdřív klid") { na { p.vKlidu } }; assertFalse(na { p.zhasnuto }); cekej("video v klidu hraje") { na { p.video.hraje } != null }
+        cekej("pak tma a video stojí") { na { p.zhasnuto && p.video.prehravac == null } }
+        Plocha.minuta = 60_000
+        snimek("35-zhasnuto")
+        // Obnova seznamu videí na pozadí video nepustí.
+        na { p.nactiNovinky() }; SystemClock.sleep(2_000); assertNull(na { p.video.prehravac })
+        // Nález z kontroly PR #23: odchod ze zhasnuté plochy nesmí video na chvíli pustit.
+        na { i.callActivityOnStop(p) }; SystemClock.sleep(1_500); assertNull("po odchodu nehraje", na { p.video.prehravac })
+        na { i.callActivityOnStart(p) }; cekej("po návratu hraje") { na { p.video.hraje } != null }
+        na { p.zhasni(true) }; cekej("znovu zhasnuto") { na { p.video.prehravac == null } }
+        klavesa(OK)
+        assertFalse(na { p.zhasnuto }); assertFalse(na { p.vKlidu }); assertTrue("první stisk jen probudí", na { p.hasWindowFocus() })
+        cekej("video zase hraje") { na { p.video.hraje } != null }
+        klavesa(VPRAVO); assertNotEquals("Plex", vybrane(p))
+        na { p.zhasni(true) }; SystemClock.sleep(500); na { p.zhasni(false) }; SystemClock.sleep(3_500)
+        assertNotNull("rychlé probuzení video nezastaví", na { p.video.prehravac })
+        na { p.finish() }
+        assertEquals("bez nastavení po půl hodině", 30, Volby(c).apply { c.getSharedPreferences("volby", Context.MODE_PRIVATE).edit().remove("zhasnout").commit() }.zhasnout)
+    }
+
+    /** Fuki: „Proč nejde zvuk u filmu“. */
+    @Test fun zvukVidei() {
+        klip()
+        val p = otevri()
+        fun hlasitost() = na { p.video.prehravac?.hlasitost }
+        cekej("zvuk naplno") { na { (p.video.prehravac as? PlynulyPrehravac)?.maZvuk } == true && hlasitost() == 1f }
+        na { p.klid(true) }; cekej("v klidu ticho") { hlasitost() == 0f }
+        na { p.klid(false) }; cekej("po probuzení zase") { hlasitost() == 1f }
+        Volby(c).zvuk = 30
+        na { i.callActivityOnStop(p); i.callActivityOnStart(p) }; cekej("potichu") { hlasitost() == .3f }
+        Volby(c).zvuk = 0
+        na { i.callActivityOnStop(p); i.callActivityOnStart(p) }
+        cekej("vypnutý zvuk se ani nečte") { na { (p.video.prehravac as? PlynulyPrehravac)?.let { it.hraje && !it.maZvuk } } == true }
+        Volby(c).zvuk = 100; Volby(c).plynule = false
+        na { i.callActivityOnStop(p); i.callActivityOnStart(p) }
+        cekej("základní přehrávač") { na { p.video.prehravac is ZakladniPrehravac && p.video.hraje != null } }
+        // V emulátoru Androidu 6 systémový přehrávač padá v grafickém ovladači (goldfish_dma_write), tam se opakování zkusit nedá.
+        if (android.os.Build.VERSION.SDK_INT > 23) {
+            val zakladni = na { p.video.prehravac }
+            SystemClock.sleep(5_000)
+            assertNotNull("základní taky opakuje", na { p.video.hraje }); assertSame("a je to pořád on", zakladni, na { p.video.prehravac })
+        }
+        na { p.finish() }
+    }
+
     /** Skutečné úložiště Androidu, skutečné povolení. */
     @Test fun vlastniVideaZUloziste() {
         fun prikaz(p: String) { i.uiAutomation.executeShellCommand(p).use { android.os.ParcelFileDescriptor.AutoCloseInputStream(it).readBytes() } }
@@ -552,11 +714,12 @@ class PlochaTest {
         fun naRadek(zacatek: String) { repeat(12) { if (!vyber(o).startsWith(zacatek)) klavesa(DOLU) }; assertTrue("řádek $zacatek, je ${vyber(o)}", vyber(o).startsWith(zacatek)) }
         fun nahoru() { repeat(12) { klavesa(NAHORU) } }
         fun jmena() = Spousteni.listky(c).map { it.jmeno }
-        nahoru(); naRadek("Střídat videa: po 5 minutách")
+        nahoru(); assertEquals("plocha je hned první", "Otevřít plochu Kino", vyber(o)); naRadek("Střídat videa: po 5 minutách")
         snimek("20-nastaveni")
         klavesa(VPRAVO); assertEquals(600, v.stridani); assertEquals("Střídat videa: po 10 minutách", vyber(o))
         repeat(2) { klavesa(KeyEvent.KEYCODE_DPAD_LEFT) }; assertEquals(180, v.stridani)
         naRadek("Klidová obrazovka"); klavesa(OK); assertEquals("OK posune na další hodnotu", 5, v.klid)
+        naRadek("Zhasnout obraz: po 30 minutách"); klavesa(VPRAVO); assertEquals(60, v.zhasnout)
 
         naRadek("Lístky na ploše"); klavesa(OK)
         assertEquals(listOf("Plex", "Xbox", "Aplikace", "Nastavení"), jmena())
@@ -576,7 +739,7 @@ class PlochaTest {
         klavesa(ZPET); assertTrue(vyber(o), vyber(o).startsWith("Lístky na ploše")); klavesa(OK); klavesa(OK); klavesa(DOLU); klavesa(OK)
         assertEquals(listOf("Aplikace"), jmena())
         klavesa(ZPET); klavesa(ZPET)
-        naRadek("Pozadí"); klavesa(OK); naRadek("Video podle lístku: zapnuto"); klavesa(VPRAVO); assertFalse(v.podleKarty); snimek("25-pozadi"); klavesa(ZPET)
+        naRadek("Pozadí"); klavesa(OK); naRadek("Zvuk videí: naplno"); klavesa(VPRAVO); assertEquals(0, v.zvuk); naRadek("Video podle lístku: zapnuto"); klavesa(VPRAVO); assertFalse(v.podleKarty); snimek("25-pozadi"); klavesa(ZPET)
         naRadek("Počasí"); klavesa(OK); snimek("26-pocasi"); klavesa(ZPET)
         naRadek("Připojení"); klavesa(OK); snimek("27-system"); klavesa(ZPET)
         naRadek("Nouzový návrat"); klavesa(OK); assertEquals("nebezpečné není předvybrané", "Nechat být", vyber(o)); snimek("28-nouze")

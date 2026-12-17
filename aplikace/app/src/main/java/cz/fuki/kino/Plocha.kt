@@ -79,6 +79,7 @@ class Plocha : Activity() {
             datum.text = SimpleDateFormat("EEEE d. MMMM", CESKY).format(ted)
             odpocet.text = if (volby.vanoce) Vanoce.veta().orEmpty() else ""
             odpocet.visibility = if (odpocet.text.isEmpty()) View.GONE else View.VISIBLE
+            noc.text = hodiny.text
             napisRadek()
             procistiStihnu()
             vyberCasu?.obnov()
@@ -87,6 +88,10 @@ class Plocha : Activity() {
     }
     private val pravidelne = object : Runnable { override fun run() { nactiNovinky(); casovac.postDelayed(this, TimeUnit.MINUTES.toMillis(15)) } }
     private val uklidnit = Runnable { klid(true) }
+    private val zhasnout = Runnable { zhasni(true) }
+    private lateinit var noc: TextView
+    internal var zhasnuto = false
+        private set
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
@@ -133,6 +138,8 @@ class Plocha : Activity() {
             addView(hodiny, mezera()); addView(datum, mezera(nahore = 10)); addView(pocasi, mezera(nahore = 14)); addView(odpocet, mezera(nahore = 14))
         }
         koren.addView(panel, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP or Gravity.END).apply { topMargin = v.px(64); rightMargin = v.px(96) })
+        noc = v.text(150, NOC).apply { setBackgroundColor(Color.BLACK); gravity = Gravity.CENTER; setShadowLayer(0f, 0f, 0f, 0); alpha = 0f; visibility = View.GONE }
+        koren.addView(noc, MATCH_PARENT, MATCH_PARENT)
         if (Uvod.maSeUkazat(this)) uvod = Uvod(this, v).also { koren.addView(it, MATCH_PARENT, MATCH_PARENT) }
         return koren
     }
@@ -181,7 +188,10 @@ class Plocha : Activity() {
         Domu.spusteno = 0
         nakresliListky()
         if (strana == 0) ukazOdlozene()
+        video.stoji = false
         video.stridani = volby.stridani
+        video.zvuk = volby.zvuk
+        video.plynule = volby.plynule
         video.nastav(Kino.naPlochu(this))
         // První výběr a návrat z jiné aplikace nehlásí změnu výběru, video k lístku by se nepustilo.
         listky.post { if (currentFocus == null) listky.getChildAt(0)?.requestFocusFromTouch(); currentFocus?.let(::vybrano) }
@@ -206,6 +216,8 @@ class Plocha : Activity() {
         zavriVyber()
         casovac.removeCallbacksAndMessages(null)
         if (!::obsah.isInitialized) return
+        // Ze zhasnuté plochy se odchází potichu: video pustí až návrat, ne odchod.
+        if (zhasnuto) { zhasnuto = false; noc.animate().cancel(); noc.alpha = 0f; noc.visibility = View.GONE }
         klid(false)
         // Kdo plochu v klidu opustil, tomu nespadla. Jinak by tři rychlá otevření vypadala jako tři pády.
         Pojistka.vporadku(this)
@@ -272,6 +284,7 @@ class Plocha : Activity() {
     private fun naStranu(s: Int) {
         if (s == strana) return
         strana = s
+        video.ticho = vKlidu || s == 1
         obsah.animate().translationY(-s * vyska.toFloat()).setDuration(320).start()
         // Až plakáty odjedou z obrazovky.
         if (s == 0) casovac.postDelayed({ if (strana == 0) { ukazOdlozene(); procistiStihnu() } }, 400)
@@ -474,12 +487,32 @@ class Plocha : Activity() {
 
     private fun hlidejKlid() {
         casovac.removeCallbacks(uklidnit)
-        if (volby.klid > 0) casovac.postDelayed(uklidnit, TimeUnit.MINUTES.toMillis(volby.klid.toLong()))
+        casovac.removeCallbacks(zhasnout)
+        if (volby.klid > 0) casovac.postDelayed(uklidnit, volby.klid * minuta)
+        if (volby.zhasnout > 0) casovac.postDelayed(zhasnout, volby.zhasnout * minuta)
+    }
+
+    /** Nikdo tu dlouho není: černo, tlumené hodiny a žádné video. Probudí ho první stisk jako klidovou obrazovku. */
+    internal fun zhasni(ano: Boolean) {
+        if (ano == zhasnuto) return
+        zhasnuto = ano
+        if (ano) klid(true)
+        noc.animate().cancel()
+        if (ano) {
+            noc.visibility = View.VISIBLE
+            // Video skončí, až když ho tma zakryje.
+            noc.animate().alpha(1f).setDuration(3_000).withEndAction { if (zhasnuto) video.stoji = true }.start()
+        } else {
+            video.stoji = false
+            noc.animate().alpha(0f).setDuration(400).withEndAction { noc.visibility = View.GONE }.start()
+        }
     }
 
     internal fun klid(ano: Boolean) {
+        if (!ano) zhasni(false)
         if (ano == vKlidu) return
         vKlidu = ano
+        video.ticho = ano || strana == 1
         if (ano) zavriVyber()
         obsah.animate().alpha(if (ano) 0f else 1f).setDuration(if (ano) 1_200 else 200).start()
         if (strana == 1) fotka.animate().alpha(if (ano) 0f else 1f).setDuration(600).start()
@@ -509,6 +542,10 @@ class Plocha : Activity() {
     companion object {
         private val CESKY = Locale.forLanguageTag("cs-CZ")
         private val SCENA = Any()
+        /** Minuta nečinnosti, zkoušky ji zkracují. */
+        internal var minuta = 60_000L
+        /** Hodiny po zhasnutí: přečíst jdou, místnost neosvítí. */
+        private val NOC = 0xFF4A4843.toInt()
         /** Výška jedné řady plakátů i s nadpisem. */
         private const val RADA = 344
         /** Kolikrát se v klidu zvětší hodiny. */

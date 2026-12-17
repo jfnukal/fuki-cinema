@@ -320,4 +320,9 @@ class PlochaDataTest {
         assertNull(Plex.serie(kolekce(1, 50))); assertNull(Plex.serie(kolekce(21, 50)))
         assertThrows("nedočtená kolekce není malá série", java.io.IOException::class.java) { Plex.serie { od -> kolekce(3, 2)(if (od == 0) 0 else 9).also { it.getJSONObject("MediaContainer").put("offset", od) } } }
     }
+
+    @Test fun zvukAObrazDokola() {
+        assertEquals(40, PlynulyPrehravac.rozdil(1_040, 1_000, 8_000)); assertEquals("zvuk už je v dalším kole", 50, PlynulyPrehravac.rozdil(20, 7_970, 8_000))
+        assertEquals("obraz už je v dalším kole", -50, PlynulyPrehravac.rozdil(7_970, 20, 8_000)); assertEquals("délka se neví", 300, PlynulyPrehravac.rozdil(400, 100, 0))
+    }
 }
