@@ -627,7 +627,8 @@ class PlochaTest {
         klavesa(VPRAVO); assertTrue(vybrane(p)!!, "Noční směna" in vybrane(p)!! || "Solný zámek" in vybrane(p)!! || "Sám doma" in vybrane(p)!!)
         na { p.finish() }
     }
-    private fun popisky(p: Plocha): List<String> { fun jdi(w: View): List<String> = listOfNotNull(w.contentDescription?.toString()) + if (w is ViewGroup) (0 until w.childCount).flatMap { jdi(w.getChildAt(it)) } else emptyList(); return na { jdi(p.window.decorView) } }
+    private fun popisky(w: View): List<String> = listOfNotNull(w.contentDescription?.toString()) + if (w is ViewGroup) (0 until w.childCount).flatMap { popisky(w.getChildAt(it)) } else emptyList()
+    private fun popisky(p: Plocha): List<String> = na { popisky(p.window.decorView) }
 
     @Test fun obrazovkyJdouOtevrit() {
         for ((jmeno, a) in listOf("7-nastaveni" to Obrazovka::class.java, "8-aplikace" to VsechnyAplikace::class.java, "9-telefon" to PresTelefon::class.java, "10-listky" to VyberListku::class.java)) {
