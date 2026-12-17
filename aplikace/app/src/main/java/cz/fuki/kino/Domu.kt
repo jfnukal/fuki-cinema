@@ -15,8 +15,6 @@ import android.view.accessibility.AccessibilityEvent
  * i Projectivy. Obsah obrazovky číst nesmí (res/xml/domu.xml) a kromě Domů všechny klávesy pouští dál.
  */
 class Domu : AccessibilityService() {
-    private var stisk = 0L
-
     override fun onKeyEvent(e: KeyEvent): Boolean {
         if (e.keyCode != KeyEvent.KEYCODE_HOME || !Volby(this).domu) return false
         if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) { stisk = SystemClock.uptimeMillis(); naPlochu() }
@@ -41,6 +39,9 @@ class Domu : AccessibilityService() {
 
     companion object {
         private const val DOMOV_PROJECTIVY = "com.spocky.projengmenu.ui.home.MainActivity"
+
+        /** Kdy se naposledy stisklo Domů. Nula = nebylo, už se vyřídilo, nebo si člověk mezitím něco spustil. */
+        @Volatile internal var stisk = 0L
 
         /** Kdy se z plochy Kino naposledy něco spustilo. 0 = plocha je vidět nebo se odešlo jinak. */
         @Volatile internal var spusteno = 0L

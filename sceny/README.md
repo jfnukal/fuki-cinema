@@ -10,7 +10,7 @@ Původní videa v náladě „Temný kinosál“. Nejsou natočená ani generova
 | `more.c` | moře v noci, měsíc a mraky | běžné střídání |
 
 3840 × 2160, 24 snímků/s, 20 vteřin. Konec navazuje na začátek bez střihu, všechny pohyby mají za smyčku celý počet opakování.
-Vykreslení: `bash sceny/vykresli.sh` (dvě jádra zhruba 5 až 40 minut na scénu). Hotová videa patří do vydání `videa`, do gitu ne.
+Vykreslení a nahrání: po sloučení do `main` je udělá GitHub sám (`.github/workflows/videa.yml`). Na počítači `bash sceny/vykresli.sh`. Hotová videa patří do vydání `videa`, do gitu ne.
 
 ## Zadání pro další scény (Google Flow a podobně)
 Společné: nehybná kamera nebo velmi pomalý pohyb, tma a jeden zdroj světla, teplá jantarová proti studené modré, **levá dolní třetina tmavá a klidná**

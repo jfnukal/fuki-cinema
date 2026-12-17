@@ -155,7 +155,16 @@ class PlochaTest {
         assertEquals("klíč teploměru jde v hlavičce", "Bearer klic-cidla", domov.opravneni)
         assertTrue(domov.cesty.none { "klic-cidla" in it })
         fun videtCela() = na { val r = android.graphics.Rect(); val w = p.currentFocus!!; w.getGlobalVisibleRect(r) && r.height() >= w.height && r.top > p.window.decorView.height / 4 }
-        for (n in 1..4) { klavesa(KeyEvent.KEYCODE_DPAD_DOWN); SystemClock.sleep(400); assertTrue("řada $n je celá vidět", videtCela()); if (n != 2) snimek("11-rada-$n") }
+        /** Fuki: do popisu filmu byl vepsaný nadpis „4K Filmy“. */
+        fun popisNekoliduje() = na {
+            fun najdi(w: View, co: (String) -> Boolean): TextView? = if (w is TextView && co("${w.text}")) w else if (w is ViewGroup) (0 until w.childCount).firstNotNullOfOrNull { najdi(w.getChildAt(it), co) } else null
+            val dole = najdi(p.window.decorView) { it.startsWith("Popis:") }!!.let { w -> IntArray(2).also(w::getLocationOnScreen)[1] + w.height }
+            nadpisy.mapNotNull { n -> najdi(p.window.decorView) { it == n } }.filter { (it.parent as View).alpha == 1f }.forEach { w ->
+                val nahore = IntArray(2).also(w::getLocationOnScreen)[1]
+                assertTrue("popis končí $dole, nadpis ${w.text} začíná $nahore", nahore >= dole)
+            }
+        }
+        for (n in 1..4) { klavesa(KeyEvent.KEYCODE_DPAD_DOWN); SystemClock.sleep(400); assertTrue("řada $n je celá vidět", videtCela()); popisNekoliduje(); if (n != 2) snimek("11-rada-$n") }
         klavesa(KeyEvent.KEYCODE_DPAD_DOWN); assertTrue("dál už nic není", videtCela())
         repeat(3) { klavesa(KeyEvent.KEYCODE_DPAD_UP) }
         SystemClock.sleep(400); assertTrue(videtCela())
@@ -179,6 +188,24 @@ class PlochaTest {
         c.startActivity(Intent(c, Plocha::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         cekej("první lístek") { vybrane(p) == "Plex" }
         na { p.finish() }
+    }
+
+    /** Nález z kontroly PR #12: Domů a hned Xbox (nebo Projectivy) nesmí skočit zpátky do Kina. */
+    @Test fun rychlyVyberPoDomuSeNevraci() {
+        fun vratiSe() = Domu.vratit(SystemClock.uptimeMillis(), Domu.stisk, Domu.spusteno)
+        Domu.spusteno = 0
+        Domu.stisk = SystemClock.uptimeMillis()
+        assertTrue("samotné Domů Kino vrátí", vratiSe())
+        Spousteni.hdmi(c, 3)
+        assertFalse("HDMI hned po Domů", vratiSe())
+        Domu.stisk = SystemClock.uptimeMillis()
+        assertNull(Spousteni.spust(c, Listek("app", "com.android.settings", "Zkouška")))
+        assertFalse("aplikace hned po Domů", vratiSe())
+        Domu.stisk = SystemClock.uptimeMillis()
+        assertTrue("z aplikace zase Domů", vratiSe())
+        Domu.stisk = 0; Domu.spusteno = 0
+        c.startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        SystemClock.sleep(1_000)
     }
 
     @Test fun sluzbaDomuJeSpravneZapsana() {
@@ -433,7 +460,7 @@ class PlochaTest {
         }
 
         private fun tituly(j: List<String>, rozkoukane: Boolean) = ("""{"MediaContainer":{"Metadata":[""" + j.withIndex().joinToString(",") { (n, x) ->
-            """{"ratingKey":"${n + 1}","type":"movie","title":"$x","year":${2015 + n},"duration":${6_000_000 + n * 500_000},${if (rozkoukane) "\"viewOffset\":${(n + 1) * 1_000_000}," else ""}"thumb":"/p/${if (rozkoukane) n else n + 5}","art":"/a/${if (rozkoukane) n else n + 5}","summary":"Popis: dva cizinci se jednou v noci potkají v prázdném kině a zjistí, že film na plátně vypráví o nich. Do rána musí přijít na to, jak skončí."}"""
+            """{"ratingKey":"${n + 1}","type":"movie","title":"$x","year":${2015 + n},"duration":${6_000_000 + n * 500_000},${if (rozkoukane) "\"viewOffset\":${(n + 1) * 1_000_000}," else ""}"thumb":"/p/${if (rozkoukane) n else n + 5}","art":"/a/${if (rozkoukane) n else n + 5}","summary":"Popis: dva cizinci se jednou v noci potkají v prázdném kině a zjistí, že film na plátně vypráví o nich. Do rána musí přijít na to, jak skončí. Jenže promítač zná konec už dávno a nechce jim ho prozradit. Ve druhé polovině se vydají po stopách ztracené kopie přes celé město, od nádraží až po starý přístav, a s každou další projekcí se příběh na plátně změní. Nakonec musí vybrat, komu z nich bude patřit poslední obraz."}"""
         } + "]}}").toByteArray()
 
         /** Vymyšlené plakáty: přechod a velké písmeno, aby bylo na snímku vidět rozložení. */
