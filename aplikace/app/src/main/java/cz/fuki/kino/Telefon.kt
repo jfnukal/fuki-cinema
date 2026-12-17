@@ -155,6 +155,9 @@ class Telefon(private val c: Context, private val pocasi: Pocasi, private val ul
             val k = if (plex.prihlasen) try { plex.knihovny() } catch (e: IOException) { plex.najdiServer(); plex.knihovny() } else emptyList()
             JSONObject().put("prihlasen", plex.prihlasen).put("knihovny", JSONArray(k.map { JSONObject().put("klic", it.klic).put("jmeno", it.jmeno) }))
         }
+        // Zvlášť: prohledání úložiště chvíli trvá.
+        "videa" -> JSONObject().put("povoleno", Vlastni.povoleno(c)).put("vybrano", volby.vlastni)
+            .put("slozky", JSONArray(Vlastni.slozky().map { JSONObject().put("cesta", it.cesta).put("pocet", it.pocet) }))
         "uloz" -> {
             synchronized(this) { check(!zavreno) { "Nastavení je zavřené" }; uloz(d.getJSONObject("data")) }
             ulozeno()
@@ -181,6 +184,12 @@ class Telefon(private val c: Context, private val pocasi: Pocasi, private val ul
             val k = o.getString("cidlo").trim()
             require(k.isEmpty() || Regex("^https://\\S+$").matches(k)) { "Odkaz na teploměr musí začínat https://" }
             volby.cidlo = k
+        }
+        if (o.has("vlastni")) {
+            val s = o.getString("vlastni")
+            // Jen složka, kterou jsme sami nabídli. Telefon nesmí ukázat jinam.
+            require(s.isEmpty() || Vlastni.slozky().any { it.cesta == s }) { "Tahle složka v projektoru už není" }
+            volby.vlastni = s
         }
         if (o.has("rady")) volby.rady = Rada.seznam(o.getJSONArray("rady")).also { require(it.isNotEmpty()) { "Aspoň jedna řada filmů musí zůstat" } }
         if (o.has("mesto")) {

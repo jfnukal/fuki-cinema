@@ -24,6 +24,7 @@ class Obrazovka : Activity() {
     private lateinit var plex: Button
     private lateinit var karty: Button
     private lateinit var domu: Button
+    private lateinit var vlastni: Button
     private var nabidka: Aktualizace.Nova? = null
     private var pracuje = false
     private var dole: String? = null
@@ -60,10 +61,14 @@ class Obrazovka : Activity() {
             if (Domu.povolena(this)) { volby.domu = !volby.domu; ukaz(dole) }
             else { volby.domu = true; ukaz(Domu.otevriNastaveni(this) ?: "V Usnadnění zapni „${getString(R.string.domu)}“") }
         }
+        vlastni = v.tlacitko("") {
+            if (Vlastni.povoleno(this)) startActivity(Intent(this, PresTelefon::class.java))
+            else requestPermissions(arrayOf(android.Manifest.permission.READ_EXTERNAL_STORAGE), 1)
+        }
         val tlacitka = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             for (t in listOf(nova, hned, v.tlacitko("Otevřít plochu Kino") { startActivity(Intent(context, Plocha::class.java)) },
-                v.tlacitko("Nastavit z telefonu") { startActivity(Intent(context, PresTelefon::class.java)) }, plex, karty, domu)) {
+                v.tlacitko("Nastavit z telefonu") { startActivity(Intent(context, PresTelefon::class.java)) }, plex, karty, vlastni, domu)) {
                 addView(t, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = v.px(20) })
             }
         }
@@ -83,6 +88,9 @@ class Obrazovka : Activity() {
         hned.requestFocusFromTouch()
         prace("Hledám novou verzi…") { hledejNovou() }
     }
+
+    override fun onRequestPermissionsResult(kod: Int, prava: Array<String>, vysledky: IntArray) =
+        ukaz(if (Vlastni.povoleno(this)) "Povoleno. Složku s videi vyber přes Nastavit z telefonu." else "Bez povolení vlastní videa ukázat nejdou")
 
     private fun hledejNovou() {
         nabidka = Aktualizace.najdi(Kino.sit(this).vydani(Zdroj(), Zdroj.APLIKACE), BuildConfig.VERSION_CODE)
@@ -107,6 +115,11 @@ class Obrazovka : Activity() {
         nova.visibility = if (nabidka == null) View.GONE else View.VISIBLE
         plex.text = if (volby.plexKlic.isEmpty()) "Připojit Plex" else "Odpojit Plex"
         domu.text = "Tlačítko Domů: ${if (!Domu.povolena(this)) "nastavit na Kino" else if (volby.domu) "otevře Kino" else "otevře Projectivy"}"
+        vlastni.text = "Vlastní videa: " + when {
+            !Vlastni.povoleno(this) -> "povolit"
+            volby.vlastni.isEmpty() -> "vybrat složku v telefonu"
+            else -> Vlastni.videa(volby.vlastni).size.let { if (it == 0) "ve složce nic není" else "$it" }
+        }
         karty.text = "Video podle lístku: ${if (volby.podleKarty) "zapnuto" else "vypnuto"}"
     }
 }
