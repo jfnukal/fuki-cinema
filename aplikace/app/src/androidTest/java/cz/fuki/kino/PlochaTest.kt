@@ -556,6 +556,12 @@ class PlochaTest {
         @Volatile var zdrzeni = 0L
         @Volatile var rozkoukane = listOf("Noční směna", "Poslední projekce", "Maják na konci světa", "Tiché moře", "Severní vítr")
         @Volatile var opravneni: String? = null
+        // Mimo funkci odpoved: emulátor s Androidem 6 v takhle velké funkci občas ztratí právě vytvořený seznam („length of null array“).
+        private val FILMY_1 = listOf("Město v dešti", "Půlnoční expres 9", "Zelená chodba", "Dlouhá cesta domů", "Hvězdný prach", "Sedmé patro", "Stín ve sklepě", "Zimní slunce", "Ztracený signál", "Rybářovy příběhy")
+        private val FILMY_2 = listOf("Solný zámek", "Sám doma", "Tajemství staré fabriky", "Vánoční koleda", "Láska nebeská")
+        private val FILMY_3 = listOf("O dvanácti zimách", "Solný zámek", "Tři přadleny a drak", "Zlatá ryba", "Kouzelná flétna", "Ledový král", "Perníkový les")
+        private val FILMY_4 = listOf("Hlubiny", "Cesta k Měsíci", "Život pod ledem", "Staré dráhy", "Hory světa")
+        private val UDALOSTI = listOf("Trénink", "Pizza s dětmi", "Rodinné kino", "Vynést popelnici")
 
         init { repeat(3) { Thread { while (!s.isClosed) try { s.accept().use { k ->
             val cteni = k.getInputStream().bufferedReader()
@@ -573,16 +579,16 @@ class PlochaTest {
             cesta.startsWith("/kal.ics") -> {
                 val d = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
                 fun u(n: String, cas: String) = "BEGIN:VEVENT\r\nUID:$n\r\nSUMMARY:$n\r\nDTSTART$cas\r\nEND:VEVENT\r\n"
-                ("BEGIN:VCALENDAR\r\n" + u("Svátek má Albína", ";VALUE=DATE:$d") + listOf("Trénink", "Pizza s dětmi", "Rodinné kino", "Vynést popelnici").withIndex()
+                ("BEGIN:VCALENDAR\r\n" + u("Svátek má Albína", ";VALUE=DATE:$d") + UDALOSTI.withIndex()
                     .joinToString("") { (n, x) -> u(x, ":${d}T23${50 + n}00") } + "END:VCALENDAR\r\n").toByteArray()
             }
             cesta.startsWith("/library/onDeck") -> { val co = rozkoukane; SystemClock.sleep(zdrzeni); tituly(co, true) }
-            cesta.startsWith("/library/recentlyAdded") -> tituly(listOf("Město v dešti", "Půlnoční expres 9", "Zelená chodba", "Dlouhá cesta domů", "Hvězdný prach", "Sedmé patro", "Stín ve sklepě", "Zimní slunce", "Ztracený signál", "Rybářovy příběhy"), false)
+            cesta.startsWith("/library/recentlyAdded") -> tituly(FILMY_1, false)
             cesta == "/library/sections" -> """{"MediaContainer":{"Directory":[{"key":"3","type":"movie","title":"Pohádky"},{"key":"4","type":"show","title":"Dokumenty"},{"key":"5","type":"artist","title":"Hudba"}]}}""".toByteArray()
-            "/3/all" in cesta && "type=1" in cesta -> tituly(listOf("Solný zámek", "Sám doma", "Tajemství staré fabriky", "Vánoční koleda", "Láska nebeská"), false)
+            "/3/all" in cesta && "type=1" in cesta -> tituly(FILMY_2, false)
             cesta.startsWith("/panel") -> SimpleDateFormat("yyyy-MM-dd", Locale.US).let { f -> """{"dny":[{"datum":"${f.format(Date())}","svatek":["Daniel"],"udalosti":[{"cas":"","nazev":"Vynést popelnici"},{"cas":"23:50","nazev":"Rodinné kino"}]},{"datum":"${f.format(Date(System.currentTimeMillis() + 86_400_000))}","svatek":[],"udalosti":[{"cas":"17:00","nazev":"Besídka"}]}]}""".toByteArray() }
-            cesta.startsWith("/library/sections/3/") -> tituly(listOf("O dvanácti zimách", "Solný zámek", "Tři přadleny a drak", "Zlatá ryba", "Kouzelná flétna", "Ledový král", "Perníkový les"), false)
-            cesta.startsWith("/library/sections/4/") -> tituly(listOf("Hlubiny", "Cesta k Měsíci", "Život pod ledem", "Staré dráhy", "Hory světa"), false)
+            cesta.startsWith("/library/sections/3/") -> tituly(FILMY_3, false)
+            cesta.startsWith("/library/sections/4/") -> tituly(FILMY_4, false)
             cesta.startsWith("/teplota") -> """{"teplota":3.4,"kdy":${System.currentTimeMillis()}}""".toByteArray()
             cesta.startsWith("/photo") -> obraz(Uri.parse(cesta))
             cesta.startsWith("/v1/search") -> """{"results":[{"name":"Brno","latitude":49.19522,"longitude":16.60796,"admin1":"Jihomoravský kraj","country":"Česko"}]}""".toByteArray()
