@@ -404,11 +404,11 @@ class PlochaTest {
         klip()
         val p = otevri()
         cekej("video hraje") { na { p.video.hraje } != null }
-        val h = na { p.video.prehravac }
-        assertTrue("$h", h is PlynulyPrehravac)
+        assertTrue("${na { p.video.prehravac }}", na { p.video.prehravac } is PlynulyPrehravac)
+        val h = na { p.video.prehravac } as PlynulyPrehravac
         val kdy = java.util.Collections.synchronizedList(ArrayList<Long>())
         SystemClock.sleep(2_000)
-        na { (h as PlynulyPrehravac).naSnimek = { kdy += it } }
+        na { h.naSnimek = { kdy += it } }
         SystemClock.sleep(9_000)
         val t = synchronized(kdy) { kdy.toList() }
         val mezery = t.zipWithNext { a, b -> (b - a) / 1_000_000 }
@@ -417,7 +417,7 @@ class PlochaTest {
         assertTrue("mezery ${mezery.sortedDescending().take(6)}", mezery.max() < 250)
         assertTrue("se zvukem", na { h.maZvuk })
         val o = na { h.rozdil() }; assertTrue("zvuk je od obrazu $o ms", o in -500..500)
-        assertSame("pořád tentýž přehrávač", h, na { p.video.prehravac })
+        assertSame("pořád tentýž přehrávač", h as Any, na { p.video.prehravac })
         na { p.finish() }
     }
 
