@@ -437,7 +437,12 @@ class PlochaTest {
         Volby(c).zvuk = 100; Volby(c).plynule = false
         na { i.callActivityOnStop(p); i.callActivityOnStart(p) }
         cekej("základní přehrávač") { na { p.video.prehravac is ZakladniPrehravac && p.video.hraje != null } }
-        SystemClock.sleep(5_000); assertNotNull("opakuje taky", na { p.video.hraje })
+        val zakladni = na { p.video.prehravac }
+        // Při návratu na začátek na chvíli „nehraje“, to je právě to zaseknutí.
+        val stavy = (1..50).map { SystemClock.sleep(150); na { p.video.hraje != null } }
+        android.util.Log.w("FukiKino", "základní: ${stavy.joinToString("") { if (it) "#" else "." }}")
+        cekej("základní taky opakuje, hrál ${stavy.joinToString("") { if (it) "#" else "." }}") { na { p.video.hraje } != null }
+        assertSame("a je to pořád on", zakladni, na { p.video.prehravac })
         na { p.finish() }
     }
 
