@@ -65,6 +65,15 @@ internal class PlynulyPrehravac(c: Context, v: Uri, platno: Surface, seZvukem: B
             override fun onRenderedFirstFrame() = u.videt()
             override fun onPlayerError(e: PlaybackException) = u.chyba(false)
         })
+        p.addAnalyticsListener(object : androidx.media3.exoplayer.analytics.AnalyticsListener {
+            fun l(t: String) { android.util.Log.w("FukiKino", "  @${android.os.SystemClock.uptimeMillis() % 100000} $t") }
+            override fun onVideoDecoderInitialized(e: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, n: String, a: Long, b: Long) = l("video dekoder $n $b ms")
+            override fun onAudioDecoderInitialized(e: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, n: String, a: Long, b: Long) = l("audio dekoder $n $b ms")
+            override fun onAudioUnderrun(e: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, n: Int, a: Long, b: Long) = l("audio podteklo $b ms")
+            override fun onPlaybackStateChanged(e: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, s: Int) = l("stav $s")
+            override fun onPositionDiscontinuity(e: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, a: Player.PositionInfo, b: Player.PositionInfo, r: Int) = l("kolo ${a.positionMs}->${b.positionMs}")
+            override fun onDroppedVideoFrames(e: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, n: Int, ms: Long) = l("zahozeno $n")
+        })
         p.setVideoSurface(platno)
         p.setMediaItem(MediaItem.fromUri(v))
         p.playWhenReady = true
