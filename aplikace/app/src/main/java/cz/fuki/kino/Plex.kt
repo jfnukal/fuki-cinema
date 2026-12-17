@@ -168,7 +168,7 @@ class Plex(private val sit: Sit, private val volby: Volby, private val web: Stri
     /** Doplní značky k titulům, u kterých je ještě neznáme. Seriály soubor nemají, zůstanou bez značek. */
     fun zjistiZnacky(t: List<Titul>) {
         val s = server ?: return
-        for (kus in t.map { it.klic }.distinct().filter { Regex("\\d+").matches(it) && "${s.id}/$it" !in znacky }.chunked(20)) {
+        for (kus in t.map { it.klic }.distinct().filter { Regex("\\d+").matches(it) && !znacky.containsKey("${s.id}/$it") }.chunked(20)) {
             val p = stranka(s, "/library/metadata/${kus.joinToString(",")}?$BEZ_LIDI,Collection", 0, kus.size).getJSONObject("MediaContainer").optJSONArray("Metadata") ?: JSONArray()
             val n = (0 until p.length()).map { p.getJSONObject(it) }.associate { it.optString("ratingKey") to prectiZnacky(it) }
             for (k in kus) znacky["${s.id}/$k"] = n[k] ?: Znacky(false, false)
