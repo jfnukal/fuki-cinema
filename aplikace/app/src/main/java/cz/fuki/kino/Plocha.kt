@@ -4,7 +4,6 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
-import android.graphics.Outline
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Handler
@@ -15,7 +14,6 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
-import android.view.ViewOutlineProvider
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
@@ -51,6 +49,12 @@ class Plocha : Activity() {
     private lateinit var panel: LinearLayout
     private var vybranyTitul: Titul? = null
     private var uvod: Uvod? = null
+    private lateinit var koren: FrameLayout
+    /** Řada „Stihnu do…“: nadpis, karta s časem a plakáty za ní. */
+    private class RadaStihnu(val nadpis: TextView, val karta: KartaCasu, val pas: LinearLayout)
+    private var radaStihnu: RadaStihnu? = null
+    internal var vyberCasu: VyberCasu? = null
+        private set
     private lateinit var dnes: LinearLayout
     private lateinit var napoveda: TextView
     private lateinit var nazev: TextView
@@ -76,6 +80,7 @@ class Plocha : Activity() {
             odpocet.text = if (volby.vanoce) Vanoce.veta().orEmpty() else ""
             odpocet.visibility = if (odpocet.text.isEmpty()) View.GONE else View.VISIBLE
             napisRadek()
+            procistiStihnu()
             casovac.postDelayed(this, 60_000 - System.currentTimeMillis() % 60_000)
         }
     }
@@ -100,7 +105,7 @@ class Plocha : Activity() {
     }
 
     private fun sestav(): View {
-        val koren = FrameLayout(this).apply { clipChildren = false; setBackgroundColor(Color.BLACK) }
+        koren = FrameLayout(this).apply { clipChildren = false; setBackgroundColor(Color.BLACK) }
         video = VideoPozadi(this)
         fotka = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; alpha = 0f }
         koren.addView(video, MATCH_PARENT, MATCH_PARENT)
@@ -108,6 +113,9 @@ class Plocha : Activity() {
         // Ztmavení dole pod lístky a nahoře pod hodinami, aby šlo číst na každém videu.
         koren.addView(View(this).apply { background = GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(0xB0000000.toInt(), 0x30000000, 0, 0)) }, MATCH_PARENT, MATCH_PARENT)
         koren.addView(View(this).apply { background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x90000000.toInt(), 0)) }, MATCH_PARENT, v.px(340))
+        // Pravý horní roh je místo pro hodiny a počasí, musí být čitelný i přes světlé video.
+        koren.addView(View(this).apply { background = GradientDrawable().apply { gradientType = GradientDrawable.RADIAL_GRADIENT; gradientRadius = v.px(1150).toFloat(); setGradientCenter(1f, 0f); colors = intArrayOf(0xB8000000.toInt(), 0x70000000, 0) } },
+            FrameLayout.LayoutParams(v.px(1400), v.px(760), Gravity.TOP or Gravity.END))
 
         obsah = FrameLayout(this).apply { clipChildren = false; clipToPadding = false }
         koren.addView(obsah, FrameLayout.LayoutParams(MATCH_PARENT, vyska * 2))
@@ -116,7 +124,7 @@ class Plocha : Activity() {
 
         hodiny = v.text(96, Vzhled.BILA, true)
         datum = v.text(32, Vzhled.DATUM)
-        pocasi = v.text(28, Vzhled.TLUMENA)
+        pocasi = v.text(28, Vzhled.BILA)
         odpocet = v.text(28, Vzhled.JANTAR).apply { visibility = View.GONE }
         panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -188,11 +196,13 @@ class Plocha : Activity() {
         if (!::obsah.isInitialized || android.os.SystemClock.uptimeMillis() - otevrena < 1_000) return
         klid(false)
         hlidejKlid()
+        zavriVyber()
         listky.getChildAt(0)?.requestFocusFromTouch()
     }
 
     override fun onStop() {
         super.onStop()
+        zavriVyber()
         casovac.removeCallbacksAndMessages(null)
         if (!::obsah.isInitialized) return
         klid(false)
@@ -218,9 +228,10 @@ class Plocha : Activity() {
     /** Podle toho, co je vybrané, se mění strana, popis i pozadí. */
     private fun vybrano(co: View) {
         val t = (co as? Plakat)?.titul
-        (co as? Plakat)?.let { naRadu(it.rada) }
-        naStranu(if (t != null) 1 else if (co is ListekView) 0 else return)
+        (co as? Karta)?.let { naRadu(it.rada) }
+        naStranu(if (co is Karta) 1 else if (co is ListekView) 0 else return)
         casovac.removeCallbacksAndMessages(SCENA)
+        if (co is KartaCasu) return popisCasu()
         if (t != null) {
             vybranyTitul = t; nazev.text = t.nazev; napisRadek(); popis.text = t.popis
             za(250) { obrazky.dej(fotka, t.pozadi, 1280, 720) { b -> if (strana == 1) { fotka.setImageBitmap(b); fotka.animate().alpha(1f).setDuration(400).start() } } }
@@ -230,6 +241,16 @@ class Plocha : Activity() {
             // Při rychlém přejíždění se video nemění s každým lístkem.
             if (volby.podleKarty) za(700) { (co as ListekView).listek.let { l -> video.scena(Kino.scena(this, l.cil.takeIf { l.druh == "app" }, l.jmeno, if (l.druh == "hdmi") "HDMI ${l.cil}" else null)) } }
         }
+    }
+
+    private fun popisCasu() {
+        val cas = Stihnu.cas(volby)
+        vybranyTitul = null
+        nazev.text = if (cas == null) "Stihnu do…" else "Stihnu do ${Stihnu.slovy(cas)}"
+        radek.text = if (cas == null) "" else Stihnu.kolik(ukazane.rady.firstOrNull { it.first.druh == "stihnu" }?.second.orEmpty().size)
+        popis.text = "Dej OK a nastav, kdy chceš končit. V řadě se ukážou neviděné a rozkoukané filmy, které do té doby stihneš dokoukat."
+        fotka.tag = null
+        fotka.animate().alpha(0f).setDuration(300).start()
     }
 
     private fun napisRadek() {
@@ -272,15 +293,25 @@ class Plocha : Activity() {
                 if (vanoce) r.add(if (r.first().druh == "rozkoukane") 1 else 0, Rada("vanoce", "", "Vánoční filmy"))
                 val (server, t) = plex.rady(r)
                 runOnUiThread { (odlozene ?: ukazane).let { ukazTituly(Nabidka(server, Plex.sloucit(t, it.rady, it.server == server))) } }
-                if (vanoce && hledaSe.compareAndSet(false, true)) zkus { hledani.execute {
-                    val nove = try { zkus { plex.obnovVanocni() } == true } finally { hledaSe.set(false) }
+                if (hledaSe.compareAndSet(false, true)) zkus { hledani.execute {
+                    val nove = try { listOf(zkus { plex.obnovDalsi() }, if (vanoce) zkus { plex.obnovVanocni() } else null).any { it == true } } finally { hledaSe.set(false) }
                     if (nove) runOnUiThread { nactiNovinky() }
                 } } ?: hledaSe.set(false)
             } else runOnUiThread { ukazTituly(Nabidka("", emptyList())) }
             val videa = Kino.naPlochu(this)
             runOnUiThread { video.nastav(videa) }
+            doplnZnacky()
         }
     }
+
+    /** Český zvuk a HDR se ptají na každý film zvlášť, proto až po plakátech. Volá se mimo hlavní vlákno. */
+    private fun doplnZnacky() {
+        val t = (odlozene ?: ukazane).rady.flatMap { it.second }
+        if (!plex.prihlasen || t.isEmpty()) return
+        zkus { plex.zjistiZnacky(t) }
+        runOnUiThread { for (i in 0 until rady.childCount) pas(i).let { p -> for (j in 0 until p.childCount) (p.getChildAt(j) as? Plakat)?.let { it.oznac(plex.znacky(it.titul)) } } }
+    }
+    private fun pas(i: Int) = ((rady.getChildAt(i) as LinearLayout).getChildAt(1) as HorizontalScrollView).getChildAt(0) as LinearLayout
 
     private fun <T> zkus(co: () -> T): T? = try { co() } catch (e: Exception) { android.util.Log.w("FukiKino", e.javaClass.simpleName); null }
 
@@ -315,6 +346,7 @@ class Plocha : Activity() {
         ukazane = n
         val t = n.rady
         rady.removeAllViews()
+        radaStihnu = null
         val naStrance = minOf(t.size, 2)
         rady.layoutParams = FrameLayout.LayoutParams(MATCH_PARENT, v.px(RADA) * t.size).apply { topMargin = vyska - v.px(40) - v.px(RADA) * naStrance }
         // Popis smí mít jen tolik řádků, kolik se vejde nad nadpis první řady (ten má nad sebou ještě 18).
@@ -324,17 +356,84 @@ class Plocha : Activity() {
             val (co, r) = x
             val sloupec = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; clipChildren = false }
             rady.addView(sloupec, MATCH_PARENT, v.px(RADA))
-            sloupec.addView(v.text(30, co = co.jmeno).apply { maxLines = 1 }, mezera(nahore = 18).apply { leftMargin = v.px(96) })
+            val nadpis = v.text(30, co = co.jmeno).apply { maxLines = 1 }
+            sloupec.addView(nadpis, mezera(nahore = 18).apply { leftMargin = v.px(96) })
             val rada = LinearLayout(this).apply { clipChildren = false; clipToPadding = false; setPadding(v.px(96), v.px(16), v.px(96), v.px(10)) }
-            for (x in r) rada.addView(Plakat(this, v, x, i).apply {
-                obrazky.dej(obrazek, x.plakat, 184, 276)
-                setOnClickListener { Spousteni.plex(this@Plocha, n.server, x.klic)?.let { t -> Toast.makeText(context, t, Toast.LENGTH_LONG).show() } }
-            }, LinearLayout.LayoutParams(v.px(168), v.px(252)).apply { rightMargin = v.px(22) })
+            if (co.druh == "stihnu") {
+                val karta = KartaCasu(this, v, i).apply { setOnClickListener { otevriVyber() } }
+                rada.addView(karta, rozmer())
+                radaStihnu = RadaStihnu(nadpis, karta, rada)
+                naplnStihnu(r)
+            } else for (x in r) rada.addView(plakat(n.server, x, i), rozmer())
             sloupec.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; isFocusable = false; clipToPadding = false; clipChildren = false; overScrollMode = View.OVER_SCROLL_NEVER; addView(rada) }, MATCH_PARENT, WRAP_CONTENT)
         }
         naRadu(0, hned = true)
         napoveda.text = "Dolů: ${t.joinToString(", ") { it.first.jmeno }}"
         napoveda.visibility = if (rady.childCount > 0) View.VISIBLE else View.GONE
+    }
+
+    private fun rozmer() = LinearLayout.LayoutParams(v.px(168), v.px(252)).apply { rightMargin = v.px(22) }
+    private fun plakat(server: String, x: Titul, i: Int) = Plakat(this, v, x, i).apply {
+        oznac(plex.znacky(x))
+        obrazky.dej(obrazek, x.plakat, 184, 276)
+        setOnClickListener { Spousteni.plex(this@Plocha, server, x.klic)?.let { t -> Toast.makeText(context, t, Toast.LENGTH_LONG).show() } }
+    }
+
+    // ---- Stihnu do… ----
+
+    /** Karta s časem zůstává na místě, mění se jen plakáty za ní. */
+    private fun naplnStihnu(filmy: List<Titul>, hleda: Boolean = false) {
+        val x = radaStihnu ?: return
+        val cas = Stihnu.cas(volby)
+        x.nadpis.text = if (cas == null) Rada.STIHNU.jmeno else "Stihneš do ${Stihnu.slovy(cas)}"
+        x.karta.ukaz(cas, hleda)
+        x.pas.removeViews(1, x.pas.childCount - 1)
+        for (t in filmy) x.pas.addView(plakat(ukazane.server, t, x.karta.rada), rozmer())
+    }
+
+    private fun zmenStihnu(n: Nabidka, filmy: List<Titul>) = n.copy(rady = n.rady.map { if (it.first.druh == "stihnu") it.first to filmy else it })
+
+    /** Čas běží: co se už nestihne, z řady zmizí. Když Fuki vybírá film, nechá se být. */
+    private fun procistiStihnu() {
+        if (radaStihnu == null || strana != 0) return
+        val ted = System.currentTimeMillis()
+        val cas = Stihnu.cas(volby, ted)
+        val jsou = ukazane.rady.firstOrNull { it.first.druh == "stihnu" }?.second ?: return
+        val zbyly = if (cas == null) emptyList() else jsou.filter { Stihnu.vejdeSe(it, cas, ted) }
+        if (zbyly == jsou && cas != null) return
+        ukazane = zmenStihnu(ukazane, zbyly)
+        naplnStihnu(zbyly)
+    }
+
+    private fun otevriVyber() {
+        val ted = System.currentTimeMillis()
+        zavriVyber()
+        vyberCasu = VyberCasu(this, v, Stihnu.cas(volby, ted)?.let { Stihnu.posun(it, 0, ted) } ?: Stihnu.navrh(ted)) { cas -> zavriVyber(); if (cas != null) hledejStihnu(cas) }
+            .also { koren.addView(it, MATCH_PARENT, MATCH_PARENT) }
+    }
+
+    private fun zavriVyber() { vyberCasu?.let(koren::removeView); vyberCasu = null }
+
+    private fun hledejStihnu(cas: Long) {
+        volby.stihnuDo = cas
+        fun ukaz(f: List<Titul>, hleda: Boolean) {
+            ukazane = zmenStihnu(ukazane, f)
+            odlozene = odlozene?.let { zmenStihnu(it, f) }
+            naplnStihnu(f, hleda)
+            if (currentFocus is KartaCasu) popisCasu()
+        }
+        ukaz(emptyList(), true)
+        radek.text = "Hledám filmy…"
+        zkus { prace.execute {
+            val f = zkus { plex.rada(Rada.STIHNU) }
+            runOnUiThread {
+                // Mezitím si mohl čas změnit znovu, pak platí až další odpověď.
+                if (volby.stihnuDo != cas) return@runOnUiThread
+                ukaz(f.orEmpty(), false)
+                if (f == null) radek.text = "Plex teď neodpovídá, zkus to za chvíli"
+            }
+            if (f != null) doplnZnacky()
+        } }
     }
 
     // ---- klid: bez ovladače zůstane jen video a velké hodiny s teplotou ----
@@ -347,6 +446,7 @@ class Plocha : Activity() {
     internal fun klid(ano: Boolean) {
         if (ano == vKlidu) return
         vKlidu = ano
+        if (ano) zavriVyber()
         obsah.animate().alpha(if (ano) 0f else 1f).setDuration(if (ano) 1_200 else 200).start()
         if (strana == 1) fotka.animate().alpha(if (ano) 0f else 1f).setDuration(600).start()
         panel.pivotX = panel.width.toFloat()
@@ -364,50 +464,13 @@ class Plocha : Activity() {
             klid(false)
             return true
         }
+        vyberCasu?.let { if (e.action == KeyEvent.ACTION_DOWN) it.klavesa(e.keyCode); return true }
         return super.dispatchKeyEvent(e)
     }
     private var spolknout = 0
 
     @Deprecated("Android 6 jiný způsob nemá")
     override fun onBackPressed() { if (strana == 1) listky.getChildAt(0)?.requestFocusFromTouch() else @Suppress("DEPRECATION") super.onBackPressed() }
-
-    private class Plakat(c: Context, v: Vzhled, val titul: Titul, val rada: Int) : FrameLayout(c) {
-        val obrazek = ImageView(c).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
-        private val ramecek = View(c)
-
-        init {
-            isFocusable = true
-            isClickable = true
-            contentDescription = "${titul.nazev}, ${titul.radek}${if (titul.ve4k) ", 4K" else ""}"
-            val r = v.px(14).toFloat()
-            val vnitrek = FrameLayout(c).apply {
-                setBackgroundColor(Vzhled.KARTA)
-                outlineProvider = object : ViewOutlineProvider() { override fun getOutline(w: View, o: Outline) = o.setRoundRect(0, 0, w.width, w.height, r) }
-                clipToOutline = true
-                // Jméno zůstane vidět, jen když plakát není nebo se nestáhl.
-                addView(v.text(24, Vzhled.TLUMENA, co = titul.nazev).apply { gravity = Gravity.CENTER; setPadding(v.px(12), 0, v.px(12), 0); maxLines = 5 }, MATCH_PARENT, MATCH_PARENT)
-                addView(obrazek, MATCH_PARENT, MATCH_PARENT)
-                if (titul.ve4k) addView(v.text(20, Vzhled.BILA, true, "4K").apply {
-                    setPadding(v.px(9), v.px(3), v.px(9), v.px(3))
-                    background = GradientDrawable().apply { cornerRadius = v.px(8).toFloat(); setColor(0xD0101318.toInt()) }
-                }, LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP or Gravity.END).apply { topMargin = v.px(10); rightMargin = v.px(10) })
-                if (titul.zhlednuto > 0) {
-                    addView(View(c).apply { setBackgroundColor(0xB0000000.toInt()) }, LayoutParams(MATCH_PARENT, v.px(8), Gravity.BOTTOM))
-                    addView(View(c).apply { setBackgroundColor(Vzhled.JANTAR) }, LayoutParams((v.px(168) * titul.zhlednuto).toInt(), v.px(8), Gravity.BOTTOM))
-                }
-            }
-            addView(vnitrek, MATCH_PARENT, MATCH_PARENT)
-            ramecek.background = GradientDrawable().apply { cornerRadius = r; setStroke(v.px(4), Vzhled.JANTAR) }
-            ramecek.alpha = 0f
-            addView(ramecek, MATCH_PARENT, MATCH_PARENT)
-        }
-
-        override fun onFocusChanged(g: Boolean, d: Int, r: android.graphics.Rect?) {
-            super.onFocusChanged(g, d, r)
-            ramecek.alpha = if (g) 1f else 0f
-            animate().scaleX(if (g) 1.06f else 1f).scaleY(if (g) 1.06f else 1f).setDuration(140).start()
-        }
-    }
 
     companion object {
         private val CESKY = Locale.forLanguageTag("cs-CZ")
@@ -465,8 +528,7 @@ object Dnes {
     internal fun over(t: String, ted: Calendar) {
         fun chyba(): Nothing = throw java.io.IOException("Není celý kalendář")
         if (t.startsWith("BEGIN:VCALENDAR")) {
-            val radky = t.trimEnd().lines().map { it.trimEnd() }
-            if (radky.last() != "END:VCALENDAR" || radky.count { it == "BEGIN:VEVENT" } != radky.count { it == "END:VEVENT" }) chyba()
+            if (!Kalendar.cely(t)) chyba()
         } else {
             val o = org.json.JSONObject(t)
             val dny = o.getJSONArray("dny")

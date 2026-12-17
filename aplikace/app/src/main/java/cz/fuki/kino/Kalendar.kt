@@ -32,6 +32,26 @@ object Kalendar {
         }.distinct().sortedWith(compareBy({ it.minuta ?: -1 }, { it.nazev }))
     }
 
+    /** Začátky a konce musí sedět i v pořadí, aspoň jedna z událostí musí jít přečíst. Prázdný kalendář je v pořádku. */
+    fun cely(ical: String): Boolean {
+        val otevrene = ArrayList<String>()
+        var udalosti = 0
+        for (radek in radky(ical.trimEnd())) when {
+            radek.startsWith("BEGIN:") -> {
+                val co = radek.substring(6)
+                if (otevrene.isEmpty() != (co == "VCALENDAR")) return false
+                if (co == "VEVENT") { if (otevrene.size != 1) return false; udalosti++ }
+                otevrene += co
+            }
+            otevrene.isEmpty() -> return false
+            radek.startsWith("END:") -> if (otevrene.removeAt(otevrene.size - 1) != radek.substring(4)) return false
+        }
+        return otevrene.isEmpty() && ical.isNotBlank() && (udalosti == 0 || precti(ical, TimeZone.getDefault()).isNotEmpty())
+    }
+
+    /** Dlouhé řádky jsou zalomené a pokračují mezerou. */
+    private fun radky(ical: String) = ical.replace("\r\n", "\n").replace(Regex("\n[ \t]"), "").split("\n")
+
     private fun kona(z: Zaznam, den: Int, pasmo: TimeZone): Boolean {
         val p = z.pravidlo!!
         if (den < z.od.den || !sedi(z, den)) return false
@@ -85,8 +105,7 @@ object Kalendar {
         var pole: HashMap<String, Pair<String, String>>? = null
         val vynechat = HashSet<Int>()
         var vnoreno = 0
-        // Dlouhé řádky jsou zalomené a pokračují mezerou.
-        for (radek in ical.replace("\r\n", "\n").replace(Regex("\n[ \t]"), "").split("\n")) {
+        for (radek in radky(ical)) {
             when {
                 radek == "BEGIN:VEVENT" -> { pole = HashMap(); vynechat.clear(); vnoreno = 0 }
                 pole == null -> Unit

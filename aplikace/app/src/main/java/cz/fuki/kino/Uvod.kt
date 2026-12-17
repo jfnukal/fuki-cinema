@@ -46,7 +46,7 @@ class Uvod(c: Context, v: Vzhled) : FrameLayout(c) {
         }
         carka.scaleX = 0f
         carka.animate().scaleX(1f).setStartDelay(1_100).setDuration(900).start()
-        postDelayed(::zavri, 3_200)
+        postDelayed(::zavri, trva)
     }
 
     fun zavri() {
@@ -58,6 +58,8 @@ class Uvod(c: Context, v: Vzhled) : FrameLayout(c) {
     companion object {
         private val TYRKYS = 0xFF64DEDA.toInt()
         private const val KLIC = "uvodStart"
+        /** Pomalý emulátor by úvod nestihl vyfotit ani přeskočit, zkouška si ho prodlouží. */
+        @Volatile internal var trva = 3_200L
 
         /** Zkoušky běží i tam, kde jsou animace vypnuté. */
         @Volatile internal var maAnimace: (Context) -> Boolean = { Settings.Global.getFloat(it.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) != 0f }
