@@ -2,37 +2,55 @@ package cz.fuki.kino
 
 import android.app.Activity
 import android.content.Intent
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.StateListDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
-import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 
-/** Nastavení: vlevo co hraje a kdy se kontrolovalo, vpravo tlačítka. Otevře se, i kdyby plocha nefungovala. */
+/**
+ * Nastavení ovladačem: vlevo kde jsem, vpravo řádky. Nahoru a dolů se vybírá, vlevo a vpravo se mění krátké volby,
+ * OK otevře podrobnosti, Zpět vrací o krok. Nezávisí na ploše, je to záchranná cesta k aktualizaci.
+ */
 class Obrazovka : Activity() {
+    /** [zmen] dostane −1 nebo +1 od šipek. [dal] = řádek otevírá další obrazovku. */
+    private class Radek(val popis: String, val hodnota: () -> String = { "" }, val podpis: String = "", val zmen: ((Int) -> Unit)? = null, val dal: Boolean = false, val ok: () -> Unit = {})
+    private class Stranka(val nadpis: String, val co: String, val radky: () -> List<Radek>) { var misto = 0 }
+
     private lateinit var v: Vzhled
     private lateinit var volby: Volby
+    private lateinit var nadpis: TextView
+    private lateinit var co: TextView
     private lateinit var stav: TextView
-    private lateinit var hned: Button
-    private lateinit var nova: Button
-    private lateinit var plex: Button
-    private lateinit var karty: Button
-    private lateinit var domu: Button
-    private lateinit var vlastni: Button
+    private lateinit var zprava: TextView
+    private lateinit var seznam: LinearLayout
+    private lateinit var posuv: ScrollView
+    private val cesta = ArrayList<Stranka>()
+    private val tady get() = cesta.last()
+    private var presun: Poradi<*>? = null
+
     private var nabidka: Aktualizace.Nova? = null
     private var pracuje = false
-    private var dole: String? = null
+    private val aplikace by lazy { Spousteni.aplikace(this) }
+    private var knihovny: List<Plex.Knihovna>? = null
+    /** Přihlášení, kterému [knihovny] patří. */
+    private var knihovnyCi = ""
+    private var slozky: List<Vlastni.Slozka>? = null
+    private var chybaPlexu = false
 
     /** Kontrola na pozadí obrazovce nic neříká, proto se stav čte znovu každé dvě vteřiny. */
-    private val obnova = object : Runnable { override fun run() { ukaz(dole); stav.postDelayed(this, 2_000) } }
+    private val obnova = object : Runnable { override fun run() { napisStav(); obnovHodnoty(); stav.postDelayed(this, 2_000) } }
 
-    override fun onResume() { super.onResume(); obnova.run() }
+    override fun onResume() { super.onResume(); kresli(); obnova.run() }
     override fun onPause() { stav.removeCallbacks(obnova); super.onPause() }
 
     /** Návrat na plochu: Projectivy potřebuje chvilku, než začne upozornění poslouchat. */
@@ -46,80 +64,303 @@ class Obrazovka : Activity() {
         super.onCreate(b)
         v = Vzhled(this)
         volby = Volby(this)
-        stav = v.text(32, Vzhled.TLUMENA).apply { setLineSpacing(0f, 1.45f) }
-        nova = v.tlacitko("") { nabidka?.let { n -> prace("Stahuji novou verzi…") {
-            val okno = Aktualizace.priprav(applicationContext, n)
-            runOnUiThread { startActivity(okno) }
-        } } }
-        hned = v.tlacitko("Zkontrolovat teď") { prace("Kontroluji GitHub…") { Kino.zkontroluj(applicationContext); hledejNovou() } }
-        plex = v.tlacitko("") {
-            if (volby.plexKlic.isEmpty()) startActivity(Intent(this, PresPlex::class.java))
-            else { Plex(Kino.sit(this), volby).odhlas(); ukaz("Plex je odpojený") }
-        }
-        karty = v.tlacitko("") { volby.podleKarty = !volby.podleKarty; ukaz(dole) }
-        domu = v.tlacitko("") {
-            if (Domu.povolena(this)) { volby.domu = !volby.domu; ukaz(dole) }
-            else { volby.domu = true; ukaz(Domu.otevriNastaveni(this) ?: "V Usnadnění zapni „${getString(R.string.domu)}“") }
-        }
-        vlastni = v.tlacitko("") {
-            if (Vlastni.povoleno(this)) startActivity(Intent(this, PresTelefon::class.java))
-            else requestPermissions(arrayOf(android.Manifest.permission.READ_EXTERNAL_STORAGE), 1)
-        }
-        val tlacitka = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            for (t in listOf(nova, hned, v.tlacitko("Otevřít plochu Kino") { startActivity(Intent(context, Plocha::class.java)) },
-                v.tlacitko("Nastavit z telefonu") { startActivity(Intent(context, PresTelefon::class.java)) }, plex, karty, vlastni, domu)) {
-                addView(t, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = v.px(20) })
-            }
-        }
+        nadpis = v.text(72, tucne = true)
+        co = v.text(30, Vzhled.TLUMENA).apply { setLineSpacing(0f, 1.3f) }
+        zprava = v.text(30, Vzhled.JANTAR).apply { setLineSpacing(0f, 1.3f) }
+        stav = v.text(24, Vzhled.TLUMENA).apply { setLineSpacing(0f, 1.45f) }
+        seznam = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, v.px(70), 0, v.px(70)) }
+        posuv = ScrollView(this).apply { isVerticalScrollBarEnabled = false; isFocusable = false; isFillViewport = true; addView(LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL; addView(seznam, MATCH_PARENT, WRAP_CONTENT) }) }
         setContentView(LinearLayout(this).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(v.px(120), v.px(60), v.px(120), v.px(60))
+            setPadding(v.px(110), 0, v.px(96), 0)
             setBackgroundResource(R.drawable.nahradni)
             addView(LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
-                addView(v.text(88, tucne = true, co = "Fuki Kino"))
-                addView(stav, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = v.px(36) })
-                addView(v.text(24, Vzhled.TLUMENA, co = "Počasí: Open-Meteo.com"), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = v.px(50) })
-            }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { rightMargin = v.px(80) })
-            addView(ScrollView(context).apply { isVerticalScrollBarEnabled = false; addView(tlacitka) }, LinearLayout.LayoutParams(v.px(660), WRAP_CONTENT))
+                gravity = Gravity.CENTER_VERTICAL
+                for ((i, t) in listOf(nadpis, co, zprava, stav).withIndex()) addView(t, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = v.px(listOf(0, 24, 30, 46)[i]) })
+            }, LinearLayout.LayoutParams(v.px(600), MATCH_PARENT).apply { rightMargin = v.px(90) })
+            addView(posuv, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
         })
+        cesta += hlavni()
         Kino.naplanuj(applicationContext)
-        hned.requestFocusFromTouch()
         prace("Hledám novou verzi…") { hledejNovou() }
     }
 
+    // ---- stránky ----
+
+    private fun hlavni() = Stranka("Nastavení", "Šipkami vyber řádek. Hodnotu mezi ‹ › změníš šipkou vlevo a vpravo.") { listOfNotNull(
+        nabidka?.let { n -> Radek("Nainstalovat novou verzi 0.${n.cislo}") { prace("Stahuji novou verzi…") {
+            val okno = Aktualizace.priprav(applicationContext, n)
+            runOnUiThread { startActivity(okno) }
+        } } },
+        vyber("Střídat videa", STRIDANI, { "po $it s" }, { volby.stridani }) { volby.stridani = it },
+        vyber("Klidová obrazovka", KLID, { "po $it min" }, { volby.klid }) { volby.klid = it },
+        Radek("Filmy z Plexu", { if (volby.plexKlic.isEmpty()) "nepřipojeno" else pocet(volby.rady.size, "řada", "řady", "řad") }, dal = true) { otevri(filmy.stranka); nactiKnihovny() },
+        Radek("Lístky na ploše", { pocet(Spousteni.listky(this).size, "lístek", "lístky", "lístků") }, dal = true) { otevri(listky.stranka) },
+        Radek("Pozadí", { if (volby.vlastni.isEmpty()) "" else "s vlastními videi" }, dal = true) { otevri(pozadi()) },
+        Radek("Počasí a kalendář", { volby.mesto.substringBefore(',') }, dal = true) { otevri(pocasi()) },
+        Radek("Připojení a systém", { "verze ${BuildConfig.VERSION_NAME}" }, dal = true) { otevri(system()) },
+        Radek("Nouzový návrat k Projectivy", dal = true) { otevri(potvrd("Nouzový návrat", "Tlačítko Domů přestane otevírat Kino a otevře se Projectivy. Nic se nesmaže. Zpátky to zapneš v Připojení a systém.", "Vrátit Projectivy") {
+            volby.domu = false
+            Spousteni.aplikaci(this, Kino.PROJECTIVY)?.let { rekni("Projectivy: $it") }
+        }) })
+    }
+
+    private val filmy = Poradi("Filmy z Plexu", "Řady pod lístky v tomhle pořadí. Další díl filmové série se ukáže sám mezi rozkoukanými.", { volby.rady }, { volby.rady = it }, { it.jmeno }, {
+        when (it.druh) { "rozkoukane" -> "co máš rozkoukané"; "nove" -> "ze všech knihoven"; "stihnu" -> "podle času"; else -> "novinky z knihovny" }
+    }) { listOfNotNull(
+        if (volby.rady.size < Rada.NEJVYS) Radek("Přidat řadu", dal = true) { otevri(dalsiRada()); nactiKnihovny() } else null,
+        if (volby.plexKlic.isEmpty()) Radek("Připojit Plex", dal = true) { startActivity(Intent(this, PresPlex::class.java)) }
+        else Radek("Odpojit Plex", dal = true) { otevri(potvrd("Odpojit Plex", "Filmy z plochy zmizí, dokud se znovu nepřihlásíš kódem.", "Odpojit") { Plex(Kino.sit(this), volby).odhlas(); knihovny = null; zpet(); rekni("Plex je odpojený") }) })
+    }
+
+    private fun dalsiRada() = Stranka("Přidat řadu", "Přidá se na konec, pořadí pak změníš.") {
+        val je = volby.rady.map { it.druh to it.klic }
+        val k = knihovny?.takeIf { knihovnyCi == volby.plexKlic }
+        (Rada.VYCHOZI + Rada.STIHNU + k.orEmpty().map { Rada("knihovna", it.klic, it.jmeno.trim().take(40)) }).filter { it.druh to it.klic !in je && it.jmeno.isNotEmpty() }
+            .map { r -> Radek(if (r.druh == "knihovna") "Knihovna ${r.jmeno}" else r.jmeno) { volby.rady = volby.rady + r; zpet() } } +
+            listOfNotNull(when {
+                volby.plexKlic.isEmpty() -> Radek("Knihovny uvidíš po připojení Plexu") { zpet() }
+                chybaPlexu -> Radek("Plex neodpovídá, zkusit znovu") { nactiKnihovny() }
+                k == null -> Radek("Zjišťuji, co v Plexu je…")
+                k.all { ("knihovna" to it.klic) in je } -> Radek("Všechny knihovny už na ploše jsou") { zpet() }
+                else -> null
+            })
+    }
+
+    private val listky = Poradi("Lístky na ploše", "Jméno lístku změníš v telefonu.", { Spousteni.listky(this) }, { volby.listky = it }, { it.jmeno }, {
+        when (it.druh) { "hdmi" -> "vstup HDMI ${it.cil}"; "vse" -> "všechny aplikace"; "nastaveni" -> "tohle nastavení"; else -> if (aplikace.any { a -> a.balicek == it.cil }) "aplikace" else "v projektoru není" }
+    }, { if (it.druh == "nastaveni") "Nastavení pak otevřeš jen z Projectivy jako aplikaci Fuki Kino." else "" }) { listOfNotNull(
+        if (Spousteni.listky(this).size < 12) Radek("Přidat lístek", dal = true) { otevri(dalsiListek()) } else null,
+        Radek("Vrátit výchozí lístky", dal = true) { otevri(potvrd("Výchozí lístky", "Vrátí se Plex, YouTube, Xbox, Aplikace a Nastavení. Tvoje pořadí a jména se zahodí.", "Vrátit") { volby.listky = emptyList(); zpet() }) })
+    }
+
+    private fun dalsiListek() = Stranka("Přidat lístek", "Přidá se na konec, pořadí pak změníš.") {
+        val je = Spousteni.listky(this).map { it.druh to it.cil }
+        ((1..4).map { Spousteni.novy(this, "hdmi", "$it", "HDMI $it") } + Spousteni.novy(this, "vse", "", "Aplikace") + Spousteni.novy(this, "nastaveni", "", "Nastavení") + aplikace.map { Spousteni.novy(this, "app", it.balicek, it.jmeno) })
+            .filter { it.druh to it.cil !in je && it.jmeno.isNotEmpty() }
+            .map { l -> Radek(l.jmeno, { when (l.druh) { "hdmi" -> "vstup"; "vse" -> "všechny aplikace"; "nastaveni" -> "tohle nastavení"; else -> "" } }) { volby.listky = Spousteni.listky(this) + l; zpet() } }
+            .ifEmpty { listOf(Radek("Všechno už na ploše je") { zpet() }) }
+    }
+
+    private fun pozadi() = Stranka("Pozadí", "Co hraje za lístky.") { listOf(
+        Radek("Vlastní videa", { when {
+            !Vlastni.povoleno(this) -> "povolit"
+            volby.vlastni.isEmpty() -> "nepoužívat"
+            else -> Vlastni.videa(volby.vlastni).size.let { if (it == 0) "složka je prázdná" else pocet(it, "video", "videa", "videí") }
+        } }, "Ze složky v projektoru", dal = true) {
+            if (Vlastni.povoleno(this)) otevriSlozky() else requestPermissions(arrayOf(android.Manifest.permission.READ_EXTERNAL_STORAGE), 1)
+        },
+        prepinac("Video podle lístku", "Vybraný lístek hned pustí svoje video", { volby.podleKarty }) { volby.podleKarty = it },
+        prepinac("Vánoce", "Od 1. 12. do 6. 1.: videa, filmy z Plexu a odpočet", { volby.vanoce }) { volby.vanoce = it })
+    }
+
+    private fun otevriSlozky() {
+        slozky = null
+        otevri(Stranka("Vlastní videa", "Přehraje se všechno, co ve složce je. Složku s celými filmy nevybírej.") {
+            val s = slozky
+            fun radek(cesta: String, popis: String, hodnota: String) = Radek(popis, { if (volby.vlastni == cesta) "✓  $hodnota" else hodnota }) { volby.vlastni = cesta; zpet() }
+            listOf(radek("", "Nepoužívat", "")) + when {
+                s == null -> listOf(Radek("Hledám složky s videi…"))
+                s.isEmpty() -> listOf(Radek("V projektoru žádná videa nejsou") { zpet() })
+                else -> s.map { radek(it.cesta, Vlastni.jmeno(it.cesta), pocet(it.pocet, "video", "videa", "videí")) }
+            }
+        })
+        Thread { val s = try { Vlastni.slozky() } catch (e: Exception) { emptyList() }; runOnUiThread { slozky = s; if (!isDestroyed && tady.nadpis == "Vlastní videa") kresli() } }.start()
+    }
+
+    private fun pocasi() = Stranka("Počasí a kalendář", "Dlouhé odkazy a město se píšou v telefonu, ovladačem by to trvalo věčnost.") { listOf(
+        naDalku("Město", "Počasí na ploše", { volby.mesto }, { volby.mesto = ""; volby.poloha = "" }),
+        naDalku("Vlastní teploměr", "Skutečná teplota místo předpovědi", { if (volby.cidlo.isEmpty()) "" else "připojený" }, { volby.cidlo = "" }),
+        naDalku("Rodinný kalendář", "Svátek, dnešek a zítřek", { if (volby.kalendar.isEmpty()) "" else "připojený" }, { volby.kalendar = "" }))
+    }
+
+    private fun naDalku(popis: String, podpis: String, je: () -> String, odpoj: () -> Unit) = Radek(popis, { je().ifEmpty { "nenastaveno" } }, podpis, dal = true) {
+        if (je().isEmpty()) naTelefon() else otevri(Stranka(popis, je()) { listOf(
+            Radek("Změnit v telefonu", dal = true) { naTelefon() },
+            Radek("Odpojit") { odpoj(); zpet(); rekni("$popis: odpojeno") }) })
+    }
+
+    private fun system() = Stranka("Připojení a systém", "Odkazy, město a vlastní jména lístků nastavíš nejlíp telefonem.") { listOf(
+        Radek("Nastavit z telefonu", { "QR kód" }, dal = true) { naTelefon() },
+        Radek("Tlačítko Domů", { if (!Domu.povolena(this)) "nastavit na Kino" else if (volby.domu) "‹  otevře Kino  ›" else "‹  otevře Projectivy  ›" }, "Na ovladači", zmen = if (Domu.povolena(this)) { _ -> domu() } else null) { domu() },
+        Radek("Zkontrolovat nová videa a verzi") { prace("Kontroluji GitHub…") { Kino.zkontroluj(applicationContext); hledejNovou() } },
+        Radek("Otevřít plochu Kino") { startActivity(Intent(this, Plocha::class.java)) })
+    }
+
+    private fun domu() {
+        if (Domu.povolena(this)) volby.domu = !volby.domu
+        else { volby.domu = true; rekni(Domu.otevriNastaveni(this) ?: "V Usnadnění zapni „${getString(R.string.domu)}“") }
+    }
+
+    private fun naTelefon() = startActivity(Intent(this, PresTelefon::class.java))
+
+    private fun potvrd(nadpis: String, co: String, ano: String, akce: () -> Unit) = Stranka(nadpis, co) { listOf(Radek("Nechat být") { zpet() }, Radek(ano) { zpet(); akce() }) }
+
+    /** Seznam, kterému jde měnit pořadí a odebírat položky. Při přesunu šipky hýbou položkou, OK ji položí a Zpět vrátí. */
+    private inner class Poradi<T>(nadpis: String, co: String, private val cti: () -> List<T>, private val zapis: (List<T>) -> Unit, private val jmeno: (T) -> String,
+        private val popis: (T) -> String, private val varovani: (T) -> String = { "" }, private val dalsi: () -> List<Radek>) {
+        private var prac: MutableList<T>? = null
+        private var odkud = 0
+        val stranka = Stranka(nadpis, co) { radky() }
+
+        private fun radky(): List<Radek> {
+            val p = prac
+            return (p ?: cti()).mapIndexed { i, x -> Radek("${i + 1}.  ${jmeno(x)}", { if (p == null) popis(x) else if (i == tady.misto) "▲ ▼  přesouváš" else "" }, dal = p == null) { otevri(akce(i, x)) } } + if (p == null) dalsi() else emptyList()
+        }
+
+        private fun akce(i: Int, x: T) = Stranka(jmeno(x), popis(x)) { listOf(
+            Radek("Přesunout") { zpet(); prac = cti().toMutableList(); odkud = i; tady.misto = i; presun = this; rekni("Šipkami nahoru a dolů přesouvej, OK položí, Zpět vrátí."); kresli() },
+            Radek("Odebrat", podpis = varovani(x)) {
+                val zbyde = cti().filterIndexed { n, _ -> n != i }
+                if (zbyde.isEmpty()) rekni("Aspoň jedna položka musí zůstat") else { zapis(zbyde); zpet(); rekni("${jmeno(x)}: odebráno") }
+            }) }
+
+        fun klavesa(k: Int) {
+            val p = prac ?: return
+            val i = tady.misto
+            when (k) {
+                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    val n = if (k == KeyEvent.KEYCODE_DPAD_UP) i - 1 else i + 1
+                    if (n in p.indices) { p.add(n, p.removeAt(i)); tady.misto = n; kresli() }
+                }
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> { zapis(p); konec("Uloženo") }
+                KeyEvent.KEYCODE_BACK -> { tady.misto = odkud; konec("") }
+            }
+        }
+
+        fun konec(co: String) { prac = null; presun = null; rekni(co); kresli() }
+    }
+
+    // ---- řádky ----
+
+    private fun <T> vyber(popis: String, moznosti: List<Pair<T, String>>, jinak: (T) -> String, cti: () -> T, zapis: (T) -> Unit): Radek {
+        fun nabidka() = cti().let { t -> if (moznosti.any { it.first == t }) moznosti else listOf(t to jinak(t)) + moznosti }
+        val zmen = { o: Int -> nabidka().let { m -> zapis(m[(m.indexOfFirst { it.first == cti() } + o + m.size) % m.size].first) } }
+        return Radek(popis, { "‹  ${nabidka().first { it.first == cti() }.second}  ›" }, zmen = zmen) { zmen(1) }
+    }
+
+    private fun prepinac(popis: String, podpis: String, cti: () -> Boolean, zapis: (Boolean) -> Unit) =
+        Radek(popis, { if (cti()) "‹  zapnuto  ›" else "‹  vypnuto  ›" }, podpis, zmen = { zapis(!cti()) }) { zapis(!cti()) }
+
+    private inner class RadekView(val r: Radek, private val kolikaty: Int) : LinearLayout(this@Obrazovka) {
+        private val hodnota = v.text(30, Vzhled.DATUM).apply { maxLines = 1; gravity = Gravity.END }
+
+        init {
+            gravity = Gravity.CENTER_VERTICAL
+            isFocusable = true
+            isClickable = true
+            setPadding(v.px(36), v.px(20), v.px(36), v.px(22))
+            minimumHeight = v.px(94)
+            fun plocha(vybrane: Boolean) = GradientDrawable().apply { cornerRadius = v.px(20).toFloat(); setColor(if (vybrane) 0xF22B3543.toInt() else 0xD91F2630.toInt()); setStroke(v.px(4), if (vybrane) Vzhled.JANTAR else Color.TRANSPARENT) }
+            background = StateListDrawable().apply { addState(intArrayOf(android.R.attr.state_focused), plocha(true)); addState(intArrayOf(), plocha(false)) }
+            addView(LinearLayout(context).apply {
+                orientation = VERTICAL
+                addView(v.text(34, co = r.popis))
+                if (r.podpis.isNotEmpty()) addView(v.text(23, Vzhled.TLUMENA, co = r.podpis), LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = v.px(8) })
+            }, LayoutParams(0, WRAP_CONTENT, 1f))
+            addView(hodnota, LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { leftMargin = v.px(30) })
+            setOnClickListener { r.ok(); obnovHodnoty() }
+            obnov()
+        }
+
+        fun obnov() {
+            val h = r.hodnota()
+            val t = if (r.dal) "$h   ›".trim() else h
+            if (hodnota.text.toString() != t) hodnota.text = t
+            contentDescription = listOf(r.popis, h.trim('‹', '›', ' ')).filter { it.isNotEmpty() }.joinToString(": ")
+        }
+
+        override fun onFocusChanged(g: Boolean, d: Int, o: android.graphics.Rect?) { super.onFocusChanged(g, d, o); if (g) tady.misto = kolikaty }
+
+        override fun onKeyDown(k: Int, e: KeyEvent): Boolean {
+            val o = if (k == KeyEvent.KEYCODE_DPAD_LEFT) -1 else if (k == KeyEvent.KEYCODE_DPAD_RIGHT) 1 else return super.onKeyDown(k, e)
+            r.zmen?.invoke(o)
+            obnovHodnoty()
+            return true
+        }
+    }
+
+    private fun kresli() {
+        val s = tady
+        nadpis.text = s.nadpis
+        co.text = s.co
+        napisStav()
+        val misto = s.misto
+        seznam.removeAllViews()
+        for ((i, r) in s.radky().withIndex()) seznam.addView(RadekView(r, i), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = v.px(12) })
+        s.misto = misto.coerceIn(0, seznam.childCount - 1)
+        seznam.getChildAt(s.misto).requestFocusFromTouch()
+    }
+
+    private fun obnovHodnoty() { for (i in 0 until seznam.childCount) (seznam.getChildAt(i) as RadekView).obnov() }
+
+    private fun otevri(s: Stranka) { s.misto = 0; cesta += s; rekni(""); kresli() }
+    private fun zpet() { if (cesta.size > 1) { cesta.removeAt(cesta.size - 1); rekni(""); kresli() } }
+
+    @Deprecated("Android 6 jiný způsob nemá")
+    override fun onBackPressed() { if (cesta.size > 1) zpet() else @Suppress("DEPRECATION") super.onBackPressed() }
+
+    override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+        val p = presun ?: return super.dispatchKeyEvent(e)
+        if (e.action == KeyEvent.ACTION_DOWN && (e.repeatCount == 0 || e.keyCode in setOf(KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN))) p.klavesa(e.keyCode)
+        return true
+    }
+
+    // ---- práce na pozadí ----
+
     override fun onRequestPermissionsResult(kod: Int, prava: Array<String>, vysledky: IntArray) =
-        ukaz(if (Vlastni.povoleno(this)) "Povoleno. Složku s videi vyber přes Nastavit z telefonu." else "Bez povolení vlastní videa ukázat nejdou")
+        if (Vlastni.povoleno(this)) otevriSlozky() else rekni("Bez povolení vlastní videa ukázat nejdou")
+
+    private fun nactiKnihovny() {
+        val ci = volby.plexKlic
+        if (ci.isEmpty() || knihovny != null && knihovnyCi == ci) return
+        knihovny = null
+        chybaPlexu = false
+        Thread {
+            val plex = Plex(Kino.sit(applicationContext), volby)
+            val k = try { try { plex.knihovny() } catch (e: java.io.IOException) { plex.najdiServer(); plex.knihovny() } } catch (e: Exception) { null }
+            runOnUiThread {
+                // Odpověď, která přišla až po odpojení nebo přihlášení jiného účtu, už nepatří sem.
+                if (volby.plexKlic != ci) return@runOnUiThread
+                knihovny = k; knihovnyCi = ci; chybaPlexu = k == null
+                if (!isDestroyed && tady.nadpis == "Přidat řadu") kresli()
+            }
+        }.start()
+    }
 
     private fun hledejNovou() {
-        nabidka = Aktualizace.najdi(Kino.sit(this).vydani(Zdroj(), Zdroj.APLIKACE), BuildConfig.VERSION_CODE)
+        val n = Aktualizace.najdi(Kino.sit(this).vydani(Zdroj(), Zdroj.APLIKACE), BuildConfig.VERSION_CODE)
+        runOnUiThread {
+            val pribyla = nabidka == null && n != null
+            nabidka = n
+            // Řádek přibude nahoře, výběr zůstane na tom, na čem byl.
+            if (pribyla) cesta.first().misto++
+            if (pribyla && cesta.size == 1 && !isDestroyed) kresli()
+        }
     }
 
     private fun prace(popis: String, co: () -> Unit) {
         if (pracuje) return
         pracuje = true
-        ukaz(popis)
+        rekni(popis)
         Thread {
-            val chyba = try { co(); null } catch (e: Exception) { "Nepovedlo se: ${e.message ?: e.javaClass.simpleName}" }
-            runOnUiThread { pracuje = false; if (!isDestroyed) ukaz(chyba) }
+            val chyba = try { co(); "" } catch (e: Exception) { "Nepovedlo se: ${e.message ?: e.javaClass.simpleName}" }
+            runOnUiThread { pracuje = false; if (!isDestroyed && (chyba.isNotEmpty() || zprava.text.toString() == popis)) rekni(chyba) }
         }.start()
     }
 
-    private fun ukaz(zprava: String?) {
-        dole = zprava
-        val hraje = Kino.videa(this).joinToString { Video.popis(it.lastPathSegment!!) }.ifEmpty { "zatím nic" }
-        stav.text = listOfNotNull("Videa: $hraje", "Poslední kontrola: ${Kino.posledni(this)}",
-            "Verze aplikace: ${BuildConfig.VERSION_NAME}", dole).joinToString("\n")
-        nova.text = nabidka?.let { "Nainstalovat novou verzi 0.${it.cislo}" } ?: ""
-        nova.visibility = if (nabidka == null) View.GONE else View.VISIBLE
-        plex.text = if (volby.plexKlic.isEmpty()) "Připojit Plex" else "Odpojit Plex"
-        domu.text = "Tlačítko Domů: ${if (!Domu.povolena(this)) "nastavit na Kino" else if (volby.domu) "otevře Kino" else "otevře Projectivy"}"
-        vlastni.text = "Vlastní videa: " + when {
-            !Vlastni.povoleno(this) -> "povolit"
-            volby.vlastni.isEmpty() -> "vybrat složku v telefonu"
-            else -> Vlastni.videa(volby.vlastni).size.let { if (it == 0) "ve složce nic není" else "$it" }
-        }
-        karty.text = "Video podle lístku: ${if (volby.podleKarty) "zapnuto" else "vypnuto"}"
+    private fun rekni(t: String) { zprava.text = t }
+
+    /** Přehled je jen tam, kde k něčemu je. */
+    private fun napisStav() {
+        stav.text = if (tady.nadpis !in setOf("Nastavení", "Připojení a systém")) "" else listOf(
+            "Videa: ${Kino.videa(this).joinToString { Video.popis(it.lastPathSegment!!) }.ifEmpty { "zatím nic" }}",
+            "Poslední kontrola: ${Kino.posledni(this)}", "Počasí: Open-Meteo.com").joinToString("\n")
+    }
+
+    private companion object {
+        val STRIDANI = listOf(0 to "až dohrají", 10 to "po 10 sekundách", 20 to "po 20 sekundách", 30 to "po 30 sekundách", 60 to "po 1 minutě", 180 to "po 3 minutách", 300 to "po 5 minutách", 600 to "po 10 minutách", 1800 to "po 30 minutách", 3600 to "po hodině")
+        val KLID = listOf(0 to "nikdy", 1 to "po 1 minutě", 3 to "po 3 minutách", 5 to "po 5 minutách", 10 to "po 10 minutách")
+        fun pocet(n: Int, jeden: String, dva: String, pet: String) = "$n ${if (n == 1) jeden else if (n in 2..4) dva else pet}"
     }
 }

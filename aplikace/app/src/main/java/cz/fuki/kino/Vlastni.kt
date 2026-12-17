@@ -41,6 +41,9 @@ object Vlastni {
         .filter { it.isFile && !it.name.startsWith(".") && it.extension.lowercase() in PRIPONY && it.length() > 0 }
         .sortedBy { it.name.lowercase() }.take(60)
 
+    /** Cesta tak, jak jí rozumí člověk: „Movies/Pozadí“. */
+    fun jmeno(cesta: String) = cesta.replace(Regex("^/storage/(emulated/0/?)?"), "").ifEmpty { "Hlavní složka" }
+
     /** Střídavě z obou seznamů, ať se vlastní a ostatní videa promíchají. */
     internal fun <T> prolozit(a: List<T>, b: List<T>): List<T> = (0 until maxOf(a.size, b.size)).flatMap { listOfNotNull(a.getOrNull(it), b.getOrNull(it)) }
 }

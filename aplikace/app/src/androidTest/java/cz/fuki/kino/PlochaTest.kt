@@ -59,7 +59,10 @@ class PlochaTest {
         File(c.filesDir, "kalendar.ics").delete()
         // Ostatní zkoušky nesmějí záležet na tom, jestli je prosinec a jestli se projektor právě zapnul.
         Volby(c).vanoce = false
+        Volby(c).rady = Rada.VYCHOZI
+        Plex.zapomen()
         Vanoce.dnes = { Calendar.getInstance() }
+        Stihnu.ted = { System.currentTimeMillis() }
         uvod(uzByl = true)
         Kino.slozka(c).deleteRecursively()
         bezKontrol(c)
@@ -204,7 +207,7 @@ class PlochaTest {
         val jmeno = vybrane(p)
         SystemClock.sleep(3_500)
         assertSame("výběr zůstal na stejném plakátu", film, na { p.currentFocus })
-        assertEquals(jmeno, vybrane(p)); assertTrue("${nazvy()}", nazvy().none { "Úplně nový" in it })
+        assertTrue("značky se smějí doplnit, film ne", vybrane(p)!!.startsWith(jmeno!!)); assertTrue("${nazvy()}", nazvy().none { "Úplně nový" in it })
         klavesa(KeyEvent.KEYCODE_BACK)
         assertEquals("Plex", vybrane(p))
         cekej("nové řady po návratu") { nazvy().any { "Úplně nový" in it } }
@@ -535,6 +538,306 @@ class PlochaTest {
         na { o.finish() }
     }
 
+    private fun <T : android.app.Activity> spust(a: Class<T>): T = @Suppress("UNCHECKED_CAST") (i.startActivitySync(Intent(c, a).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as T).also { i.waitForIdleSync() }
+    private fun vyber(a: android.app.Activity) = na { a.currentFocus?.contentDescription?.toString().orEmpty() }
+    private val OK = KeyEvent.KEYCODE_DPAD_CENTER
+    private val DOLU = KeyEvent.KEYCODE_DPAD_DOWN
+    private val NAHORU = KeyEvent.KEYCODE_DPAD_UP
+    private val VPRAVO = KeyEvent.KEYCODE_DPAD_RIGHT
+    private val ZPET = KeyEvent.KEYCODE_BACK
+
+    @Test fun nastaveniOvladacem() {
+        val v = Volby(c)
+        val o = spust(Obrazovka::class.java)
+        fun naRadek(zacatek: String) { repeat(12) { if (!vyber(o).startsWith(zacatek)) klavesa(DOLU) }; assertTrue("řádek $zacatek, je ${vyber(o)}", vyber(o).startsWith(zacatek)) }
+        fun nahoru() { repeat(12) { klavesa(NAHORU) } }
+        fun jmena() = Spousteni.listky(c).map { it.jmeno }
+        nahoru(); naRadek("Střídat videa: po 5 minutách")
+        snimek("20-nastaveni")
+        klavesa(VPRAVO); assertEquals(600, v.stridani); assertEquals("Střídat videa: po 10 minutách", vyber(o))
+        repeat(2) { klavesa(KeyEvent.KEYCODE_DPAD_LEFT) }; assertEquals(180, v.stridani)
+        naRadek("Klidová obrazovka"); klavesa(OK); assertEquals("OK posune na další hodnotu", 5, v.klid)
+
+        naRadek("Lístky na ploše"); klavesa(OK)
+        assertEquals(listOf("Plex", "Xbox", "Aplikace", "Nastavení"), jmena())
+        snimek("21-listky")
+        assertTrue(vyber(o), vyber(o).startsWith("1.  Plex")); klavesa(OK); snimek("22-akce")
+        assertEquals("Přesunout", vyber(o)); klavesa(OK); klavesa(DOLU); snimek("23-presun"); klavesa(DOLU)
+        assertEquals("dokud neřekne OK, nic se neuloží", "Plex", jmena()[0])
+        klavesa(ZPET); assertEquals("Zpět přesun vrátí", "Plex", jmena()[0]); assertTrue(vyber(o), vyber(o).startsWith("1.  Plex"))
+        klavesa(OK); klavesa(OK); klavesa(DOLU); klavesa(OK)
+        assertEquals(listOf("Xbox", "Plex", "Aplikace", "Nastavení"), jmena()); assertTrue(vyber(o), vyber(o).startsWith("2.  Plex"))
+        klavesa(OK); klavesa(DOLU); klavesa(OK); assertEquals(listOf("Xbox", "Aplikace", "Nastavení"), jmena())
+        naRadek("Přidat lístek"); klavesa(OK); snimek("24-pridat"); naRadek("HDMI 1"); klavesa(OK)
+        assertEquals(Listek("hdmi", "1", "HDMI 1", "hdmi1"), Spousteni.listky(c).last())
+
+        // Poslední odebrat nejde.
+        v.listky = listOf(Listek("vse", "", "Aplikace", "aplikace"))
+        klavesa(ZPET); assertTrue(vyber(o), vyber(o).startsWith("Lístky na ploše")); klavesa(OK); klavesa(OK); klavesa(DOLU); klavesa(OK)
+        assertEquals(listOf("Aplikace"), jmena())
+        klavesa(ZPET); klavesa(ZPET)
+        naRadek("Pozadí"); klavesa(OK); naRadek("Video podle lístku: zapnuto"); klavesa(VPRAVO); assertFalse(v.podleKarty); snimek("25-pozadi"); klavesa(ZPET)
+        naRadek("Počasí"); klavesa(OK); snimek("26-pocasi"); klavesa(ZPET)
+        naRadek("Připojení"); klavesa(OK); snimek("27-system"); klavesa(ZPET)
+        naRadek("Nouzový návrat"); klavesa(OK); assertEquals("nebezpečné není předvybrané", "Nechat být", vyber(o)); snimek("28-nouze")
+        v.domu = true; klavesa(DOLU); klavesa(OK); assertFalse("Domů už Kino neotevře", v.domu)
+        klavesa(ZPET); SystemClock.sleep(500); assertTrue("Zpět z první stránky zavře", o.isFinishing || o.isDestroyed)
+    }
+
+    @Test fun radyPlexuOvladacem() {
+        val v = Volby(c)
+        v.plexKlic = "tajny-klic"
+        v.plexServer = Plex.Server("stroj", "Doma", domov.adresa, null, "serverovy-klic").json()
+        val o = spust(Obrazovka::class.java)
+        repeat(12) { if (vyber(o) != "Filmy z Plexu: 2 řady") klavesa(DOLU) }
+        assertEquals("Filmy z Plexu: 2 řady", vyber(o)); klavesa(OK); snimek("29-filmy")
+        repeat(2) { klavesa(DOLU) }; assertEquals("Přidat řadu", vyber(o)); klavesa(OK)
+        cekej("knihovny") { na { texty(o.window.decorView) }.contains("Knihovna Pohádky") }
+        assertTrue("výběr zůstal", vyber(o).isNotEmpty())
+        repeat(2) { klavesa(DOLU) }; klavesa(OK)
+        assertEquals(3, v.rady.size); assertTrue("${v.rady}", v.rady.last().druh == "knihovna")
+        na { o.finish() }
+    }
+
+    @Test fun stihnuDoVecera() {
+        videa()
+        c.getSharedPreferences("volby", Context.MODE_PRIVATE).edit().remove("rady").remove("stihnuZna").commit()
+        val v = Volby(c)
+        assertEquals("nová řada se ukáže sama", listOf("rozkoukane", "stihnu", "nove"), v.rady.map { it.druh })
+        v.plexKlic = "tajny-klic"
+        v.plexServer = Plex.Server("stroj", "Doma", domov.adresa, null, "serverovy-klic").json()
+        domov.serie = true
+        val p = otevri()
+        cekej("řady") { na { texty(p.window.decorView) }.contains("Stihnu do…") }
+        cekej("další díl série") { na { texty(p.window.decorView) }.isNotEmpty() && popisky(p).any { "Kletba 2" in it && "Další díl: Kletba" in it } }
+        cekej("značky") { popisky(p).any { "český zvuk" in it } && popisky(p).any { "4K, HDR" in it } }
+        klavesa(DOLU); snimek("30-znacky")
+        klavesa(DOLU); assertTrue(vybrane(p)!!, vybrane(p)!!.startsWith("Stihnu do"))
+        snimek("31-stihnu-prazdne")
+        klavesa(OK); assertNotNull(na { p.vyberCasu }); snimek("32-cas")
+        val prvni = na { p.vyberCasu!!.cas }
+        klavesa(NAHORU); assertEquals(prvni + Stihnu.CTVRTHODINA, na { p.vyberCasu!!.cas })
+        klavesa(DOLU); klavesa(ZPET); assertNull(na { p.vyberCasu }); assertEquals("Zpět nic neuloží", 0L, v.stihnuDo); assertFalse(na { p.isFinishing })
+        klavesa(OK); klavesa(DOLU); klavesa(OK)
+        assertTrue(v.stihnuDo > System.currentTimeMillis()); assertNull(na { p.vyberCasu })
+        cekej("filmy do času") { popisky(p).any { "Solný zámek" in it } }
+        assertTrue("výběr zůstal na čase", vybrane(p)!!.startsWith("Stihnu do"))
+        assertTrue(na { texty(p.window.decorView) }.any { it.startsWith("Stihneš do ") })
+        assertTrue("moc dlouhý film v nabídce není", popisky(p).none { "Láska nebeská" in it })
+        snimek("33-stihnu")
+        klavesa(VPRAVO); assertTrue(vybrane(p)!!, "Noční směna" in vybrane(p)!! || "Solný zámek" in vybrane(p)!! || "Sám doma" in vybrane(p)!!)
+        na { p.finish() }
+    }
+    // ---- nálezy z kontroly PR #21 ----
+
+    private fun pripoj(d: Domov = domov, id: String = "stroj"): Volby = Volby(c).apply { plexKlic = "ucet-$id"; plexServer = Plex.Server(id, "Doma", d.adresa, null, "klic-$id").json() }
+    private fun plakaty(w: View): List<Plakat> = if (w is Plakat) listOf(w) else if (w is ViewGroup) (0 until w.childCount).flatMap { plakaty(w.getChildAt(it)) } else emptyList()
+    private fun plakaty(p: Plocha) = na { plakaty(p.window.decorView) }
+    private fun film(k: Int, nazev: String, delka: Long = 6_000_000) = """{"ratingKey":"$k","type":"movie","title":"$nazev","duration":$delka}"""
+    private fun seznam(filmy: List<String>, celkem: Int? = null) = """{"MediaContainer":{${if (celkem == null) "" else "\"totalSize\":$celkem,"}"Metadata":[${filmy.joinToString(",")}]}}"""
+    private val HODINA = 3_600_000L
+
+    @Test fun odpovedStarehoUctuSeZahodi() {
+        val v = pripoj(id = "A")
+        val plex = Plex(Kino.sit(c), v)
+        val a = plex.server!!
+        plex.odhlas(); v.plexKlic = "ucet-B"
+        assertThrows(java.io.IOException::class.java) { plex.ulozServer(a, "ucet-A") }
+        assertNull("server starého účtu se nevrátí", plex.server)
+
+        fun knihovny(jmeno: String) = """{"MediaContainer":{"Directory":[{"key":"3","type":"movie","title":"$jmeno"}]}}"""
+        pripoj(id = "A")
+        domov.jinak = { x, _ -> if (x == "/library/sections") { SystemClock.sleep(5_000); knihovny("Stará") } else null }
+        Domov(i.context).use { b ->
+            b.jinak = { x, _ -> if (x == "/library/sections") knihovny("Nová") else null }
+            val o = spust(Obrazovka::class.java)
+            repeat(12) { if (!vyber(o).startsWith("Filmy z Plexu")) klavesa(DOLU) }; klavesa(OK)
+            pripoj(b, "B")
+            klavesa(DOLU); klavesa(DOLU); klavesa(OK)
+            cekej("knihovny nového účtu") { na { texty(o.window.decorView) }.contains("Knihovna Nová") }
+            SystemClock.sleep(5_500)
+            assertTrue("pozdní odpověď nic nepřepsala", na { texty(o.window.decorView) }.let { "Knihovna Nová" in it && "Knihovna Stará" !in it })
+            na { o.finish() }
+        }
+    }
+
+    @Test fun telefonKonciDrivNezSeUkazeDalsiObrazovka() {
+        val o = spust(PresTelefon::class.java)
+        val p = Prohlizec(na { o.telefon!!.mistni })
+        na { i.callActivityOnPause(o) }
+        assertNull(na { o.telefon }); neodpovida(p)
+        na { i.callActivityOnResume(o) }
+        assertNotNull(na { o.telefon })
+        na { o.finish() }
+    }
+
+    @Test fun jedinaRadaStihnuNezmizi() {
+        videa()
+        val v = pripoj()
+        v.rady = listOf(Rada.STIHNU)
+        for (cas in listOf(0L, System.currentTimeMillis() - 60_000)) {
+            v.stihnuDo = cas
+            val p = otevri()
+            cekej("karta s časem, čas $cas") { popisky(p).any { it.startsWith("Stihnu do … nastavit") } }
+            naKartuCasu(p)
+            na { p.finish() }; cekej("zavřená") { p.isDestroyed }
+        }
+    }
+
+    @Test fun nedokonceneHledaniNerikaZeNicNeni() {
+        val v = pripoj()
+        val ted = System.currentTimeMillis()
+        val plex = Plex(Kino.sit(c), v)
+        fun stihnu() = plex.stihnu(ted + HODINA, ted)
+        domov.rozkoukane = emptyList()
+        val dlouhe = 9_000_000L
+        fun jedna(od: Int) = seznam((od until minOf(od + 200, 3001)).map { film(it + 1, "F$it", if (it == 3000) 1_800_000 else dlouhe) }, 3001)
+        domov.jinak = { x, od -> if ("/3/all" in x) jedna(od) else null }
+        stihnu().let { assertEquals("film na místě 3001", listOf("3001"), it.filmy.map { f -> f.klic }); assertTrue(it.cele) }
+
+        val dve = """{"MediaContainer":{"Directory":[{"key":"3","type":"movie","title":"Jedna"},{"key":"4","type":"movie","title":"Druhá"}]}}"""
+        fun knihovny(prvni: String, druha: String) { domov.jinak = { x, _ -> if (x == "/library/sections") dve else if ("/3/all" in x) prvni else if ("/4/all" in x) druha else null } }
+        knihovny(seznam(listOf(film(7, "Krátký", 1_800_000))), "")
+        stihnu().let { assertEquals("co se ověřilo, zůstane", listOf("7"), it.filmy.map { f -> f.klic }); assertFalse("ale ví se, že to není všechno", it.cele) }
+        for (druha in listOf("", seznam(listOf(film(8, "Dlouhý", dlouhe)), 420), seznam(emptyList(), 420))) {
+            knihovny(seznam(listOf(film(7, "Dlouhý", dlouhe))), druha)
+            assertThrows("prázdno z půlky není „nic se nevejde“: $druha", java.io.IOException::class.java) { stihnu() }
+        }
+        knihovny(seznam(listOf(film(7, "Dlouhý", dlouhe))), seznam(emptyList(), 0))
+        stihnu().let { assertTrue(it.filmy.isEmpty()); assertTrue(it.cele) }
+    }
+
+    @Test fun znackySeUkladajiJenOverene() {
+        val v = pripoj()
+        val plex = Plex(Kino.sit(c), v)
+        val t = (1..20).map { Titul("$it", "F$it", "", "", "", "", 0f, server = "stroj") }
+        fun odpoved(klice: List<String>) = seznam(klice.map { """{"ratingKey":"$it","type":"movie","Media":[{"Part":[{${if (it == "5") "" else "\"Stream\":[{\"streamType\":1,\"colorTrc\":\"smpte2084\"},{\"streamType\":2,\"languageCode\":\"cze\"}]"}}]}]}""" })
+        val ptal = java.util.Collections.synchronizedList(ArrayList<List<String>>())
+        domov.jinak = { x, _ -> if ("/metadata/" in x) x.substringAfter("/metadata/").substringBefore('?').split(",").let { k -> ptal += k; odpoved(if (k.size > 1) k - "20" else k) } else null }
+        plex.zjistiZnacky(t)
+        assertEquals("co v dávce chybělo, zeptá se zvlášť", listOf(20, 1, 1), ptal.map { it.size })
+        assertEquals(Znacky(true, true), plex.znacky(t[19])); assertNull("film bez údajů o stopách není „bez češtiny“", plex.znacky(t[4]))
+        assertNull("na jiném serveru je to jiný film", plex.znacky(t[0].copy(server = "jiny")))
+        plex.zjistiZnacky(t); assertEquals("hned znovu se neptá", 3, ptal.size)
+        domov.jinak = { x, _ -> if ("/metadata/" in x) odpoved(listOf("6")).replace("\"6\"", "\"5\"") else null }
+        plex.zjistiZnacky(t, System.currentTimeMillis() + 2 * HODINA)
+        assertEquals("později se doplní", Znacky(true, true), plex.znacky(t[4]))
+    }
+
+    @Test fun pridanyDilSerieSeObjevi() {
+        val v = pripoj()
+        val plex = Plex(Kino.sit(c), v)
+        domov.serie = true
+        val jenPrvni = """{"MediaContainer":{"totalSize":2,"Metadata":[{"ratingKey":"71","type":"movie","title":"Kletba 1","viewCount":1},{"ratingKey":"70","type":"movie","title":"Kletba 0","viewCount":1}]}}"""
+        domov.jinak = { x, _ -> if ("collection=900" in x) jenPrvni else null }
+        val ted = System.currentTimeMillis()
+        fun dalsi() = plex.rada(Rada("rozkoukane", "", "Rozkoukané")).map { it.nazev }.filter { it.startsWith("Kletba") }
+        assertFalse(plex.obnovDalsi(ted)); assertEquals(emptyList<String>(), dalsi())
+        domov.jinak = { _, _ -> null }
+        assertFalse("hned se neptá znovu", plex.obnovDalsi(ted + 60_000))
+        assertTrue("díl přibyl bez dalšího přehrání", plex.obnovDalsi(ted + 2 * HODINA)); assertEquals(listOf("Kletba 2"), dalsi())
+        assertFalse("beze změny se plocha znovu nenačítá", plex.obnovDalsi(ted + 4 * HODINA)); assertFalse(plex.obnovDalsi(ted + 4 * HODINA + 1))
+    }
+
+    /** Šipka dolů může přijít dřív, než se řady rozloží. */
+    private fun naKartuCasu(p: Plocha) = cekej("karta s časem, je ${vybrane(p)}") { vybrane(p)?.startsWith("Stihnu do") == true || run { klavesa(DOLU); false } }
+
+    /** Stejný server, jiný člověk: pokračování filmu toho předchozího sem nepatří. */
+    @Test fun dalsiDilPatriUctu() {
+        val v = pripoj()
+        val plex = Plex(Kino.sit(c), v)
+        domov.serie = true
+        fun dalsi() = plex.rada(Rada("rozkoukane", "", "Rozkoukané")).map { it.nazev }.filter { it.startsWith("Kletba") }
+        fun jinyUcet() { v.plexServer = Plex.Server("stroj", "Doma", domov.adresa, null, "klic-druheho").json() }
+        assertTrue(plex.obnovDalsi()); assertEquals(listOf("Kletba 2"), dalsi())
+        jinyUcet()
+        assertEquals("hned po změně účtu", emptyList<String>(), dalsi())
+        Plex.zapomen(); pripoj()
+        // Účet se změní, zatímco se ještě hledá.
+        domov.jinak = { x, _ -> if ("collection=900" in x) jinyUcet(); null }
+        assertFalse(plex.obnovDalsi()); assertEquals(emptyList<String>(), dalsi())
+        v.vanocniFilmy = "něco"; plex.odhlas(); assertEquals("", v.vanocniFilmy)
+    }
+
+    /** Vybere čas ovladačem. Karta s časem už musí být vybraná. */
+    private fun nastavCas(vararg sipky: Int) { klavesa(OK); for (s in sipky) klavesa(s); klavesa(OK) }
+
+    @Test fun filmPatriSvemuServeru() {
+        videa()
+        val v = pripoj(id = "A")
+        v.rady = listOf(Rada.STIHNU, Rada("nove", "", "Nově přidané"))
+        val p = otevri()
+        cekej("řady") { plakaty(p).isNotEmpty() }
+        naKartuCasu(p)
+        Domov(i.context).use { b ->
+            b.jinak = { x, _ -> if ("/3/all" in x) seznam(listOf(film(102, "Film z B"))) else if ("/metadata/" in x) seznam(listOf("""{"ratingKey":"102","type":"movie","Media":[{"Part":[{"Stream":[{"streamType":1,"colorTrc":"smpte2084"}]}]}]}""")) else null }
+            b.rozkoukane = emptyList()
+            pripoj(b, "B")
+            nastavCas()
+            cekej("film z B") { plakaty(p).any { it.titul.nazev == "Film z B" } }
+            cekej("značky z B") { popisky(p).any { "Film z B" in it && "HDR" in it } }
+            for (x in plakaty(p)) assertEquals(x.titul.nazev, if (x.titul.nazev == "Film z B") "B" else "A", x.titul.server)
+            val stejne = plakaty(p).filter { it.titul.klic == "102" }
+            assertEquals(setOf("A", "B"), stejne.map { it.titul.server }.toSet())
+            assertTrue("značka z B nesmí na film z A", popisky(p).none { "Půlnoční expres" in it && "HDR" in it })
+            na { p.finish() }
+        }
+    }
+
+    @Test fun staraObnovaNeprepiseNovyCas() {
+        videa()
+        val v = pripoj()
+        v.rady = listOf(Rada.STIHNU, Rada("rozkoukane", "", "Rozkoukané"))
+        v.stihnuDo = Stihnu.navrh(System.currentTimeMillis()) + 4 * HODINA
+        val p = otevri()
+        fun dlouhy() = plakaty(p).any { it.titul.nazev == "Láska nebeská" }
+        cekej("na dlouhý večer se vejde") { dlouhy() }
+        naKartuCasu(p)
+        domov.zdrzeni = 5_000
+        na { p.nactiNovinky() }
+        val vlevo = KeyEvent.KEYCODE_DPAD_LEFT
+        nastavCas(vlevo, vlevo, vlevo, vlevo, DOLU)
+        domov.zdrzeni = 0
+        assertTrue(popisky(p).any { it.startsWith("Stihnu do") })
+        cekej("nová nabídka") { plakaty(p).any { it.titul.nazev == "Solný zámek" } }
+        assertFalse(dlouhy())
+        val popis = na { texty(p.window.decorView) }
+        assertTrue("$popis", popis.any { it.startsWith("Vejd") })
+        klavesa(ZPET); SystemClock.sleep(1_500)
+        assertFalse("odložená nabídka je taky k novému času", dlouhy()); assertTrue(plakaty(p).any { it.titul.nazev == "Solný zámek" })
+        na { p.finish() }
+    }
+
+    @Test fun uplynulyCasSeNepotvrdi() {
+        videa()
+        val v = pripoj()
+        v.rady = listOf(Rada.STIHNU, Rada("nove", "", "Nově přidané"))
+        val p = otevri()
+        cekej("řady") { plakaty(p).isNotEmpty() }
+        naKartuCasu(p); klavesa(OK)
+        val stary = na { p.vyberCasu!!.cas }
+        Stihnu.ted = { System.currentTimeMillis() + 5 * HODINA }
+        klavesa(OK)
+        assertEquals("minulost se neuloží", 0L, v.stihnuDo); assertTrue("nabídne se nový čas", na { p.vyberCasu!!.cas } > stary + 2 * HODINA)
+        klavesa(KeyEvent.KEYCODE_DPAD_RIGHT); klavesa(KeyEvent.KEYCODE_DPAD_RIGHT); klavesa(OK)
+        assertTrue(v.stihnuDo > Stihnu.ted()); assertNull(na { p.vyberCasu })
+        cekej("filmy") { plakaty(p).any { it.titul.nazev == "Solný zámek" } }
+        klavesa(VPRAVO)
+        val film = na { p.currentFocus!! }
+        assertFalse((film as Plakat).nestihne)
+        // Čas uplyne, zatímco je film vybraný.
+        Stihnu.ted = { System.currentTimeMillis() + 15 * HODINA }
+        na { i.callActivityOnStop(p); i.callActivityOnStart(p) }
+        SystemClock.sleep(800)
+        assertSame("výběr se nehnul", film, na { p.currentFocus }); assertTrue(na { film.nestihne })
+        assertTrue(na { texty(p.window.decorView) }.any { "už ho nestihneš" in it })
+        snimek("34-nestihnes")
+        klavesa(ZPET); cekej("po návratu k lístkům zmizí") { plakaty(p).none { it.titul.nazev == "Solný zámek" } }
+        na { p.finish() }
+    }
+    private fun popisky(w: View): List<String> = listOfNotNull(w.contentDescription?.toString()) + if (w is ViewGroup) (0 until w.childCount).flatMap { popisky(w.getChildAt(it)) } else emptyList()
+    private fun popisky(p: Plocha): List<String> = na { popisky(p.window.decorView) }
+
     @Test fun obrazovkyJdouOtevrit() {
         for ((jmeno, a) in listOf("7-nastaveni" to Obrazovka::class.java, "8-aplikace" to VsechnyAplikace::class.java, "9-telefon" to PresTelefon::class.java, "10-listky" to VyberListku::class.java)) {
             val o = i.startActivitySync(Intent(c, a).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -556,6 +859,10 @@ class PlochaTest {
         @Volatile var kalendar: String? = null
         /** Jak dlouho server mlčí, než odpoví na filmy, a co pak pošle jako rozkoukané. */
         @Volatile var zdrzeni = 0L
+        /** Vlastní odpověď podle adresy a začátku stránky. Null = běžná, prázdná = chyba serveru. */
+        @Volatile var jinak: (String, Int) -> String? = { _, _ -> null }
+        /** Poslední dokoukaný film je první díl série. */
+        @Volatile var serie = false
         @Volatile var rozkoukane = listOf("Noční směna", "Poslední projekce", "Maják na konci světa", "Tiché moře", "Severní vítr")
         @Volatile var opravneni: String? = null
         // Mimo funkci odpoved: emulátor s Androidem 6 v takhle velké funkci občas ztratí právě vytvořený seznam („length of null array“).
@@ -569,11 +876,14 @@ class PlochaTest {
             val cteni = k.getInputStream().bufferedReader()
             val cesta = cteni.readLine().split(' ')[1]
             var klic: String? = null
-            while (true) { val r = cteni.readLine(); if (r.isNullOrEmpty()) break; if (r.startsWith("X-Plex-Token:")) klic = r.substringAfter(": "); if (r.startsWith("Authorization:")) opravneni = r.substringAfter(": ") }
+            var od = 0
+            while (true) { val r = cteni.readLine(); if (r.isNullOrEmpty()) break; if (r.startsWith("X-Plex-Token:")) klic = r.substringAfter(": "); if (r.startsWith("X-Plex-Container-Start:")) od = r.substringAfter(": ").toInt(); if (r.startsWith("Authorization:")) opravneni = r.substringAfter(": ") }
             cesty += cesta
             if (cesta.startsWith("/library") || cesta.startsWith("/photo")) klice += klic
-            val b = if (vypadek) ByteArray(0) else odpoved(cesta)
-            k.getOutputStream().apply { write("HTTP/1.1 ${if (vypadek) 503 else 200} X\r\nContent-Length: ${b.size}\r\nConnection: close\r\n\r\n".toByteArray()); write(b); flush() }
+            val vlastni = jinak(cesta, od)
+            val mlci = vypadek || vlastni?.isEmpty() == true
+            val b = if (mlci) ByteArray(0) else vlastni?.toByteArray() ?: odpoved(cesta)
+            k.getOutputStream().apply { write("HTTP/1.1 ${if (mlci) 503 else 200} X\r\nContent-Length: ${b.size}\r\nConnection: close\r\n\r\n".toByteArray()); write(b); flush() }
         } } catch (e: java.io.IOException) { /* konec */ } }.apply { isDaemon = true }.start() } }
 
         private fun odpoved(cesta: String): ByteArray = when {
@@ -587,6 +897,9 @@ class PlochaTest {
             cesta.startsWith("/library/onDeck") -> { val co = rozkoukane; SystemClock.sleep(zdrzeni); tituly(co, true) }
             cesta.startsWith("/library/recentlyAdded") -> tituly(FILMY_1, false)
             cesta == "/library/sections" -> """{"MediaContainer":{"Directory":[{"key":"3","type":"movie","title":"Pohádky"},{"key":"4","type":"show","title":"Dokumenty"},{"key":"5","type":"artist","title":"Hudba"}]}}""".toByteArray()
+            cesta.startsWith("/library/metadata/") -> metadata(cesta)
+            "sort=lastViewedAt" in cesta -> if (serie) dily(false) else """{"MediaContainer":{"size":0}}""".toByteArray()
+            "collection=900" in cesta -> dily(true)
             "/3/all" in cesta && "type=1" in cesta -> tituly(FILMY_2, false)
             cesta.startsWith("/panel") -> SimpleDateFormat("yyyy-MM-dd", Locale.US).let { f -> """{"dny":[{"datum":"${f.format(Date())}","svatek":["Daniel"],"udalosti":[{"cas":"","nazev":"Vynést popelnici"},{"cas":"23:50","nazev":"Rodinné kino"}]},{"datum":"${f.format(Date(System.currentTimeMillis() + 86_400_000))}","svatek":[],"udalosti":[{"cas":"17:00","nazev":"Besídka"}]}]}""".toByteArray() }
             cesta.startsWith("/library/sections/3/") -> tituly(FILMY_3, false)
@@ -597,8 +910,24 @@ class PlochaTest {
             else -> "nic".toByteArray()
         }
 
+        private fun dily(vsechny: Boolean): ByteArray {
+            val jedna = """{"ratingKey":"71","type":"movie","title":"Kletba 1","duration":6000000,"viewCount":1,"lastViewedAt":${System.currentTimeMillis() / 1000},"thumb":"/p/3","art":"/a/3"}"""
+            val dve = """{"ratingKey":"72","type":"movie","title":"Kletba 2","duration":6600000,"thumb":"/p/4","art":"/a/4"}"""
+            return """{"MediaContainer":{"Metadata":[$jedna${if (vsechny) ",$dve" else ""}]}}""".toByteArray()
+        }
+
+        /** Každý lichý film má český zvuk, druhý je v HDR. */
+        private fun metadata(cesta: String): ByteArray {
+            val filmy = cesta.substringAfter("/metadata/").substringBefore('?').split(",").joinToString(",") { k ->
+                val barvy = if (k == "2") "smpte2084" else "bt709"
+                val zvuk = if (k.toInt() % 2 == 1) "cze" else "eng"
+                """{"ratingKey":"$k","Collection":[{"filter":"collection=900","tag":"Kletba"}],"Media":[{"Part":[{"Stream":[{"streamType":1,"colorTrc":"$barvy"},{"streamType":2,"languageCode":"$zvuk"}]}]}]}"""
+            }
+            return """{"MediaContainer":{"Metadata":[$filmy]}}""".toByteArray()
+        }
+
         private fun tituly(j: List<String>, rozkoukane: Boolean) = ("""{"MediaContainer":{"Metadata":[""" + j.withIndex().joinToString(",") { (n, x) ->
-            """{"ratingKey":"${n + 1}","type":"movie","Media":[{"videoResolution":"${if (n == 1) "4k" else "1080"}"}],"title":"$x","year":${2015 + n},"duration":${6_000_000 + n * 500_000},${if (rozkoukane) "\"viewOffset\":${(n + 1) * 1_000_000}," else ""}"thumb":"/p/${if (rozkoukane) n else n + 5}","art":"/a/${if (rozkoukane) n else n + 5}","summary":"Popis: dva cizinci se jednou v noci potkají v prázdném kině a zjistí, že film na plátně vypráví o nich. Do rána musí přijít na to, jak skončí. Jenže promítač zná konec už dávno a nechce jim ho prozradit. Ve druhé polovině se vydají po stopách ztracené kopie přes celé město, od nádraží až po starý přístav, a s každou další projekcí se příběh na plátně změní. Nakonec musí vybrat, komu z nich bude patřit poslední obraz."}"""
+            """{"ratingKey":"${n + if (rozkoukane) 1 else 101}","type":"movie","Media":[{"videoResolution":"${if (n == 1) "4k" else "1080"}"}],"title":"$x","year":${2015 + n},"duration":${6_000_000 + n * 500_000},${if (rozkoukane) "\"viewOffset\":${(n + 1) * 1_000_000}," else ""}"thumb":"/p/${if (rozkoukane) n else n + 5}","art":"/a/${if (rozkoukane) n else n + 5}","summary":"Popis: dva cizinci se jednou v noci potkají v prázdném kině a zjistí, že film na plátně vypráví o nich. Do rána musí přijít na to, jak skončí. Jenže promítač zná konec už dávno a nechce jim ho prozradit. Ve druhé polovině se vydají po stopách ztracené kopie přes celé město, od nádraží až po starý přístav, a s každou další projekcí se příběh na plátně změní. Nakonec musí vybrat, komu z nich bude patřit poslední obraz."}"""
         } + "]}}").toByteArray()
 
         /** Vymyšlené plakáty: přechod a velké písmeno, aby bylo na snímku vidět rozložení. */

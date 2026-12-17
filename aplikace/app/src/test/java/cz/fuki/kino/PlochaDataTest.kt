@@ -104,7 +104,7 @@ class PlochaDataTest {
         assertEquals(21.0, t("""{"teplota":21}""")!!, 0.0)
         for (s in listOf("{}", """{"teplota":null}""", """{"teplota":850}""", """{"teplota":5,"kdy":${ted - 7 * 3_600_000}}""")) assertNull(s, t(s))
         assertEquals("−3,4 °C venku", Cidlo.slovy(-3.44))
-        assertEquals("3,4 °C venku  zataženo  •  dnes −1 až 5 °C", Pocasi.Stav(4, -1, 5, "zataženo").sCidlem(3.4))
+        assertEquals("3,4 °C venku  •  zataženo  •  dnes −1 až 5 °C", Pocasi.Stav(4, -1, 5, "zataženo").sCidlem(3.4))
     }
 
     @Test fun kdyVratitPlochuPresProjectivy() {
@@ -251,5 +251,73 @@ class PlochaDataTest {
         for (s in listOf("""{"dny":[null]}""", """{"dny":[]}""", "{}", "", "<html>", json.dropLast(3), json.replace("12-17", "12-10"), json.replace(""""Úklid"""", "null"), json.replace(""""cas":""""", """"cas":5"""), json.replace("[{\"cas\"", "[null,{\"cas\""),
             "BEGIN:VCALENDAR\nEND:VEVENT\nBEGIN:VEVENT\nEND:VCALENDAR", "BEGIN:VCALENDAR2\nEND:VCALENDAR2", "BEGIN:VCALENDAR\nBEGIN:VEVENT\nEND:VCALENDAR\nEND:VEVENT", "BEGIN:VCALENDAR\nBEGIN:VEVENT\nBEGIN:VEVENT\nEND:VEVENT\nEND:VEVENT\nEND:VCALENDAR",
             "BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:bez začátku\nEND:VEVENT\nEND:VCALENDAR", "$ical<html>", "BEGIN:VCALENDAR", ical.substringBefore("END:VEVENT"), ical.replace("END:VCALENDAR", ""), ical.replace("END:VEVENT\r\n", ""))) assertThrows(s, Exception::class.java) { Dnes.over(s, ted) }
+    }
+
+    @Test fun stihnuDoCasu() {
+        val h = 3_600_000L
+        val ted = 1_000_000 * h + 7 * 60_000
+        assertEquals("za dvě hodiny na celou čtvrthodinu", 1_000_002 * h + 15 * 60_000, Stihnu.navrh(ted))
+        assertEquals("nejdřív za půl hodiny", 1_000_000 * h + 45 * 60_000, Stihnu.posun(Stihnu.navrh(ted), -5 * h, ted))
+        assertTrue(Stihnu.posun(Stihnu.navrh(ted), 50 * h, ted) <= ted + 12 * h)
+        val t = film(1).copy(doKonce = 90 * 60_000)
+        assertTrue(Stihnu.vejdeSe(t, ted + 90 * 60_000, ted)); assertFalse(Stihnu.vejdeSe(t, ted + 90 * 60_000 - 1, ted))
+        assertFalse("bez délky se nehádá", Stihnu.vejdeSe(film(2), ted + 9 * h, ted))
+        assertEquals(listOf("Vejde se 1 film", "Vejdou se 3 filmy", "Vejde se 12 filmů"), listOf(1, 3, 12).map(Stihnu::kolik))
+    }
+
+    @Test fun radaStihnuNezakryjeVypadek() {
+        var hledal = 0
+        val r = listOf(Rada.STIHNU, Rada("nove", "", "Nové"))
+        Plex.sNahradnim(r, { if (it.druh == "stihnu") emptyList() else null }) { hledal++; false }
+        assertEquals(1, hledal)
+        assertTrue("samotná karta s časem na plochu nepatří", Plex.sloucit(listOf(r[0] to emptyList(), r[1] to null), emptyList(), true).isEmpty())
+        assertEquals("s filmy zůstane i prázdná", 2, Plex.sloucit(listOf(r[0] to emptyList(), r[1] to listOf(film(1))), emptyList(), true).size)
+        // Nic rozkoukaného není výpadek. A karta, která už na ploše je, při výpadku nezmizí.
+        val dve = listOf(Rada("rozkoukane", "", "Rozkoukané"), Rada.STIHNU)
+        val bezFilmu = Plex.sloucit(listOf(dve[0] to emptyList(), dve[1] to emptyList()), emptyList(), true)
+        assertEquals(listOf("stihnu"), bezFilmu.map { it.first.druh })
+        assertEquals(listOf("stihnu"), Plex.sloucit(listOf(dve[0] to null, dve[1] to null), bezFilmu, true).map { it.first.druh })
+        assertTrue("u jiného účtu ano", Plex.sloucit(listOf(dve[0] to null, dve[1] to null), bezFilmu, false).isEmpty())
+        // Kdo jinou řadu nechce, o kartu s časem nepřijde: bez času, po jeho vypršení, ani při výpadku.
+        val sama = listOf(Rada.STIHNU)
+        hledal = 0
+        assertEquals(1, Plex.sloucit(Plex.sNahradnim(sama, { emptyList() }) { hledal++; true }, emptyList(), true).size)
+        assertEquals("bez času se server nehledá", 0, hledal)
+        assertEquals(1, Plex.sloucit(Plex.sNahradnim(sama, { null }) { hledal++; false }, emptyList(), true).size)
+        assertEquals("s časem a bez odpovědi ano", 1, hledal)
+        assertEquals("v prosinci taky", listOf("stihnu"), Plex.sloucit(listOf(Rada("vanoce", "", "Vánoční filmy") to emptyList(), r[0] to emptyList()), emptyList(), true).map { it.first.druh })
+        assertEquals(listOf("stihnu", "nove"), Rada.seznam(JSONArray(r.map { it.json() } + r[0].json())).map { it.druh })
+    }
+
+    @Test fun ceskyZvukAHdr() {
+        fun z(stopy: String) = Plex.prectiZnacky(JSONObject("""{"Media":[{"Part":[{"Stream":[{"streamType":1},$stopy]}]}]}"""))!!
+        for (s in listOf(""""languageCode":"cze"""", """"languageCode":"ces"""", """"languageTag":"cs"""", """"languageTag":"cs-CZ"""", """"title":"CZ Dabing 5.1"""", """"languageCode":"und","title":"Český dabing"""")) assertTrue(s, z("""{"streamType":2,$s}""").cz)
+        for (s in listOf(""""languageCode":"eng"""", """"languageCode":"slo","title":"Slovak"""", """"title":"DTS 5.1"""", """"languageCode":"eng","title":"CZ komentář" """)) assertFalse(s, z("""{"streamType":2,$s}""").cz)
+        assertFalse("české titulky nejsou zvuk", z("""{"streamType":3,"languageCode":"cze"}""").cz)
+        for (s in listOf(""""colorTrc":"smpte2084"""", """"colorTrc":"arib-std-b67"""", """"DOVIPresent":true""", """"DOVIPresent":1""")) assertTrue(s, z("""{"streamType":1,$s}""").hdr)
+        assertFalse(z("""{"streamType":1,"colorTrc":"bt709"}""").hdr)
+        assertEquals("seriál soubor nemá", Znacky(false, false), Plex.prectiZnacky(JSONObject("""{"type":"show"}""")))
+        for (x in listOf("{}", """{"type":"movie","Media":[{"Part":[{}]}]}""", """{"type":"movie","Media":[{"Part":[{"Stream":[]}]}]}""")) assertNull("bez stop se neví: $x", Plex.prectiZnacky(JSONObject(x)))
+    }
+
+    @Test fun dalsiDilSerie() {
+        fun f(k: Int, videl: Int = 0, od: Int = 0) = """{"ratingKey":"$k","title":"Díl $k","viewCount":$videl,"viewOffset":$od}"""
+        fun dal(klic: String, vararg f: String) = Plex.dalsiDil(JSONArray("[${f.joinToString(",")}]"), klic)?.getString("ratingKey")
+        assertEquals("2", dal("1", f(1, 1), f(2), f(3))); assertEquals("už viděný přeskočí", "4", dal("1", f(1, 2), f(2, 1), f(3, 1), f(4)))
+        assertNull("předchozí nevnucuje", dal("3", f(1), f(2), f(3, 1))); assertEquals("rozkoukaný už v řadě je", "3", dal("1", f(1, 1), f(2, 0, 500), f(3)))
+        assertNull(dal("9", f(1, 1), f(2)))
+        assertEquals(listOf("12" to "Série", "34" to "B"), Plex.kolekce(JSONObject("""{"Collection":[{"id":5,"filter":"collection=12","tag":"Série"},{"id":34,"tag":"B"},{"tag":"bez čísla"}]}""")))
+        val rozkoukane = listOf(film(1).copy(naposledy = 300), film(2).copy(naposledy = 100))
+        assertEquals(listOf("1", "7", "2"), Plex.vlozDalsi(rozkoukane, listOf(film(7).copy(naposledy = 200))).map { it.klic })
+        assertEquals(listOf("1", "2", "7"), Plex.vlozDalsi(rozkoukane, listOf(film(7).copy(naposledy = 50), film(2).copy(naposledy = 900))).map { it.klic })
+    }
+
+    /** Nález z kontroly PR #21: velikost stránky není velikost kolekce. */
+    @Test fun serieSeCteCela() {
+        fun kolekce(celkem: Int, strana: Int) = { od: Int -> JSONObject().put("MediaContainer", JSONObject().put("totalSize", celkem).put("offset", od).put("Metadata", JSONArray((od until minOf(od + strana, celkem)).map { JSONObject().put("ratingKey", "$it") }))) }
+        assertNull("téma, ne série", Plex.serie(kolekce(100, 10)))
+        assertEquals(3, Plex.serie(kolekce(3, 2))!!.length()); assertEquals(20, Plex.serie(kolekce(20, 50))!!.length())
+        assertNull(Plex.serie(kolekce(1, 50))); assertNull(Plex.serie(kolekce(21, 50)))
+        assertThrows("nedočtená kolekce není malá série", java.io.IOException::class.java) { Plex.serie { od -> kolekce(3, 2)(if (od == 0) 0 else 9).also { it.getJSONObject("MediaContainer").put("offset", od) } } }
     }
 }

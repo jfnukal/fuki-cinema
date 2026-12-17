@@ -38,7 +38,7 @@ class Pocasi(private val sit: Sit, private val api: String = "https://api.open-m
         private val den get() = "$slovy  •  dnes ${min.toString().replace('-', '−')} až ${stupne(max)}"
         override fun toString() = "${stupne(ted)}  $den"
         /** Skutečná teplota z vlastního teploměru místo předpovědi. */
-        fun sCidlem(teplota: Double) = "${Cidlo.slovy(teplota)}  $den"
+        fun sCidlem(teplota: Double) = "${Cidlo.slovy(teplota)}  •  $den"
         private fun stupne(t: Int) = "${t.toString().replace('-', '−')} °C"
     }
 
