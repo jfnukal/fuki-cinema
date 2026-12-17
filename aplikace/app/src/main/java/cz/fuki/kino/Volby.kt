@@ -66,10 +66,10 @@ class Volby(c: Context) {
     /** Poslední server, na který se povedlo připojit. */
     var plexServer: String by Text("plexServer")
 
-    /** Po kolika minutách se na ploše střídají videa. 0 = až dohraje. */
+    /** Po kolika vteřinách se na ploše střídají videa. 0 = až dohraje. Verze do 0.32 ukládaly minuty. */
     var stridani: Int
-        get() = p.getInt("stridani", 5)
-        set(v) = p.edit().putInt("stridani", v.coerceIn(0, 60)).apply()
+        get() = p.getInt("stridaniS", p.getInt("stridani", 5) * 60)
+        set(v) = p.edit().putInt("stridaniS", if (v <= 0) 0 else v.coerceIn(5, 3_600)).apply()
 
     /** Po kolika minutách bez ovladače zůstane jen video a hodiny. 0 = nikdy. */
     var klid: Int

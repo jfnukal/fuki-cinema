@@ -37,9 +37,9 @@ label{display:block;margin:16px 0 6px}.prep{display:flex;align-items:center;gap:
 <button id="kalSmaz" hidden>Odpojit kalendář</button>
 
 <h2>Video na pozadí</h2>
-<label for="stridani">Střídat videa</label><select id="stridani"><option value="0">až dohrají</option><option value="1">po 1 minutě</option><option value="3">po 3 minutách</option><option value="5">po 5 minutách</option><option value="10">po 10 minutách</option><option value="30">po 30 minutách</option><option value="60">po hodině</option></select>
+<label for="stridani">Střídat videa</label><select id="stridani"><option value="0">až dohrají</option><option value="10">po 10 sekundách</option><option value="20">po 20 sekundách</option><option value="30">po 30 sekundách</option><option value="60">po 1 minutě</option><option value="180">po 3 minutách</option><option value="300">po 5 minutách</option><option value="600">po 10 minutách</option><option value="1800">po 30 minutách</option><option value="3600">po hodině</option></select>
 <label for="klid">Schovat lístky, když nikdo nesahá na ovladač</label><select id="klid"><option value="0">nikdy</option><option value="1">po 1 minutě</option><option value="3">po 3 minutách</option><option value="5">po 5 minutách</option><option value="10">po 10 minutách</option></select>
-<div class="prep"><input type="checkbox" id="podleKarty"><label for="podleKarty" style="margin:0">Měnit video podle vybraného lístku</label></div>
+<div class="prep"><input type="checkbox" id="podleKarty"><label for="podleKarty" style="margin:0">Vybraný lístek hned pustí svoje video</label></div>
 
 <div id="dole"><button id="uloz">Uložit do projektoru</button><span id="zprava" role="status"></span></div>
 <script src="sifra.js"></script>
@@ -62,7 +62,7 @@ function kresli(){radky('listky',L,'Jméno lístku',24,co,kresli);
  const v=[['','Vyber…'],['hdmi|1|HDMI 1','Vstup HDMI 1'],['hdmi|2|HDMI 2','Vstup HDMI 2'],['hdmi|3|HDMI 3','Vstup HDMI 3'],['vse||Aplikace','Všechny aplikace'],['nastaveni||Nastavení','Nastavení Fuki Kino'],...A.map(a=>['app|'+a.balicek+'|'+a.jmeno,a.jmeno])];
  $('pridej').replaceChildren(...v.map(([k,t])=>new Option(t,k)))}
 function ukaz(s){L=s.listky;A=s.aplikace;R=s.rady;kresli();kresliRady();$('cidTed').textContent=s.cidlo?'Teploměr je připojený. Nový odkaz ho nahradí.':'Když ho připojíš, ukáže se skutečná teplota místo předpovědi.';$('cidSmaz').hidden=!s.cidlo;$('cidlo').value='';$('mestoTed').textContent=s.mesto?'Teď: '+s.mesto:'Zatím není vybrané žádné město.';$('kalTed').textContent=s.kalendar?'Kalendář je připojený. Nový odkaz ho nahradí.':'Na ploše se ukáže, co rodinu dnes čeká.';$('kalSmaz').hidden=!s.kalendar;$('kalendar').value='';
- for(const k of['stridani','klid']){if(![...$(k).options].some(o=>o.value==s[k]))$(k).add(new Option('po '+s[k]+' min',s[k]));$(k).value=s[k]}$('podleKarty').checked=s.podleKarty}
+ for(const k of['stridani','klid']){if(![...$(k).options].some(o=>o.value==s[k]))$(k).add(new Option('po '+s[k]+(k=='klid'?' min':' s'),s[k]));$(k).value=s[k]}$('podleKarty').checked=s.podleKarty}
 async function posli(o){$('zprava').textContent='Ukládám…';try{const n=await zeptej({co:'uloz',data:o});M=null;ukaz(n);$('mesta').replaceChildren();$('zprava').textContent='Uloženo.'}catch(e){$('zprava').textContent=e.message}}
 $('pridej').onchange=e=>{const[druh,cil,jmeno]=e.target.value.split('|');if(druh){L.push({druh,cil,jmeno:jmeno.slice(0,24),obrazek:OBR[jmeno]||(/youtube|smarttube/i.test(cil+jmeno)?'youtube':'')});kresli()}};
 $('pridejRadu').onchange=e=>{if(e.target.value){R.push(JSON.parse(e.target.value));kresliRady()}};

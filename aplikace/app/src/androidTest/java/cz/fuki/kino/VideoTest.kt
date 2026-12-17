@@ -22,9 +22,14 @@ class VideoTest {
         val p = i.startActivitySync(Intent(c, Plocha::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as Plocha
         fun hraje(): String? { var v: String? = null; i.runOnMainSync { v = p.video.hraje?.let { Video.popis(it.lastPathSegment!!) } }; return v }
         fun cekej(co: String, s: Int = 12) { val k = SystemClock.uptimeMillis() + s * 1000; while (hraje() != co) { assertTrue("ceka $co, hraje ${hraje()}", SystemClock.uptimeMillis() < k); SystemClock.sleep(100) }; android.util.Log.w("FukiKino", "hraje $co") }
-        cekej("Kinosal"); i.sendKeyDownUpSync(22); cekej("Tunel")
-        SystemClock.sleep(5000); assertEquals("video listku se opakuje", "Tunel", hraje())
-        i.sendKeyDownUpSync(22); cekej("More"); cekej("Dest"); cekej("More") // vadne se preskoci
+        // Poradi: More, Dest, Kinosal, Tunel, (Vadne). Listky: Plex=Kinosal, Xbox=Tunel, Aplikace a Nastaveni nic.
+        cekej("Kinosal"); cekej("Tunel"); cekej("More"); cekej("Dest"); cekej("Kinosal")
+        i.sendKeyDownUpSync(22); cekej("Tunel"); cekej("More")
+        val pred = hraje(); i.sendKeyDownUpSync(22); SystemClock.sleep(900); assertTrue("listek bez videa nic neprerusi", hraje() == pred || hraje() == "Dest" || hraje() == null)
+        cekej("Dest"); cekej("Kinosal")
+        i.runOnMainSync { p.video.stridani = 10 }; cekej("Kinosal"); val od = SystemClock.uptimeMillis()
+        SystemClock.sleep(7000); assertEquals("kratke video se 10 s opakuje", "Kinosal", hraje()); cekej("Tunel", 8)
+        val po = SystemClock.uptimeMillis() - od; android.util.Log.w("FukiKino", "zmena po $po ms"); assertTrue("$po", po in 8000..14000)
         i.startActivitySync(Intent(c, Obrazovka::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); SystemClock.sleep(2500); assertNull("na pozadi nehraje", hraje())
         i.runOnMainSync { p.finish() }
     }

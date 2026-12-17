@@ -160,7 +160,7 @@ class Plocha : Activity() {
         Domu.spusteno = 0
         nakresliListky()
         video.stridani = volby.stridani
-        video.nastav(Kino.pozadi(this))
+        video.nastav(Kino.videa(this))
         // První výběr a návrat z jiné aplikace nehlásí změnu výběru, video k lístku by se nepustilo.
         listky.post { if (currentFocus == null) listky.getChildAt(0)?.requestFocusFromTouch(); currentFocus?.let(::vybrano) }
         tik.run()
@@ -253,7 +253,7 @@ class Plocha : Activity() {
                 // Řada, která se teď nenačetla, zůstane, jaká byla.
                 runOnUiThread { ukazTituly(t.map { (x, n) -> x to (n ?: ukazaneTituly.firstOrNull { it.first == x }?.second.orEmpty()) }.filter { it.second.isNotEmpty() }) }
             } else runOnUiThread { ukazTituly(emptyList()) }
-            val videa = Kino.pozadi(this)
+            val videa = Kino.videa(this)
             runOnUiThread { video.nastav(videa) }
         }
     }

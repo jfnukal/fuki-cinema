@@ -115,6 +115,13 @@ class PlochaDataTest {
         assertFalse("dávný stisk", Domu.vratit(20_000, 10_000, 0))
     }
 
+    @Test fun poPoslednimVideuZasePrvni() {
+        val v = listOf("Dest", "Kinosal", "More", "Tunel")
+        assertEquals(listOf("Tunel", "Dest", "Kinosal", "More", "Tunel"), generateSequence("More") { VideoPozadi.poNem(v, it) }.drop(1).take(5).toList())
+        assertEquals("co v seznamu není, začne od začátku", "Dest", VideoPozadi.poNem(v, "Zkouska"))
+        assertNull(VideoPozadi.poNem(emptyList(), "Dest"))
+    }
+
     @Test fun znacka4k() {
         fun f(media: String) = Plex.precti(JSONObject("""{"MediaContainer":{"Metadata":[{"ratingKey":"1","type":"movie","title":"F"$media}]}}""")).single().ve4k
         assertTrue(f(""","Media":[{"videoResolution":"1080"},{"videoResolution":"4k"}]"""))
