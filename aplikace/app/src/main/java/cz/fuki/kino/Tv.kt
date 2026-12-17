@@ -3,7 +3,13 @@ package cz.fuki.kino
 import android.content.Context
 import org.json.JSONException
 import org.json.JSONObject
+import androidx.annotation.OptIn
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.util.Log
+import androidx.media3.common.util.UnstableApi
 import java.io.IOException
+import java.net.HttpURLConnection
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Živé vysílání ČT. Aplikace zná jen označení stanice. Adresu vysílání si vyžádá, až když ji chce pustit:
@@ -29,10 +35,42 @@ internal object Tv {
     /** Zkoušky dosazují vlastní zdroj, na internet nesahají. */
     @Volatile internal var zdroj: ((Stanice) -> Vysilani)? = null
 
+    /** Kolik dotazů na ČT právě běží. */
+    val aktivnich = AtomicInteger()
+
+    /** Jeden dotaz na ČT ve vlastním vlákně. Jde zrušit, aby po přepnutí nebo odchodu nezůstalo viset spojení. */
+    class Dotaz {
+        @Volatile private var spojeni: HttpURLConnection? = null
+        @Volatile private var vlakno: Thread? = null
+        @Volatile var zruseny = false
+            private set
+
+        fun spust(co: () -> Unit) { vlakno = Thread { aktivnich.incrementAndGet(); try { co() } finally { aktivnich.decrementAndGet() } }.also { it.start() } }
+        internal fun drz(s: HttpURLConnection) { spojeni = s; if (zruseny) s.disconnect() }
+        /** Zavření spojení je práce se sítí, na hlavní vlákno nepatří. */
+        fun zrus() { zruseny = true; vlakno?.interrupt(); spojeni?.let { s -> Thread { s.disconnect() }.start() } }
+    }
+
     /** Ptá se po síti, nevolat z hlavního vlákna. */
-    fun vysilani(c: Context, s: Stanice): Vysilani = zdroj?.let { it(s) } ?: try {
-        rozbor(Kino.sit(c).data(KDE + s.id + JAK, nejvys = 200_000).toString(Charsets.UTF_8))
+    fun vysilani(c: Context, s: Stanice, d: Dotaz? = null): Vysilani = zdroj?.let { it(s) } ?: try {
+        rozbor(Kino.sit(c).data(KDE + s.id + JAK, cekej = 10_000, nejvys = 200_000, drz = { d?.drz(it) }).toString(Charsets.UTF_8))
     } catch (e: NenalezenoException) { throw NejdeException("ČT stanici ${s.jmeno} pod tímhle označením nezná") }
+
+    /**
+     * Media3 píše do záznamu Androidu celé výjimky a v nich bývá adresa, třeba řádek vadného seznamu vysílání.
+     * Od téhle chvíle se z něj do záznamu dostane jen to, odkud chyba je a jakého je druhu. Text zprávy nikdy.
+     */
+    @OptIn(UnstableApi::class)
+    fun bezpecnyZaznam() = Log.setLogger(object : Log.Logger {
+        override fun d(tag: String, message: String, throwable: Throwable?) = Unit
+        override fun i(tag: String, message: String, throwable: Throwable?) = Unit
+        override fun w(tag: String, message: String, throwable: Throwable?) = zapis(tag, throwable)
+        override fun e(tag: String, message: String, throwable: Throwable?) = zapis(tag, throwable)
+        private fun zapis(tag: String, t: Throwable?) {
+            val druh = generateSequence(t) { it.cause }.take(4).joinToString(" < ") { (it as? PlaybackException)?.errorCodeName ?: it.javaClass.simpleName }
+            android.util.Log.w("FukiKino", "přehrávač vysílání: $tag $druh")
+        }
+    })
 
     fun rozbor(odpoved: String): Vysilani {
         val adresy = try { JSONObject(odpoved).optJSONObject("streamUrls") } catch (e: JSONException) { null }
