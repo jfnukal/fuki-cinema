@@ -16,7 +16,7 @@ import java.util.concurrent.TimeUnit
  * Vadné video se přeskočí, výměna jde přes tmavé pozadí. Zvuk hraje, jen když ho video má a Fuki je u lístků, viz [ticho].
  */
 class VideoPozadi(c: Context) : FrameLayout(c), SurfaceHolder.Callback {
-    private val platno = SurfaceView(c)
+    internal val platno = SurfaceView(c)
     private val tma = View(c).apply { setBackgroundResource(R.drawable.nahradni) }
     private val hodiny = Handler(Looper.getMainLooper())
     internal var prehravac: Prehravac? = null
@@ -54,7 +54,7 @@ class VideoPozadi(c: Context) : FrameLayout(c), SurfaceHolder.Callback {
         set(v) {
             if (field == v) return
             field = v
-            if (v) { hodiny.removeCallbacksAndMessages(null); tma.animate().cancel(); tma.alpha = 1f; zavri() } else otevri(hrajeUri ?: scena ?: videa.firstOrNull())
+            if (v) { hodiny.removeCallbacksAndMessages(null); tma.animate().cancel(); tma.alpha = 1f; zavri() } else otevri(coHrat())
         }
 
     private fun znovu() { if (prehravac != null) { tma.alpha = 1f; otevri(hrajeUri) } }
@@ -71,6 +71,8 @@ class VideoPozadi(c: Context) : FrameLayout(c), SurfaceHolder.Callback {
     fun nastav(v: List<Uri>) {
         if (v == videa) return
         videa = v; vadnych = 0
+        // Video k lístku patřilo ke starému seznamu. Jestli ještě existuje, plocha ho při výběru lístku nahlásí znovu.
+        scena = null
         pust(v.firstOrNull { it == hrajeUri } ?: v.firstOrNull { jmeno(it) == jmeno(hrajeUri) } ?: v.firstOrNull())
     }
 
@@ -80,6 +82,9 @@ class VideoPozadi(c: Context) : FrameLayout(c), SurfaceHolder.Callback {
         scena = v
         if (v != null) pust(v)
     }
+
+    /** Co pustit po probuzení nebo s novým plátnem. Jen to, co se ještě hrát smí: video ze seznamu nebo platné video lístku. */
+    private fun coHrat(): Uri? = listOfNotNull(hrajeUri, scena).firstOrNull { it in videa || it == scena } ?: videa.firstOrNull()
 
     private fun jmeno(u: Uri?) = u?.lastPathSegment?.let(Video::popis)
     private fun nasledujici(): Uri? = poNem(videa, hrajeUri)
@@ -167,7 +172,7 @@ class VideoPozadi(c: Context) : FrameLayout(c), SurfaceHolder.Callback {
         ladeni?.cancel(); zneplatni(); prehravac?.konec(); prehravac = null
     }
 
-    override fun surfaceCreated(h: SurfaceHolder) { hotovePlatno = true; tma.alpha = 1f; otevri(hrajeUri ?: scena ?: videa.firstOrNull()) }
+    override fun surfaceCreated(h: SurfaceHolder) { hotovePlatno = true; tma.alpha = 1f; otevri(coHrat()) }
     override fun surfaceChanged(h: SurfaceHolder, f: Int, s: Int, v: Int) = Unit
     override fun surfaceDestroyed(h: SurfaceHolder) { hotovePlatno = false; hodiny.removeCallbacksAndMessages(null); zavri() }
 

@@ -483,6 +483,30 @@ class PlochaTest {
         na { p.finish() }
     }
 
+    /** Nález z druhého kola kontroly PR #23: video vybrané přes lístek se po odebrání nesmí vrátit při probuzení ani s novým plátnem. */
+    @Test fun probuzeniNepustiOdebraneVideoListku() {
+        videa("More")
+        val vse = nahradni { it.u.pripraveno(); it.u.videt() }
+        val p = otevri()
+        val a = Kino.naPlochu(c).first()
+        // Jednou se zhasne hned (přechod do tmy se nedokončí), podruhé až po něm.
+        for (hned in listOf(true, false)) {
+            na { p.video.nastav(listOf(a)) }
+            cekej("hraje, hned: $hned") { hraje(p) == "More" }
+            na { p.video.scena(a); p.video.nastav(emptyList()); if (hned) p.video.stoji = true }
+            SystemClock.sleep(800)
+            na { p.video.stoji = true }
+            val pred = vse.size
+            na { p.video.stoji = false }
+            SystemClock.sleep(1_500)
+            assertEquals("probuzení nic nevytvořilo, hned: $hned", pred, vse.size); assertNull(na { p.video.prehravac })
+            na { p.video.surfaceCreated(p.video.platno.holder) }
+            SystemClock.sleep(500)
+            assertEquals("nové plátno taky ne, hned: $hned", pred, vse.size); assertNull(na { p.video.prehravac })
+        }
+        na { p.finish() }
+    }
+
     /** Fuki: „Ať furt nejede jen video do nekonečna na pozadí.“ */
     @Test fun poDlouheDobeZhasne() {
         klip()
