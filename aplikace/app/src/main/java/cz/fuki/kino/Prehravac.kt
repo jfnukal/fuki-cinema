@@ -75,7 +75,7 @@ internal class PlynulyPrehravac(private val c: Context, private val v: Uri, plat
                 if (s == Player.STATE_ENDED) { konecZvuku(); u.dohralo() }
             }
             override fun onRenderedFirstFrame() = u.videt()
-            override fun onPlayerError(e: PlaybackException) = u.chyba(false)
+            override fun onPlayerError(e: PlaybackException) { android.util.Log.w("FukiKino", "plynulý přehrávač: ${e.errorCodeName}"); u.chyba(false) }
         })
         p.setVideoSurface(platno)
         p.playWhenReady = true
@@ -140,7 +140,7 @@ internal class ZakladniPrehravac(c: Context, v: Uri, platno: SurfaceHolder, u: P
             p.setOnPreparedListener { it.setVideoScalingMode(MediaPlayer.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING); u.pripraveno(); it.start() }
             p.setOnInfoListener { _, co, _ -> if (co == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) u.videt(); false }
             p.setOnCompletionListener { u.dohralo() }
-            p.setOnErrorListener { _, co, _ -> u.chyba(co == MediaPlayer.MEDIA_ERROR_SERVER_DIED); true }
+            p.setOnErrorListener { _, co, proc -> android.util.Log.w("FukiKino", "přehrávač Androidu: $co, $proc"); u.chyba(co == MediaPlayer.MEDIA_ERROR_SERVER_DIED); true }
             p.prepareAsync()
         } catch (e: Exception) {
             // Až bude hotový i ten, kdo přehrávač vyrábí.
