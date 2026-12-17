@@ -227,12 +227,12 @@ class Plocha : Activity() {
         obsah.animate().translationY(-s * vyska.toFloat()).setDuration(320).start()
     }
 
-    /** Na obrazovku se vejdou dvě řady. Vybraná je vždy celá, ty nad ní by ležely přes popis filmu, proto zmizí. */
+    /** Na obrazovku se vejdou dvě řady. Vybraná je vždy celá, ty nad ní by ležely přes popis filmu a ty pod ní by dole vykukovaly, proto zmizí. */
     private fun naRadu(i: Int, hned: Boolean = false) {
         val prvni = minOf(i, rady.childCount - 2).coerceAtLeast(0)
         val posun = -prvni * v.px(RADA).toFloat()
         if (hned) rady.translationY = posun else rady.animate().translationY(posun).setDuration(220).start()
-        for (n in 0 until rady.childCount) (if (n < prvni) 0f else 1f).let { a -> rady.getChildAt(n).run { if (hned) alpha = a else animate().alpha(a).setDuration(180).start() } }
+        for (n in 0 until rady.childCount) (if (n in prvni..prvni + 1) 1f else 0f).let { a -> rady.getChildAt(n).run { if (hned) alpha = a else animate().alpha(a).setDuration(180).start() } }
     }
 
     // ---- data zvenku: co se nepovede, to nechá na ploše poslední stav ----
