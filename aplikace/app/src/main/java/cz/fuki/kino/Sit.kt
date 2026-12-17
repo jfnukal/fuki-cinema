@@ -2,6 +2,7 @@ package cz.fuki.kino
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -12,11 +13,13 @@ import java.security.MessageDigest
 import java.security.cert.CertificateException
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
+import javax.net.ssl.HostnameVerifier
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLContext
 import javax.net.ssl.TrustManagerFactory
 import javax.net.ssl.X509TrustManager
 
+class NeprihlasenException : IOException("Přihlášení už neplatí")
 class NenalezenoException(url: String) : IOException("Nenalezeno: $url")
 
 /** Bez přihlášení dovolí GitHub z jedné domácnosti 60 dotazů za hodinu. */
@@ -35,11 +38,37 @@ class Sit(korenyPem: String, iSystemove: Boolean = true) {
         socketFactory
     }
 
-    fun text(url: String, prijmi: String = "application/vnd.github+json"): String {
+    fun text(url: String, prijmi: String = "application/vnd.github+json"): String = data(url, prijmi).toString(Charsets.UTF_8)
+
+    /**
+     * Malá odpověď do paměti. [post] = odeslat místo číst. [jakoServer] = připojit se na IP adresu v [url],
+     * ale certifikát musí patřit tomuhle jménu. Kontrola se tím neoslabuje, jen se obejde DNS v domácím routeru.
+     */
+    fun data(url: String, prijmi: String = "application/json", hlavicky: Map<String, String> = emptyMap(), post: Boolean = false,
+             jakoServer: String? = null, cekej: Int = 20_000, nejvys: Int = 8_000_000): ByteArray {
         val s = otevri(url, prijmi)
         try {
+            s.connectTimeout = cekej
+            hlavicky.forEach { (k, v) -> s.setRequestProperty(k, v) }
+            if (jakoServer != null) {
+                val h = s as? HttpsURLConnection ?: throw IOException("Nezabezpečené spojení")
+                h.hostnameVerifier = HostnameVerifier { _, spojeni -> HttpsURLConnection.getDefaultHostnameVerifier().verify(jakoServer, spojeni) }
+            }
+            // Přihlašovací údaje v hlavičkách nesmějí odejít na jiný server.
+            if (hlavicky.isNotEmpty()) s.instanceFollowRedirects = false
+            if (post) { s.requestMethod = "POST"; s.doOutput = true; s.setFixedLengthStreamingMode(0); s.outputStream.close() }
             over(s, url)
-            return s.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
+            return s.inputStream.use { dovnitr ->
+                val ven = ByteArrayOutputStream()
+                val b = ByteArray(16 * 1024)
+                while (true) {
+                    val n = dovnitr.read(b)
+                    if (n < 0) break
+                    ven.write(b, 0, n)
+                    if (ven.size() > nejvys) throw IOException("Odpověď je moc velká")
+                }
+                ven.toByteArray()
+            }
         } finally { s.disconnect() }
     }
 
@@ -117,6 +146,7 @@ class Sit(korenyPem: String, iSystemove: Boolean = true) {
     private fun over(s: HttpURLConnection, url: String) {
         val kod = s.responseCode
         if (kod == 404) throw NenalezenoException(url)
+        if (kod == 401) throw NeprihlasenException()
         if (kod == 429 || kod == 403 && s.getHeaderField("X-RateLimit-Remaining") == "0") throw LimitException(zaKolikMinut(s))
         if (kod !in 200..299) throw IOException("Server odpověděl $kod")
     }

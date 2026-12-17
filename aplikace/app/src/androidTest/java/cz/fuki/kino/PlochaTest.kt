@@ -1,0 +1,395 @@
+package cz.fuki.kino
+
+import android.app.Instrumentation
+import android.app.job.JobInfo
+import android.app.job.JobScheduler
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Shader
+import android.net.Uri
+import android.os.IBinder
+import android.os.SystemClock
+import android.util.Base64
+import android.view.KeyEvent
+import android.view.View
+import android.view.ViewGroup
+import android.widget.TextView
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import tv.projectivy.plugin.wallpaperprovider.api.Event
+import tv.projectivy.plugin.wallpaperprovider.api.IWallpaperProviderService
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.URL
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+
+/** Vlastní plocha a nastavení z telefonu na Androidu 6. Plex, počasí i kalendář nahrazuje malý server přímo v projektoru. */
+@RunWith(AndroidJUnit4::class)
+class PlochaTest {
+    private val i: Instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val c: Context = i.targetContext
+    private lateinit var domov: Domov
+
+    @Before fun cisto() {
+        for (p in listOf("volby", "pojistka", "kino")) c.getSharedPreferences(p, Context.MODE_PRIVATE).edit().clear().commit()
+        File(c.filesDir, "kalendar.ics").delete()
+        Kino.slozka(c).deleteRecursively()
+        bezKontrol(c)
+        domov = Domov(i.context)
+    }
+    companion object {
+        /** Skutečná kontrola GitHubu by zkušební videa přepsala. Místa v plánovači obsadí úlohy na zítra. */
+        fun bezKontrol(c: Context) {
+            val p = c.getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler
+            Kino.poAktualizaci(c, p)
+            p.cancelAll()
+            for (id in listOf(Kino.PRAVIDELNE, Kino.HNED)) p.schedule(JobInfo.Builder(id, ComponentName(c, Kontrola::class.java)).setMinimumLatency(TimeUnit.DAYS.toMillis(1)).build())
+        }
+    }
+
+    @After fun uklid() = domov.close()
+
+    private fun otevri(): Plocha = (i.startActivitySync(Intent(c, Plocha::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as Plocha).also { i.waitForIdleSync() }
+    private fun <T> na(co: () -> T): T { var v: T? = null; i.runOnMainSync { v = co() }; @Suppress("UNCHECKED_CAST") return v as T }
+    private fun klavesa(k: Int) { i.sendKeyDownUpSync(k); SystemClock.sleep(500) }
+    private fun vybrane(p: Plocha) = na { p.currentFocus?.contentDescription?.toString() }
+    private fun texty(v: View): List<String> = if (v is TextView) listOf(v.text.toString()) else if (v is ViewGroup && v.visibility == View.VISIBLE) (0 until v.childCount).flatMap { texty(v.getChildAt(it)) } else emptyList()
+    private fun cekej(co: String, kdy: () -> Boolean) { val k = SystemClock.uptimeMillis() + 15_000; while (!kdy()) { assertTrue(co, SystemClock.uptimeMillis() < k); SystemClock.sleep(100) } }
+
+    /** Snímky si prohlíží člověk, zkouška na nich nestojí. */
+    private fun snimek(jmeno: String) {
+        SystemClock.sleep(1_500)
+        val s = File(c.filesDir, "snimky").apply { mkdirs() }
+        try { i.uiAutomation.takeScreenshot()?.let { b -> File(s, "$jmeno.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 90, it) } } } catch (e: java.io.IOException) { /* nevadí */ }
+    }
+
+    /** Videa do projektoru, jako by je stáhla synchronizace. Obsah dodá zkouška snímků, jinak jen prázdné soubory. */
+    private fun videa(vararg jmena: String) {
+        val s = Kino.slozka(c)
+        Seznam(s).uloz(jmena.map { j ->
+            val zdroj = File("/data/local/tmp/fuki-videa/$j.mp4")
+            "$j.000000000000.mp4".also { n -> File(s, n).writeBytes(if (zdroj.canRead()) zdroj.readBytes() else j.toByteArray()) }
+        })
+    }
+    private fun karty(vararg k: Pair<String, String>) = c.getSharedPreferences("kino", Context.MODE_PRIVATE).edit().putString("karty", JSONObject(k.toMap()).toString()).commit()
+
+    @Test fun prazdnaPlochaFunguje() {
+        videa()
+        val p = otevri()
+        assertEquals("Plex", vybrane(p))
+        snimek("1-prazdna")
+        klavesa(KeyEvent.KEYCODE_DPAD_DOWN); assertEquals("bez Plexu není kam dolů", "Plex", vybrane(p))
+        repeat(6) { klavesa(KeyEvent.KEYCODE_DPAD_RIGHT) }
+        assertEquals("Nastavení", vybrane(p))
+        na { p.finish() }
+    }
+
+    @Test fun vsechnoPripojene() {
+        videa("More", "Kinosal", "Dest", "Tunel")
+        karty("complexappandroid" to "Kinosal", "hdmi3" to "Tunel")
+        val v = Volby(c)
+        v.kalendar = "${domov.adresa}/kal.ics"
+        v.mesto = "Brno"
+        v.plexKlic = "tajny-klic"
+        v.plexServer = Plex.Server("stroj", "Doma", domov.adresa, null, "serverovy-klic").json()
+        val p = otevri()
+        cekej("filmy se neukázaly") { na { texty(p.window.decorView) }.contains("Rozkoukané") }
+        val t = na { texty(p.window.decorView) }
+        assertTrue("$t", t.containsAll(listOf("Dnes", "Nově přidané", "a ještě 1")) && t.any { it.endsWith("Pizza s dětmi") })
+        fun scena(jmeno: String) = cekej("video k lístku: $jmeno") { na { p.video.scena }?.let { Video.popis(it.lastPathSegment!!) } == jmeno }
+        scena("Kinosal")
+        snimek("2-plocha")
+        klavesa(KeyEvent.KEYCODE_DPAD_RIGHT)
+        scena("Tunel")
+        snimek("3-xbox")
+        klavesa(KeyEvent.KEYCODE_DPAD_DOWN)
+        assertTrue(vybrane(p)!!, vybrane(p)!!.contains("zbývá") || vybrane(p)!!.contains("min"))
+        cekej("popis filmu") { na { texty(p.window.decorView) }.any { it.startsWith("Popis:") } }
+        SystemClock.sleep(1_500)
+        snimek("4-filmy")
+        klavesa(KeyEvent.KEYCODE_DPAD_DOWN); klavesa(KeyEvent.KEYCODE_DPAD_RIGHT)
+        snimek("5-nove")
+        klavesa(KeyEvent.KEYCODE_BACK)
+        assertEquals("Zpět vede na lístky", "Plex", vybrane(p))
+        assertFalse(na { p.isFinishing })
+        assertTrue("klíč musí jít v hlavičce", domov.klice.all { it == "serverovy-klic" } && domov.klice.isNotEmpty())
+        assertTrue("klíč nesmí být v adrese", domov.cesty.none { "klic" in it })
+        na { p.finish() }
+    }
+
+    @Test fun prvniStiskVKliduJenProbudi() {
+        videa()
+        val p = otevri()
+        na { p.klid(true) }
+        snimek("6-klid")
+        klavesa(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertFalse(na { p.vKlidu })
+        assertTrue("stisk v klidu nic nespustil", na { p.hasWindowFocus() })
+        klavesa(KeyEvent.KEYCODE_DPAD_RIGHT)
+        assertNotEquals("Plex", vybrane(p))
+        na { p.finish() }
+    }
+
+    @Test fun vypadekKalendareNeniPrazdnyDen() {
+        Volby(c).kalendar = "http://127.0.0.1:1/kal.ics"
+        assertEquals("Kalendář teď neodpovídá", Dnes.nacti(c)!!.prazdno)
+        Volby(c).kalendar = "${domov.adresa}/kal.ics"
+        assertTrue(Dnes.nacti(c)!!.udalosti.isNotEmpty())
+        domov.vypadek = true
+        Dnes.nacti(c)!!.let { assertTrue(it.udalosti.isNotEmpty()); assertTrue(it.nadpis, it.nadpis.contains("kalendář z")) }
+        Volby(c).kalendar = "${domov.adresa}/jiny.ics"
+        assertTrue("události z odpojeného kalendáře nesmějí zůstat", Dnes.nacti(c)!!.udalosti.isEmpty())
+        Volby(c).kalendar = ""
+        assertNull(Dnes.nacti(c))
+    }
+
+    @Test fun rychleOtevreniAZavreniNeniPad() {
+        videa()
+        repeat(4) {
+            val p = otevri()
+            assertEquals("Plex", vybrane(p))
+            na { p.finish() }
+            cekej("zavřená") { p.isDestroyed }
+        }
+    }
+
+    @Test fun poTrechPadechSeOtevreNastaveni() {
+        assertFalse(Pojistka.spadlaOpakovane(c)); assertFalse(Pojistka.spadlaOpakovane(c))
+        assertTrue(Pojistka.spadlaOpakovane(c))
+        assertFalse("a pak se plocha zkusí znovu", Pojistka.spadlaOpakovane(c))
+        Pojistka.vporadku(c)
+        repeat(2) { assertFalse(Pojistka.spadlaOpakovane(c)) }
+    }
+
+    @Test fun scenyPodleKarty() {
+        videa("More", "Kinosal", "Tunel")
+        karty("complexappandroid" to "Kinosal", "hdmi3" to "Tunel", "neco" to "Neexistuje")
+        fun jmeno(u: Uri?) = u?.let { Video.popis(it.lastPathSegment!!) }
+        assertEquals("Kinosal", jmeno(Kino.scena(c, "com.plexapp.android", "Plex")))
+        assertEquals("Tunel", jmeno(Kino.scena(c, null, "HDMI 3")))
+        assertNull(Kino.scena(c, "neco")); assertNull(Kino.scena(c, "cizi.aplikace", "Cizí"))
+        assertEquals("běžně se střídají jen ostatní", listOf("More"), Kino.pozadi(c).map(::jmeno))
+        Volby(c).podleKarty = false
+        assertEquals(3, Kino.pozadi(c).size)
+    }
+
+    /** Stejnou cestou, jakou se ptá Projectivy: přes službu z manifestu. */
+    @Test fun projectivyDostaneVideoPodleKarty() {
+        videa("More", "Kinosal", "Tunel")
+        karty("complexappandroid" to "Kinosal", "hdmi3" to "Tunel")
+        val hotovo = CountDownLatch(1)
+        var s: IWallpaperProviderService? = null
+        val spojeni = object : ServiceConnection {
+            override fun onServiceConnected(n: ComponentName, b: IBinder) { s = IWallpaperProviderService.Stub.asInterface(b); hotovo.countDown() }
+            override fun onServiceDisconnected(n: ComponentName) = Unit
+        }
+        assertTrue(c.bindService(Intent("tv.projectivy.plugin.WALLPAPER_PROVIDER").setPackage(c.packageName), spojeni, Context.BIND_AUTO_CREATE))
+        assertTrue(hotovo.await(10, TimeUnit.SECONDS))
+        fun ptej(e: Event) = s!!.getWallpapers(e).map { it.title }
+        assertEquals("běžně jen videa, která nepatří ke kartám", listOf("More"), ptej(Event.TimeElapsed))
+        assertEquals(listOf("Kinosal"), ptej(Event.CardFocused(title = "Plex", packageName = "com.plexapp.android")))
+        assertEquals("stejná karta nic nemění", emptyList<String>(), ptej(Event.CardFocused(title = "Plex", packageName = "com.plexapp.android")))
+        assertEquals(listOf("Tunel"), ptej(Event.CardFocused(title = "HDMI 3")))
+        val vsechna = Seznam(Kino.slozka(c)).hraje().map { it.name }
+        Seznam(Kino.slozka(c)).apply { uloz(hraje().map { it.name }.filter { "More" in it }); predej(); predej(); uklid() }
+        assertEquals("obě předaná videa ke kartám úklid nechal", 3, Seznam(Kino.slozka(c)).videa().size)
+        Seznam(Kino.slozka(c)).uloz(vsechna)
+        assertEquals("cizí karta vrátí běžné video", listOf("More"), ptej(Event.CardFocused(title = "Cizí", packageName = "cizi.aplikace")))
+        assertEquals("a dál už nic nemění", emptyList<String>(), ptej(Event.CardFocused(title = "Jiná", packageName = "jina.aplikace")))
+        Volby(c).podleKarty = false
+        assertEquals("vypnuto", emptyList<String>(), ptej(Event.CardFocused(title = "HDMI 3")))
+        assertEquals(3, ptej(Event.TimeElapsed).size)
+        c.unbindService(spojeni)
+    }
+
+    @Test fun hdmiMaVzdyckyNejakouCestu() {
+        for (n in 1..4) assertTrue(Spousteni.cestyHdmi(c, n).isNotEmpty())
+        assertEquals("V emulátoru HDMI není, ale nic nespadne", "Vstup HDMI 3 se nepovedlo otevřít", Spousteni.hdmi(c, 3))
+        assertNotNull(Spousteni.aplikaci(c, "neni.tu"))
+    }
+
+    private fun http(url: String, telo: String? = null): Pair<Int, String> {
+        val s = URL(url).openConnection() as HttpURLConnection
+        s.connectTimeout = 8_000; s.readTimeout = 8_000
+        if (telo != null) { s.requestMethod = "POST"; s.doOutput = true; s.outputStream.use { it.write(telo.toByteArray()) } }
+        val k = s.responseCode
+        return k to ((if (k < 400) s.inputStream else s.errorStream)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: "")
+    }
+
+    /** Telefon: totéž, co dělá assets/telefon.html. */
+    private class Prohlizec(mistni: String) {
+        val adresa = mistni.substringBefore('#')
+        val sifra = Sifra(Base64.decode(mistni.substringAfter('#'), Base64.URL_SAFE))
+        fun zavri(dotaz: String) = sifra.zavri("dotaz", dotaz)
+        fun otevri(zavreny: String, odpoved: String) = JSONObject(sifra.otevri("odpoved " + zavreny.take(16), odpoved))
+    }
+    /** Hned po zavření i za chvíli. Viset bez odpovědi (SocketTimeoutException) telefon taky nesmí. */
+    private fun neodpovida(p: Prohlizec) = repeat(20) {
+        try { http(p.adresa); fail("po odchodu nesmí odpovídat") } catch (e: java.net.SocketTimeoutException) { throw AssertionError("telefon visí", e) } catch (e: java.io.IOException) { /* správně */ }
+        SystemClock.sleep(20)
+    }
+    private fun Prohlizec.zeptej(dotaz: String): JSONObject { val z = zavri(dotaz); val (k, o) = http(adresa, z); assertEquals(200, k); return otevri(z, o) }
+
+    @Test fun nastaveniZTelefonu() {
+        val ulozeno = AtomicInteger()
+        val t = Telefon(c, Pocasi(Kino.sit(c), domov.adresa, domov.adresa)) { ulozeno.incrementAndGet() }
+        val p = Prohlizec(t.mistni)
+        val koren = p.adresa.substringBeforeLast('/').substringBeforeLast('/')
+        assertEquals(404, http("$koren/").first)
+        assertEquals(404, http("$koren/000000000000/").first)
+        assertTrue(http(p.adresa).second.contains("<title>Fuki Kino</title>"))
+        assertTrue(http("${p.adresa}sifra.js").second.contains("var Sifra="))
+        assertEquals(listOf("Plex", "Xbox", "Aplikace", "Nastavení"), Spousteni.vychozi(emptyList()).map { it.jmeno })
+        Volby(c).apply { kalendar = "https://tajny.example/abc.ics"; plexKlic = "plexovy-klic" }
+        val stav = p.zeptej("""{"co":"stav"}""")
+        assertFalse("odkaz ani klíč se nesmí vracet", "tajny.example" in "$stav" || "plexovy-klic" in "$stav")
+        assertTrue(stav.getBoolean("kalendar"))
+        assertTrue("${p.zeptej("""{"co":"mesto","q":"Brno"}""")}".contains("49.19"))
+
+        val po = p.zeptej("""{"co":"uloz","data":{"listky":[{"druh":"hdmi","cil":"3","jmeno":"Xbox Dětský","obrazek":"xbox"}],"mesto":"Brno","poloha":"49.19522,16.60796","stridani":10,"kalendar":"webcal://muj.example/k.ics"}}""")
+        assertFalse("$po", po.has("chyba"))
+        assertEquals(1, ulozeno.get())
+        Volby(c).apply { assertEquals("https://muj.example/k.ics", kalendar); assertEquals(10, stridani); assertEquals("49.19522,16.60796", poloha); assertEquals("Xbox Dětský", listky.single().jmeno) }
+        assertEquals("co stránka neposlala, zůstává", "plexovy-klic", Volby(c).plexKlic)
+        for (spatne in listOf("""{"kalendar":"http://nezabezpecene.example"}""", """{"listky":[]}""", """{"mesto":"x","poloha":"nesmysl"}""")) assertTrue(spatne, p.zeptej("""{"co":"uloz","data":$spatne}""").has("chyba"))
+        assertEquals(413, http(p.adresa, "x".repeat(70_000)).first)
+        assertEquals(1, ulozeno.get())
+        t.konec()
+        neodpovida(p)
+    }
+
+    /** Nález z kontroly PR #9: kdo v síti jen poslouchá, nesmí vidět odkaz na kalendář ani nic poslat. */
+    @Test fun poSitiJdeJenZasifrovanyObsah() {
+        val ulozeno = AtomicInteger()
+        val t = Telefon(c, Pocasi(Kino.sit(c), domov.adresa, domov.adresa)) { ulozeno.incrementAndGet() }
+        val p = Prohlizec(t.mistni)
+        val z = p.zavri("""{"co":"uloz","data":{"kalendar":"https://tajny.example/k.ics"}}""")
+        val (_, odpoved) = http(p.adresa, z)
+        for (x in listOf(z, odpoved)) for (tajne in listOf("tajny", "kalendar", "listky")) assertFalse(tajne in x || tajne in String(Base64.decode(x, 0), Charsets.ISO_8859_1))
+        assertEquals("zachycený dotaz podruhé neprojde", 403, http(p.adresa, z).first)
+        for (x in listOf(" $z", z.take(3) + "\n" + z.drop(3), z.take(9) + " " + z.drop(9))) assertEquals("ani jinak zapsaný", 403, http(p.adresa, x).first)
+        assertEquals("nezašifrovaný", 403, http(p.adresa, """{"co":"uloz","data":{"stridani":1}}""").first)
+        assertEquals("cizí klíč", 403, http(p.adresa, Sifra(Sifra.nahoda(16)).zavri("dotaz", """{"co":"stav"}""")).first)
+        assertEquals("odpověď není dotaz", 403, http(p.adresa, odpoved).first)
+        val zmenene = p.zavri("""{"co":"stav"}""").let { it.dropLast(8) + (if (it[it.length - 8] == 'A') 'B' else 'A') + it.takeLast(7) }
+        assertEquals("pozměněný", 403, http(p.adresa, zmenene).first)
+        assertEquals(1, ulozeno.get())
+        t.konec()
+        // Zpráva, kterou zašifrovala knihovna ve stránce (a nezávisle ověřil Python).
+        assertEquals("""{"co":"stav","č":"ěščřžýáíé"}""", Sifra(ByteArray(16) { it.toByte() }).otevri("dotaz", "ZGVmZ2hpamtsbW5vYUAtyvk4monvXyEyqujvYRKyWjsJbHyeeaooUgIxSjAbP//nIjpaJ5drs+Q6m07llWbtf0eLGg=="))
+    }
+
+    /** Nález z kontroly PR #9: tlačítko Domů obrazovku nezničí, jen schová. */
+    @Test fun domuVypneNastaveniHned() {
+        val o = i.startActivitySync(Intent(c, PresTelefon::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as PresTelefon
+        val prvni = na { o.telefon!!.mistni }
+        val p = Prohlizec(prvni)
+        assertTrue(p.zeptej("""{"co":"stav"}""").has("listky"))
+        // Rozdělaný dotaz: telefon poslal hlavičku a část obsahu.
+        val telo = p.zavri("""{"co":"uloz","data":{"stridani":60}}""")
+        val rozdelane = java.net.Socket("127.0.0.1", URL(p.adresa).port)
+        rozdelane.getOutputStream().apply { write("POST ${URL(p.adresa).path} HTTP/1.1\r\nContent-Length: ${telo.length}\r\n\r\n${telo.take(10)}".toByteArray()); flush() }
+        SystemClock.sleep(300)
+
+        i.context.startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        cekej("server se nevypnul") { na { o.telefon == null } }
+        assertFalse("obrazovka jen zmizela, nezanikla", o.isDestroyed)
+        neodpovida(p)
+        try { rozdelane.getOutputStream().apply { write(telo.drop(10).toByteArray()); flush() } } catch (e: java.io.IOException) { /* přerušeno, správně */ }
+        SystemClock.sleep(500)
+        assertNotEquals("rozdělaný dotaz nic neuložil", 60, Volby(c).stridani)
+        rozdelane.close()
+
+        c.startActivity(Intent(c, PresTelefon::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+        cekej("po návratu běží znovu") { na { o.telefon != null } }
+        assertNotEquals("s novým klíčem", prvni.substringAfter('#'), na { o.telefon!!.mistni }.substringAfter('#'))
+        na { o.finish() }
+    }
+
+    @Test fun obrazovkyJdouOtevrit() {
+        for ((jmeno, a) in listOf("7-nastaveni" to Obrazovka::class.java, "8-aplikace" to VsechnyAplikace::class.java, "9-telefon" to PresTelefon::class.java, "10-listky" to VyberListku::class.java)) {
+            val o = i.startActivitySync(Intent(c, a).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            i.waitForIdleSync()
+            assertNotNull(jmeno, na { o.window.decorView.findFocus() ?: o.window.decorView })
+            snimek(jmeno)
+            na { o.finish() }
+        }
+    }
+
+    /** Plex, kalendář a hledání města v jednom. */
+    private class Domov(private val zkouska: Context) : AutoCloseable {
+        private val s = ServerSocket(0, 20, InetAddress.getByName("127.0.0.1"))
+        val adresa = "http://127.0.0.1:${s.localPort}"
+        val klice = java.util.Collections.synchronizedList(ArrayList<String?>())
+        val cesty = java.util.Collections.synchronizedList(ArrayList<String>())
+        @Volatile var vypadek = false
+
+        init { repeat(3) { Thread { while (!s.isClosed) try { s.accept().use { k ->
+            val cteni = k.getInputStream().bufferedReader()
+            val cesta = cteni.readLine().split(' ')[1]
+            var klic: String? = null
+            while (true) { val r = cteni.readLine(); if (r.isNullOrEmpty()) break; if (r.startsWith("X-Plex-Token:")) klic = r.substringAfter(": ") }
+            cesty += cesta
+            if (cesta.startsWith("/library") || cesta.startsWith("/photo")) klice += klic
+            val b = if (vypadek) ByteArray(0) else odpoved(cesta)
+            k.getOutputStream().apply { write("HTTP/1.1 ${if (vypadek) 503 else 200} X\r\nContent-Length: ${b.size}\r\nConnection: close\r\n\r\n".toByteArray()); write(b); flush() }
+        } } catch (e: java.io.IOException) { /* konec */ } }.apply { isDaemon = true }.start() } }
+
+        private fun odpoved(cesta: String): ByteArray = when {
+            cesta.startsWith("/kal.ics") -> {
+                val d = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
+                fun u(n: String, cas: String) = "BEGIN:VEVENT\r\nUID:$n\r\nSUMMARY:$n\r\nDTSTART$cas\r\nEND:VEVENT\r\n"
+                ("BEGIN:VCALENDAR\r\n" + u("Svátek má Albína", ";VALUE=DATE:$d") + listOf("Trénink", "Pizza s dětmi", "Rodinné kino", "Vynést popelnici").withIndex()
+                    .joinToString("") { (n, x) -> u(x, ":${d}T23${50 + n}00") } + "END:VCALENDAR\r\n").toByteArray()
+            }
+            cesta.startsWith("/library/onDeck") -> tituly(listOf("Noční směna", "Poslední projekce", "Maják na konci světa", "Tiché moře", "Severní vítr"), true)
+            cesta.startsWith("/library/recentlyAdded") -> tituly(listOf("Město v dešti", "Půlnoční expres 9", "Zelená chodba", "Dlouhá cesta domů", "Hvězdný prach", "Sedmé patro", "Stín ve sklepě", "Zimní slunce", "Ztracený signál", "Rybářovy příběhy"), false)
+            cesta.startsWith("/photo") -> obraz(Uri.parse(cesta))
+            cesta.startsWith("/v1/search") -> """{"results":[{"name":"Brno","latitude":49.19522,"longitude":16.60796,"admin1":"Jihomoravský kraj","country":"Česko"}]}""".toByteArray()
+            else -> "nic".toByteArray()
+        }
+
+        private fun tituly(j: List<String>, rozkoukane: Boolean) = ("""{"MediaContainer":{"Metadata":[""" + j.withIndex().joinToString(",") { (n, x) ->
+            """{"ratingKey":"${n + 1}","type":"movie","title":"$x","year":${2015 + n},"duration":${6_000_000 + n * 500_000},${if (rozkoukane) "\"viewOffset\":${(n + 1) * 1_000_000}," else ""}"thumb":"/p/${if (rozkoukane) n else n + 5}","art":"/a/${if (rozkoukane) n else n + 5}","summary":"Popis: dva cizinci se jednou v noci potkají v prázdném kině a zjistí, že film na plátně vypráví o nich. Do rána musí přijít na to, jak skončí."}"""
+        } + "]}}").toByteArray()
+
+        /** Vymyšlené plakáty: přechod a velké písmeno, aby bylo na snímku vidět rozložení. */
+        private fun obraz(u: Uri): ByteArray {
+            val w = u.getQueryParameter("width")!!.toInt(); val h = u.getQueryParameter("height")!!.toInt()
+            val n = u.getQueryParameter("url")!!.substringAfterLast('/').toInt()
+            val hotove = File("/data/local/tmp/fuki-videa/${listOf("more", "kinosal", "dest", "tunel")[n % 4]}.jpg")
+            val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            Canvas(b).apply {
+                val o = n * 47f % 360
+                drawRect(0f, 0f, w.toFloat(), h.toFloat(), Paint().apply { shader = LinearGradient(0f, 0f, w * .6f, h.toFloat(), Color.HSVToColor(floatArrayOf(o, .55f, .55f)), Color.HSVToColor(floatArrayOf((o + 40) % 360, .8f, .10f)), Shader.TileMode.CLAMP) })
+                if (w > h && hotove.canRead()) BitmapFactory.decodeFile(hotove.path)?.let { drawBitmap(it, null, android.graphics.RectF(0f, 0f, w.toFloat(), h.toFloat()), Paint(Paint.FILTER_BITMAP_FLAG)) }
+                if (w < h) drawCircle(w * .5f, h * .42f, w * (.18f + n % 4 * .05f), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x50FFFFFF })
+            }
+            return ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.JPEG, 85, it) }.toByteArray()
+        }
+
+        override fun close() = s.close()
+    }
+}

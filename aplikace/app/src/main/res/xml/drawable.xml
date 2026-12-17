@@ -6,4 +6,17 @@
     <item drawable="plex" />
     <item drawable="youtube" />
     <item drawable="xbox" />
+    <item drawable="filmy" />
+    <item drawable="serialy" />
+    <item drawable="hudba" />
+    <item drawable="televize" />
+    <item drawable="hdmi1" />
+    <item drawable="hdmi2" />
+    <item drawable="hdmi3" />
+    <item drawable="fotky" />
+    <item drawable="prohlizec" />
+    <item drawable="soubory" />
+    <item drawable="aplikace" />
+    <item drawable="kino" />
+    <item drawable="nastaveni" />
 </resources>

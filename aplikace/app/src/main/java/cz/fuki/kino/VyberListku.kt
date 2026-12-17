@@ -11,6 +11,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.widget.GridLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -23,13 +24,13 @@ class VyberListku : Activity() {
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         val d = resources.displayMetrics.widthPixels
-        val rada = LinearLayout(this).apply { gravity = Gravity.CENTER }
-        for ((jmeno, obrazek) in LISTKY) rada.addView(ImageView(this).apply {
+        val mrizka = GridLayout(this).apply { columnCount = 4 }
+        for ((jmeno, obrazek) in LISTKY) mrizka.addView(ImageView(this).apply {
             contentDescription = jmeno
             setImageResource(obrazek)
             isFocusable = true
             isClickable = true
-            setPadding(d / 80, d / 80, d / 80, d / 80)
+            setPadding(d / 110, d / 110, d / 110, d / 110)
             background = StateListDrawable().apply {
                 addState(intArrayOf(android.R.attr.state_focused), GradientDrawable().apply {
                     cornerRadius = d / 60f
@@ -37,16 +38,16 @@ class VyberListku : Activity() {
                 })
             }
             setOnClickListener { vrat(obrazek) }
-        }, LinearLayout.LayoutParams(d / 4, d / 4 * 9 / 16 + d / 80).apply { setMargins(d / 100, 0, d / 100, 0) })
+        }, GridLayout.LayoutParams().apply { width = d / 6; height = d / 6 * 9 / 16; setMargins(d / 160, d / 200, d / 160, d / 200) })
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             setBackgroundResource(R.drawable.nahradni)
-            addView(TextView(context).apply { text = "Vyber lístek"; textSize = 32f; setTextColor(Color.WHITE); setPadding(0, 0, 0, d / 30) },
+            addView(TextView(context).apply { text = "Vyber lístek"; textSize = 32f; setTextColor(Color.WHITE); setPadding(0, 0, 0, d / 70) },
                 LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
-            addView(rada)
+            addView(mrizka, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
         })
-        rada.getChildAt(0).requestFocus()
+        mrizka.getChildAt(0).requestFocusFromTouch()
     }
 
     /** Launchery si berou obrázek různě, proto všechny tři zavedené způsoby. */
@@ -62,6 +63,23 @@ class VyberListku : Activity() {
     }
 
     companion object {
-        internal val LISTKY = listOf("Plex" to R.drawable.plex, "YouTube" to R.drawable.youtube, "Xbox" to R.drawable.xbox)
+        internal val LISTKY = listOf(
+            "Plex" to R.drawable.plex,
+            "YouTube" to R.drawable.youtube,
+            "Xbox" to R.drawable.xbox,
+            "Filmy" to R.drawable.filmy,
+            "Seriály" to R.drawable.serialy,
+            "Hudba" to R.drawable.hudba,
+            "Televize" to R.drawable.televize,
+            "HDMI 1" to R.drawable.hdmi1,
+            "HDMI 2" to R.drawable.hdmi2,
+            "HDMI 3" to R.drawable.hdmi3,
+            "Fotky" to R.drawable.fotky,
+            "Prohlížeč" to R.drawable.prohlizec,
+            "Soubory" to R.drawable.soubory,
+            "Aplikace" to R.drawable.aplikace,
+            "Kino" to R.drawable.kino,
+            "Nastavení" to R.drawable.nastaveni,
+        )
     }
 }

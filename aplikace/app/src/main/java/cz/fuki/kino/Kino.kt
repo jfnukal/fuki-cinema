@@ -10,6 +10,8 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import tv.projectivy.plugin.wallpaperprovider.api.WallpaperProviderContract
+import org.json.JSONException
+import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 import java.text.SimpleDateFormat
@@ -42,19 +44,44 @@ object Kino {
     }
 
     /** Videa pro Projectivy. Zapíše si, co předalo, aby se to nesmazalo pod rukama. */
-    fun predej(c: Context): List<Uri> = Seznam(slozka(c)).predej().map(Uri::fromFile)
+    fun predej(c: Context, karta: String? = null): List<Uri> = Seznam(slozka(c)).predej(karta).map(Uri::fromFile)
 
-    /** Jen k zobrazení. */
+    /** Video k vybrané kartě pro Projectivy. Stejná evidence jako u [predej]. */
+    fun predejKarte(c: Context, video: Uri): Uri? = video.lastPathSegment?.let { Seznam(slozka(c)).predejKarte(it) }?.let(Uri::fromFile)
+
+    /** Pro vlastní plochu a k zobrazení. Plocha drží soubor otevřený, smazání přehrávání nepřeruší. Projectivy ale patří [predej]. */
     fun videa(c: Context): List<Uri> = try {
         Seznam(slozka(c)).hraje().map(Uri::fromFile)
     } catch (e: IOException) { emptyList() }
+
+    private fun karty(c: Context): Map<String, String> = try {
+        JSONObject(pamet(c).getString("karty", "{}")!!).let { o -> o.keys().asSequence().associateWith { o.getString(it) } }
+    } catch (e: JSONException) { emptyMap() }
+
+    /** Video k vybrané kartě podle prvního jména, které nastaveni.json zná. Null = žádné vlastní nemá. */
+    fun scena(c: Context, vararg jmena: String?): Uri? {
+        val k = karty(c)
+        val video = jmena.firstNotNullOfOrNull { j -> j?.let { k[Vyber.klic(it)] } } ?: return null
+        return videa(c).firstOrNull { Video.popis(it.lastPathSegment!!) == video }
+    }
+
+    /** Videa pro běžné střídání: bez těch, která patří ke kartám. Když by nezbylo nic, tak všechna. */
+    fun bezKaret(c: Context, vse: List<Uri>): List<Uri> {
+        if (!Volby(c).podleKarty) return vse
+        val scen = karty(c).values.toSet()
+        return vse.filter { Video.popis(it.lastPathSegment!!) !in scen }.ifEmpty { vse }
+    }
+
+    fun pozadi(c: Context): List<Uri> = bezKaret(c, videa(c))
 
     /** Jedna kontrola GitHubu. Nikdy nevyhodí chybu, jen ji zapíše pro obrazovku aplikace. */
     fun zkontroluj(c: Context, zdroj: Zdroj = Zdroj(), stop: () -> Boolean = { false }): Boolean {
         var vporadku = false
         val zprava = try {
             val v = Synchronizace(slozka(c), sit(c), zdroj).spust(stop)
-            if (v.zmena) {
+            val jineKarty = v.karty != null && v.karty != karty(c)
+            if (jineKarty) pamet(c).edit().putString("karty", JSONObject(v.karty).toString()).apply()
+            if (v.zmena || jineKarty) {
                 pamet(c).edit().putInt("pripominek", 0).apply()
                 ohlas(c)
                 naplanujPripominku(c)
