@@ -703,9 +703,14 @@ class PlochaTest {
         }
 
         /** Každý lichý film má český zvuk, druhý je v HDR. */
-        private fun metadata(cesta: String): ByteArray = cesta.substringAfter("/metadata/").substringBefore('?').split(",").joinToString(",") { k ->
-            """{"ratingKey":"$k","Collection":[{"filter":"collection=900","tag":"Kletba"}],"Media":[{"Part":[{"Stream":[{"streamType":1${if (k == "2") ",\"colorTrc\":\"smpte2084\"" else ""}},{"streamType":2,"languageCode":"${if (k.toInt() % 2 == 1) "cze" else "eng"}"}]}]}]}"""
-        }.let { """{"MediaContainer":{"Metadata":[$it]}}""" }.toByteArray()
+        private fun metadata(cesta: String): ByteArray {
+            val filmy = cesta.substringAfter("/metadata/").substringBefore('?').split(",").joinToString(",") { k ->
+                val barvy = if (k == "2") "smpte2084" else "bt709"
+                val zvuk = if (k.toInt() % 2 == 1) "cze" else "eng"
+                """{"ratingKey":"$k","Collection":[{"filter":"collection=900","tag":"Kletba"}],"Media":[{"Part":[{"Stream":[{"streamType":1,"colorTrc":"$barvy"},{"streamType":2,"languageCode":"$zvuk"}]}]}]}"""
+            }
+            return """{"MediaContainer":{"Metadata":[$filmy]}}""".toByteArray()
+        }
 
         private fun tituly(j: List<String>, rozkoukane: Boolean) = ("""{"MediaContainer":{"Metadata":[""" + j.withIndex().joinToString(",") { (n, x) ->
             """{"ratingKey":"${n + 1}","type":"movie","Media":[{"videoResolution":"${if (n == 1) "4k" else "1080"}"}],"title":"$x","year":${2015 + n},"duration":${6_000_000 + n * 500_000},${if (rozkoukane) "\"viewOffset\":${(n + 1) * 1_000_000}," else ""}"thumb":"/p/${if (rozkoukane) n else n + 5}","art":"/a/${if (rozkoukane) n else n + 5}","summary":"Popis: dva cizinci se jednou v noci potkají v prázdném kině a zjistí, že film na plátně vypráví o nich. Do rána musí přijít na to, jak skončí. Jenže promítač zná konec už dávno a nechce jim ho prozradit. Ve druhé polovině se vydají po stopách ztracené kopie přes celé město, od nádraží až po starý přístav, a s každou další projekcí se příběh na plátně změní. Nakonec musí vybrat, komu z nich bude patřit poslední obraz."}"""
