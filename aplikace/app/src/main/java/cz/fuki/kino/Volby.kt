@@ -58,6 +58,8 @@ class Volby(c: Context) {
 
     /** Odkaz na vlastní teploměr. Za # může být klíč, viz [Cidlo]. */
     var cidlo: String by Text("cidlo")
+    /** Složka v projektoru s vlastními videi na pozadí, viz [Vlastni]. */
+    var vlastni: String by Text("vlastni")
     var kalendar: String by Text("kalendar")
     var mesto: String by Text("mesto")
     /** „49.19,16.61“ */

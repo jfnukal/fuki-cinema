@@ -54,6 +54,9 @@ object Kino {
         Seznam(slozka(c)).hraje().map(Uri::fromFile)
     } catch (e: IOException) { emptyList() }
 
+    /** Všechno, co se střídá na ploše Kino, i s vlastními videi z projektoru. */
+    fun naPlochu(c: Context): List<Uri> = Vlastni.prolozit(videa(c), Vlastni.videa(Volby(c).vlastni).map(Uri::fromFile))
+
     private fun karty(c: Context): Map<String, String> = try {
         JSONObject(pamet(c).getString("karty", "{}")!!).let { o -> o.keys().asSequence().associateWith { o.getString(it) } }
     } catch (e: JSONException) { emptyMap() }

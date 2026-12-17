@@ -43,7 +43,7 @@ do projektoru a řekne Projectivy, že se tapeta změnila. Android 6 a novějš�
 - Plocha musí fungovat bez internetu, bez Plexu i bez jediného videa.
 - Nastavení (`Obrazovka`) nezávisí na ploše. Je to záchranná cesta k aktualizaci.
 - I video předané podle karty musí být v evidenci (`predejKarte`). Chrání se poslední dvě, seznam je neuvolní.
-- Videa uvedená v `karty` se při běžném střídání vynechávají. Neznámý název videa se ignoruje, špatný tvar `karty` je chyba.
+- Na ploše Kino se střídají všechna videa. `karty` jen určují, které se pustí hned po vybrání lístku, střídání pak jde dál. V Projectivy se videa z `karty` při běžném střídání vynechávají. Neznámý název videa se ignoruje, špatný tvar `karty` je chyba.
 - První stisk ovladače v klidu jen probudí plochu, nic nespustí.
 
 ## Sestavení

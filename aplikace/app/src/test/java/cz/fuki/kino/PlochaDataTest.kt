@@ -122,6 +122,18 @@ class PlochaDataTest {
         assertNull(VideoPozadi.poNem(emptyList(), "Dest"))
     }
 
+    @Test fun vlastniVideaZProjektoru() {
+        val k = java.nio.file.Files.createTempDirectory("uloziste").toFile()
+        fun f(cesta: String, obsah: String = "x") = java.io.File(k, cesta).apply { parentFile!!.mkdirs(); writeText(obsah) }
+        f("Movies/Pozadi/b.MP4"); f("Movies/Pozadi/A.mkv"); f("Movies/Pozadi/poznamky.txt"); f("Movies/Pozadi/.skryte.mp4"); f("Movies/Pozadi/prazdne.mp4", "")
+        f("Movies/film.avi"); f("Android/data/x/cache.mp4"); f(".kos/y.mp4"); f("Download/jedno.webm"); f("a/b/c/d/e/hluboko.mp4")
+        assertEquals(listOf("Download" to 1, "Movies/Pozadi" to 2), Vlastni.slozky(listOf(k)).map { it.cesta.removePrefix("$k/") to it.pocet })
+        assertEquals(listOf("A.mkv", "b.MP4"), Vlastni.videa("$k/Movies/Pozadi").map { it.name })
+        assertEquals(0, Vlastni.videa("").size + Vlastni.videa("$k/neni").size)
+        assertEquals(listOf(1, 10, 2, 20, 3), Vlastni.prolozit(listOf(1, 2, 3), listOf(10, 20)))
+        k.deleteRecursively()
+    }
+
     @Test fun znacka4k() {
         fun f(media: String) = Plex.precti(JSONObject("""{"MediaContainer":{"Metadata":[{"ratingKey":"1","type":"movie","title":"F"$media}]}}""")).single().ve4k
         assertTrue(f(""","Media":[{"videoResolution":"1080"},{"videoResolution":"4k"}]"""))

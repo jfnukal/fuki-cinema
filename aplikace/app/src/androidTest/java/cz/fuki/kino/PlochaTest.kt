@@ -301,6 +301,29 @@ class PlochaTest {
         c.unbindService(spojeni)
     }
 
+    /** Skutečné úložiště Androidu, skutečné povolení. */
+    @Test fun vlastniVideaZUloziste() {
+        fun prikaz(p: String) { i.uiAutomation.executeShellCommand(p).use { android.os.ParcelFileDescriptor.AutoCloseInputStream(it).readBytes() } }
+        val koren = android.os.Environment.getExternalStorageDirectory().path
+        prikaz("pm grant ${c.packageName} android.permission.READ_EXTERNAL_STORAGE")
+        prikaz("mkdir -p /sdcard/Movies/FukiZkouska")
+        for (j in listOf("Jedna", "Dve")) prikaz("dd if=/dev/zero of=/sdcard/Movies/FukiZkouska/$j.mp4 bs=1024 count=50")
+        val t = Telefon(c, Pocasi(Kino.sit(c), domov.adresa, domov.adresa)) {}
+        try {
+            val p = Prohlizec(t.mistni)
+            val o = p.zeptej("""{"co":"videa"}""")
+            assertTrue("$o", o.getBoolean("povoleno"))
+            val s = o.getJSONArray("slozky").let { k -> (0 until k.length()).map { k.getJSONObject(it) } }.single { it.getString("cesta").endsWith("Movies/FukiZkouska") }
+            assertEquals(2, s.getInt("pocet"))
+            assertTrue("jinam ukázat nejde", p.zeptej("""{"co":"uloz","data":{"vlastni":"/data/data/${c.packageName}"}}""").has("chyba"))
+            assertFalse(p.zeptej("""{"co":"uloz","data":{"vlastni":"${s.getString("cesta")}"}}""").has("chyba"))
+            videa("More", "Dest", "Tunel")
+            assertEquals(listOf("More", "Dve", "Dest", "Jedna", "Tunel"), Kino.naPlochu(c).map { Video.popis(it.lastPathSegment!!) })
+            assertEquals("Projectivy vlastní videa nedostane", 3, Kino.predej(c).size)
+        } finally { t.konec(); prikaz("rm -r $koren/Movies/FukiZkouska"); prikaz("rm -r /sdcard/Movies/FukiZkouska") }
+        assertEquals("složka zmizela, ostatní hrají dál", 3, Kino.naPlochu(c).size)
+    }
+
     @Test fun stridaniVeVterinach() {
         val p = c.getSharedPreferences("volby", Context.MODE_PRIVATE)
         assertEquals("bez nastavení 5 minut", 300, Volby(c).stridani)
