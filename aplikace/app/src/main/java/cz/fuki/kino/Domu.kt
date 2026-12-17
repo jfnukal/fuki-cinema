@@ -1,0 +1,61 @@
+package cz.fuki.kino
+
+import android.accessibilityservice.AccessibilityService
+import android.content.ActivityNotFoundException
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.os.SystemClock
+import android.provider.Settings
+import android.view.KeyEvent
+import android.view.accessibility.AccessibilityEvent
+
+/**
+ * Tlačítko Domů otevře plochu Kino místo Projectivy. Jiný způsob bez rootu není, než služba usnadnění, stejně to dělá
+ * i Projectivy. Obsah obrazovky číst nesmí (res/xml/domu.xml) a kromě Domů všechny klávesy pouští dál.
+ */
+class Domu : AccessibilityService() {
+    private var stisk = 0L
+
+    override fun onKeyEvent(e: KeyEvent): Boolean {
+        if (e.keyCode != KeyEvent.KEYCODE_HOME || !Volby(this).domu) return false
+        if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) { stisk = SystemClock.uptimeMillis(); naPlochu() }
+        return true
+    }
+
+    /**
+     * Android 6 dá klávesu jen jedné službě a Projectivy má taky svou. Když se po stisku nebo po odchodu z aplikace
+     * spuštěné z plochy Kino ukáže domovská obrazovka Projectivy, plocha se jednou vrátí navrch.
+     */
+    override fun onAccessibilityEvent(e: AccessibilityEvent) {
+        if (e.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || e.className != DOMOV_PROJECTIVY || !Volby(this).domu) return
+        val ted = SystemClock.uptimeMillis()
+        val poStisku = stisk != 0L && ted - stisk < 2_500
+        // Hned po spuštění ne: zkratka na HDMI patří Projectivy a její obrazovka může problesknout.
+        val poAplikaci = spusteno != 0L && ted - spusteno > 4_000
+        if (!poStisku && !poAplikaci) return
+        stisk = 0
+        spusteno = 0
+        naPlochu()
+    }
+
+    private fun naPlochu() = startActivity(Intent(this, Plocha::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+
+    override fun onInterrupt() = Unit
+
+    companion object {
+        private const val DOMOV_PROJECTIVY = "com.spocky.projengmenu.ui.home.MainActivity"
+
+        /** Kdy se z plochy Kino naposledy něco spustilo. 0 = plocha je vidět nebo se odešlo jinak. */
+        @Volatile internal var spusteno = 0L
+
+        /** Zapnout ji může jen člověk v nastavení projektoru. */
+        fun povolena(c: Context): Boolean = Settings.Secure.getString(c.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
+            .split(':').any { ComponentName.unflattenFromString(it) == ComponentName(c, Domu::class.java) }
+
+        /** Vrátí null, když se nastavení projektoru otevřelo, jinak větu pro člověka. */
+        fun otevriNastaveni(c: Context): String? = try {
+            c.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); null
+        } catch (e: ActivityNotFoundException) { "Projektor nemá nastavení Usnadnění" } catch (e: SecurityException) { "Projektor nedovolil otevřít Usnadnění" }
+    }
+}

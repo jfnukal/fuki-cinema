@@ -97,6 +97,24 @@ class PlochaDataTest {
         for (s in listOf("""{"karty":[]}""", """{"karty":{"a":1}}""", """{"karty":{"a":""}}""")) assertThrows(IllegalArgumentException::class.java) { Vyber.karty(JSONObject(s)) }
     }
 
+    @Test fun vlastniTeplomer() {
+        val ted = 1_800_000_000_000
+        fun t(s: String) = try { Cidlo.precti(JSONObject(s), ted) } catch (e: java.io.IOException) { null }
+        assertEquals(-3.4, t("""{"teplota":-3.4,"kdy":${ted - 3_600_000}}""")!!, 0.0)
+        assertEquals(21.0, t("""{"teplota":21}""")!!, 0.0)
+        for (s in listOf("{}", """{"teplota":null}""", """{"teplota":850}""", """{"teplota":5,"kdy":${ted - 7 * 3_600_000}}""")) assertNull(s, t(s))
+        assertEquals("−3,4 °C venku", Cidlo.slovy(-3.44))
+        assertEquals("3,4 °C venku  zataženo  •  dnes −1 až 5 °C", Pocasi.Stav(4, -1, 5, "zataženo").sCidlem(3.4))
+    }
+
+    @Test fun radyZPlexu() {
+        val r = Rada.seznam(org.json.JSONArray("""[{"druh":"knihovna","klic":"3","jmeno":"Pohádky"},{"druh":"knihovna","klic":"../x","jmeno":"Zlá"},{"druh":"nove","jmeno":"Novinky"},{"druh":"cizi","jmeno":"X"},{"druh":"nove","jmeno":" "},5]"""))
+        assertEquals(listOf(Rada("knihovna", "3", "Pohádky"), Rada("nove", "", "Novinky")), r)
+        assertEquals(listOf(Plex.Knihovna("1", "Filmy"), Plex.Knihovna("2", "Seriály")), Plex.prectiKnihovny(JSONObject(
+            """{"MediaContainer":{"Directory":[{"key":"1","type":"movie","title":"Filmy"},{"key":"2","type":"show","title":"Seriály"},{"key":"5","type":"artist","title":"Hudba"}]}}""")))
+        assertEquals(emptyList<Plex.Knihovna>(), Plex.prectiKnihovny(JSONObject("""{"MediaContainer":{}}""")))
+    }
+
     @Test fun nesmyslnyListekSePreskoci() {
         val l = Listek.seznam(JSONArray("""[{"druh":"hdmi","cil":"9","jmeno":"x"},{"druh":"smaz","jmeno":"y"},{"druh":"app","cil":"a.b","jmeno":" "},5,{"druh":"hdmi","cil":"3","jmeno":"Xbox","obrazek":"xbox"}]"""))
         assertEquals(listOf(Listek("hdmi", "3", "Xbox", "xbox")), l)
