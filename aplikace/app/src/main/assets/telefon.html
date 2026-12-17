@@ -33,7 +33,7 @@ label{display:block;margin:16px 0 6px}.prep{display:flex;align-items:center;gap:
 
 <h2>Rodinný kalendář</h2><p id="kalTed"></p>
 <input id="kalendar" type="url" aria-label="Odkaz na kalendář" placeholder="https://…" autocomplete="off">
-<p style="margin-top:10px">Odkaz iCal z vývozu kalendáře. Zůstane jen v projektoru. Kdo ho zná, vidí události, proto ho nikam jinam nedávej.</p>
+<p style="margin-top:10px">Odkaz z domácího panelu nebo iCal z vývozu kalendáře. Zůstane jen v projektoru. Kdo ho zná, vidí události, proto ho nikam jinam nedávej.</p>
 <button id="kalSmaz" hidden>Odpojit kalendář</button>
 
 <h2>Video na pozadí</h2>
@@ -41,6 +41,7 @@ label{display:block;margin:16px 0 6px}.prep{display:flex;align-items:center;gap:
 <label for="klid">Schovat lístky, když nikdo nesahá na ovladač</label><select id="klid"><option value="0">nikdy</option><option value="1">po 1 minutě</option><option value="3">po 3 minutách</option><option value="5">po 5 minutách</option><option value="10">po 10 minutách</option></select>
 <label for="vlastni">Vlastní videa ze složky v projektoru</label><select id="vlastni" disabled><option value="">nepoužívat</option></select><p id="vlTed" style="margin-top:8px">Hledám složky s videi…</p>
 <div class="prep"><input type="checkbox" id="podleKarty"><label for="podleKarty" style="margin:0">Vybraný lístek hned pustí svoje video</label></div>
+<div class="prep"><input type="checkbox" id="vanoce"><label for="vanoce" style="margin:0">V prosinci Vánoce: videa, filmy z Plexu a odpočet</label></div>
 
 <div id="dole"><button id="uloz">Uložit do projektoru</button><span id="zprava" role="status"></span></div>
 <script src="sifra.js"></script>
@@ -66,14 +67,14 @@ function kresli(){radky('listky',L,'Jméno lístku',24,co,kresli);
  const v=[['','Vyber…'],['hdmi|1|HDMI 1','Vstup HDMI 1'],['hdmi|2|HDMI 2','Vstup HDMI 2'],['hdmi|3|HDMI 3','Vstup HDMI 3'],['vse||Aplikace','Všechny aplikace'],['nastaveni||Nastavení','Nastavení Fuki Kino'],...A.map(a=>['app|'+a.balicek+'|'+a.jmeno,a.jmeno])];
  $('pridej').replaceChildren(...v.map(([k,t])=>new Option(t,k)))}
 function ukaz(s){L=s.listky;A=s.aplikace;R=s.rady;kresli();kresliRady();$('cidTed').textContent=s.cidlo?'Teploměr je připojený. Nový odkaz ho nahradí.':'Když ho připojíš, ukáže se skutečná teplota místo předpovědi.';$('cidSmaz').hidden=!s.cidlo;$('cidlo').value='';$('mestoTed').textContent=s.mesto?'Teď: '+s.mesto:'Zatím není vybrané žádné město.';$('kalTed').textContent=s.kalendar?'Kalendář je připojený. Nový odkaz ho nahradí.':'Na ploše se ukáže, co rodinu dnes čeká.';$('kalSmaz').hidden=!s.kalendar;$('kalendar').value='';
- for(const k of['stridani','klid']){if(![...$(k).options].some(o=>o.value==s[k]))$(k).add(new Option('po '+s[k]+(k=='klid'?' min':' s'),s[k]));$(k).value=s[k]}$('podleKarty').checked=s.podleKarty}
-async function posli(o){$('zprava').textContent='Ukládám…';try{const n=await zeptej({co:'uloz',data:o});M=null;ukaz(n);$('mesta').replaceChildren();$('zprava').textContent='Uloženo.'}catch(e){$('zprava').textContent=e.message}}
+ for(const k of['stridani','klid']){if(![...$(k).options].some(o=>o.value==s[k]))$(k).add(new Option('po '+s[k]+(k=='klid'?' min':' s'),s[k]));$(k).value=s[k]}$('podleKarty').checked=s.podleKarty;$('vanoce').checked=s.vanoce}
+async function posli(o){$('zprava').textContent='Ukládám…';try{const n=await zeptej({co:'uloz',data:o});M=null;if('vlastni' in o)VL=o.vlastni;ukaz(n);$('mesta').replaceChildren();$('zprava').textContent='Uloženo.'}catch(e){$('zprava').textContent=e.message}}
 $('pridej').onchange=e=>{const[druh,cil,jmeno]=e.target.value.split('|');if(druh){L.push({druh,cil,jmeno:jmeno.slice(0,24),obrazek:OBR[jmeno]||(/youtube|smarttube/i.test(cil+jmeno)?'youtube':'')});kresli()}};
 $('pridejRadu').onchange=e=>{if(e.target.value){R.push(JSON.parse(e.target.value));kresliRady()}};
 $('cidSmaz').onclick=()=>posli({cidlo:''});
 $('najdi').onclick=async()=>{$('zprava').textContent='';const li=t=>{const l=document.createElement('li');l.textContent=t;return l};try{const m=(await zeptej({co:'mesto',q:$('mesto').value})).mesta;$('mesta').replaceChildren(...(m.length?m.map(x=>{const l=document.createElement('li');const b=tl(x.jmeno,x.jmeno,()=>{M=x;$('mestoTed').textContent='Vybráno: '+x.jmeno+' (ještě ulož)';$('mesta').replaceChildren()});b.style.width='100%';b.style.textAlign='left';l.append(b);return l}):[li('Nic takového neznám.')]))}catch(e){$('mesta').replaceChildren(li(e.message))}};
 $('mesto').onkeydown=e=>{if(e.key=='Enter')$('najdi').click()};
 $('kalSmaz').onclick=()=>posli({kalendar:''});
-$('uloz').onclick=()=>{const o={listky:L,rady:R,stridani:+$('stridani').value,klid:+$('klid').value,podleKarty:$('podleKarty').checked};if(!$('vlastni').disabled&&$('vlastni').value!=VL){o.vlastni=$('vlastni').value;VL=o.vlastni}if(M){o.mesto=M.jmeno;o.poloha=M.poloha}if($('kalendar').value.trim())o.kalendar=$('kalendar').value;if($('cidlo').value.trim())o.cidlo=$('cidlo').value;posli(o)};
+$('uloz').onclick=()=>{const o={listky:L,rady:R,stridani:+$('stridani').value,klid:+$('klid').value,podleKarty:$('podleKarty').checked,vanoce:$('vanoce').checked};if(!$('vlastni').disabled&&$('vlastni').value!=VL){o.vlastni=$('vlastni').value;}if(M){o.mesto=M.jmeno;o.poloha=M.poloha}if($('kalendar').value.trim())o.kalendar=$('kalendar').value;if($('cidlo').value.trim())o.cidlo=$('cidlo').value;posli(o)};
 zeptej({co:'stav'}).then(s=>{ukaz(s);videa();return plex()}).catch(e=>{$('zprava').textContent=e.message});
 </script></body></html>

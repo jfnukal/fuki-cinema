@@ -55,10 +55,11 @@ object Kino {
     } catch (e: IOException) { emptyList() }
 
     /** Všechno, co se střídá na ploše Kino, i s vlastními videi z projektoru. */
-    fun naPlochu(c: Context): List<Uri> = Vlastni.prolozit(videa(c), Vlastni.videa(Volby(c).vlastni).map(Uri::fromFile))
+    fun naPlochu(c: Context): List<Uri> = Vlastni.prolozit(vSezone(c, videa(c)), Vlastni.videa(Volby(c).vlastni).map(Uri::fromFile))
 
-    private fun karty(c: Context): Map<String, String> = try {
-        JSONObject(pamet(c).getString("karty", "{}")!!).let { o -> o.keys().asSequence().associateWith { o.getString(it) } }
+    private fun karty(c: Context) = mapa(c, "karty")
+    private fun mapa(c: Context, klic: String): Map<String, String> = try {
+        JSONObject(pamet(c).getString(klic, "{}")!!).let { o -> o.keys().asSequence().associateWith { o.getString(it) } }
     } catch (e: JSONException) { emptyMap() }
 
     /** Video k vybrané kartě podle prvního jména, které nastaveni.json zná. Null = žádné vlastní nemá. */
@@ -68,8 +69,17 @@ object Kino {
         return videa(c).firstOrNull { Video.popis(it.lastPathSegment!!) == video }
     }
 
+    /** Bez videí, která mají období a teď není, nebo je Fuki vypnul. */
+    private fun vSezone(c: Context, vse: List<Uri>): List<Uri> {
+        val o = mapa(c, "obdobi")
+        val dnes = Vanoce.dnes()
+        val chce = Volby(c).vanoce
+        return vse.filter { u -> o[Video.popis(u.lastPathSegment!!)]?.let { chce && Obdobi.z(it)?.obsahuje(dnes) == true } ?: true }
+    }
+
     /** Videa pro běžné střídání: bez těch, která patří ke kartám. Když by nezbylo nic, tak všechna. */
-    fun bezKaret(c: Context, vse: List<Uri>): List<Uri> {
+    fun bezKaret(c: Context, vsechna: List<Uri>): List<Uri> {
+        val vse = vSezone(c, vsechna)
         if (!Volby(c).podleKarty) return vse
         val scen = karty(c).values.toSet()
         return vse.filter { Video.popis(it.lastPathSegment!!) !in scen }.ifEmpty { vse }
@@ -82,8 +92,11 @@ object Kino {
         var vporadku = false
         val zprava = try {
             val v = Synchronizace(slozka(c), sit(c), zdroj).spust(stop)
-            val jineKarty = v.karty != null && v.karty != karty(c)
-            if (jineKarty) pamet(c).edit().putString("karty", JSONObject(v.karty).toString()).apply()
+            var jineKarty = false
+            for ((klic, nove) in listOf("karty" to v.karty, "obdobi" to v.obdobi)) if (nove != null && nove != mapa(c, klic)) {
+                pamet(c).edit().putString(klic, JSONObject(nove).toString()).apply()
+                jineKarty = true
+            }
             if (v.zmena || jineKarty) {
                 pamet(c).edit().putInt("pripominek", 0).apply()
                 ohlas(c)

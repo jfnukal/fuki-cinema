@@ -5,13 +5,16 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 import java.net.URLEncoder
+import java.util.Calendar
 
 /** Film nebo díl z domácího Plexu. */
 data class Titul(val klic: String, val nazev: String, val radek: String, val popis: String, val plakat: String, val pozadi: String, val zhlednuto: Float,
     /** Stejné u všech dílů a sérií jednoho seriálu. */
     val celek: String = klic,
     /** Stejný film bývá v Plexu dvakrát, ve 4K a v běžné kvalitě. */
-    val ve4k: Boolean = false)
+    val ve4k: Boolean = false,
+    /** Kolik milisekund zbývá do konce, 0 = neví se. */
+    val doKonce: Long = 0)
 
 /**
  * Rozkoukané a nové věci z Plexu. Přihlašuje se kódem na plex.tv/link, heslo aplikace nikdy nevidí.
@@ -59,7 +62,7 @@ class Plex(private val sit: Sit, private val volby: Volby, private val web: Stri
         throw IOException("Server Plex neodpovídá")
     }
 
-    data class Knihovna(val klic: String, val jmeno: String)
+    data class Knihovna(val klic: String, val jmeno: String, val filmy: Boolean)
 
     /** Knihovny s filmy a seriály. Hudba a fotky na plochu nepatří. */
     fun knihovny(): List<Knihovna> {
@@ -69,9 +72,37 @@ class Plex(private val sit: Sit, private val volby: Volby, private val web: Stri
 
     fun rada(r: Rada): List<Titul> = when (r.druh) {
         "rozkoukane" -> tituly("/library/onDeck")
+        "vanoce" -> vanocni()
         // U seriálů přijde každý díl nebo série zvlášť, na ploše stačí seriál jednou.
         "nove" -> tituly("/library/recentlyAdded").distinctBy { it.celek }
         else -> tituly("/library/sections/${r.klic}/recentlyAdded").distinctBy { it.celek }
+    }
+
+    /** Vánoční filmy, které [obnovVanocni] našel naposledy. Na síť se neptá. */
+    private fun vanocni(): List<Titul> = ulozeneVanocni()?.let { (o, _) -> precti(o) }.orEmpty()
+
+    private fun ulozeneVanocni(): Pair<JSONObject, Long>? = try {
+        JSONObject(volby.vanocniFilmy).takeIf { it.getString("server") == server?.id }?.let { it to it.getLong("kdy") }
+    } catch (e: org.json.JSONException) { null }
+
+    /** Projde celé filmové knihovny, proto jen jednou za půl dne. Vrátí, jestli se něco změnilo. */
+    fun obnovVanocni(ted: Long = System.currentTimeMillis()): Boolean {
+        val s = server ?: return false
+        val stare = ulozeneVanocni()
+        if (stare != null && ted - stare.second in 0 until 12 * 3_600_000) return false
+        val nalez = ArrayList<JSONObject>()
+        for (k in knihovny().filter { it.filmy }) for (strana in 0 until 25) {
+            val h = hlavicky(s.klic) + mapOf("X-Plex-Container-Start" to "${strana * STRANA}", "X-Plex-Container-Size" to "$STRANA")
+            val o = JSONObject(String(sit.data("${s.adresa}/library/sections/${k.klic}/all?type=1&excludeElements=Genre,Country,Director,Writer,Role,Collection", hlavicky = h, jakoServer = s.jmenoCertifikatu, cekej = 6_000)))
+            val p = o.getJSONObject("MediaContainer").optJSONArray("Metadata") ?: break
+            nalez += vyberVanocni(p)
+            // Starší servery na stránky nedbají a pošlou vše naráz.
+            if (p.length() != STRANA) break
+        }
+        val nove = JSONArray(nalez.distinctBy { it.optString("ratingKey") }.sortedBy { it.optString("title") }.take(40))
+        val stejne = stare?.first?.getJSONObject("MediaContainer")?.getJSONArray("Metadata")?.toString() == nove.toString()
+        volby.vanocniFilmy = JSONObject().put("server", s.id).put("kdy", ted).put("MediaContainer", JSONObject().put("Metadata", nove)).toString()
+        return !stejne
     }
 
     private fun tituly(cesta: String): List<Titul> {
@@ -88,6 +119,24 @@ class Plex(private val sit: Sit, private val volby: Volby, private val web: Stri
     }
 
     companion object {
+        private const val STRANA = 200
+        private val POLE = listOf("ratingKey", "type", "title", "year", "duration", "viewOffset", "thumb", "art", "summary")
+
+        /** Vánoční z jedné stránky knihovny, jen s tím, co plocha potřebuje. */
+        internal fun vyberVanocni(p: JSONArray): List<JSONObject> = (0 until p.length()).map { p.getJSONObject(it) }
+            .filter { Vanoce.film(it.optString("title"), it.optString("originalTitle")) }
+            .map { x -> JSONObject().apply {
+                for (k in POLE) if (x.has(k)) put(k, x.get(k))
+                x.optJSONArray("Media")?.let { m -> put("Media", JSONArray((0 until m.length()).map { JSONObject().put("videoResolution", m.getJSONObject(it).optString("videoResolution")) })) }
+            } }
+
+        /** „skončí ve 22:45“, když se film pustí v čase [ted]. */
+        internal fun skonci(doKonce: Long, ted: Calendar): String {
+            val k = (ted.clone() as Calendar).apply { timeInMillis += doKonce }
+            val h = k.get(Calendar.HOUR_OF_DAY)
+            return "skončí ${if (h in setOf(2, 3, 4, 12, 13, 14) || h >= 20) "ve" else "v"} $h:${"%02d".format(k.get(Calendar.MINUTE))}"
+        }
+
         fun odkaz(server: String, klic: String): Uri = Uri.parse("plex://server://$server/com.plexapp.plugins.library/library/metadata/$klic")
 
         /** Jen šifrovaná spojení. Vlastní servery dřív než sdílené, domácí síť dřív než internet. */
@@ -122,7 +171,7 @@ class Plex(private val sit: Sit, private val volby: Volby, private val web: Stri
         internal fun prectiKnihovny(o: JSONObject): List<Knihovna> {
             val p = o.getJSONObject("MediaContainer").optJSONArray("Directory") ?: return emptyList()
             return (0 until p.length()).map { p.getJSONObject(it) }.filter { it.optString("type") in setOf("movie", "show") }
-                .map { Knihovna(it.getString("key"), it.optString("title")) }.filter { it.jmeno.isNotEmpty() }
+                .map { Knihovna(it.getString("key"), it.optString("title"), it.optString("type") == "movie") }.filter { it.jmeno.isNotEmpty() }
         }
 
         internal fun precti(o: JSONObject): List<Titul> {
@@ -150,7 +199,8 @@ class Plex(private val sit: Sit, private val volby: Volby, private val web: Stri
                 t("grandparentThumb").ifEmpty { t("thumb") }.ifEmpty { t("parentThumb") }, t("art").ifEmpty { t("grandparentArt") },
                 if (delka > 0) (od.toFloat() / delka).coerceIn(0f, 1f) else 0f,
                 when (t("type")) { "episode" -> t("grandparentRatingKey"); "season" -> t("parentRatingKey"); else -> "" }.ifEmpty { klic },
-                m.optJSONArray("Media")?.let { p -> (0 until p.length()).any { p.optJSONObject(it)?.optString("videoResolution").equals("4k", true) } } ?: false)
+                m.optJSONArray("Media")?.let { p -> (0 until p.length()).any { p.optJSONObject(it)?.optString("videoResolution").equals("4k", true) } } ?: false,
+                if (t("type") in setOf("movie", "episode") && delka > od) delka - od else 0)
         }
 
         internal fun cas(ms: Long): String {

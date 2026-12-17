@@ -149,7 +149,7 @@ class PlochaDataTest {
     @Test fun radyZPlexu() {
         val r = Rada.seznam(org.json.JSONArray("""[{"druh":"knihovna","klic":"3","jmeno":"Pohádky"},{"druh":"knihovna","klic":"../x","jmeno":"Zlá"},{"druh":"nove","jmeno":"Novinky"},{"druh":"cizi","jmeno":"X"},{"druh":"nove","jmeno":" "},5]"""))
         assertEquals(listOf(Rada("knihovna", "3", "Pohádky"), Rada("nove", "", "Novinky")), r)
-        assertEquals(listOf(Plex.Knihovna("1", "Filmy"), Plex.Knihovna("2", "Seriály")), Plex.prectiKnihovny(JSONObject(
+        assertEquals(listOf(Plex.Knihovna("1", "Filmy", true), Plex.Knihovna("2", "Seriály", false)), Plex.prectiKnihovny(JSONObject(
             """{"MediaContainer":{"Directory":[{"key":"1","type":"movie","title":"Filmy"},{"key":"2","type":"show","title":"Seriály"},{"key":"5","type":"artist","title":"Hudba"}]}}""")))
         assertEquals(emptyList<Plex.Knihovna>(), Plex.prectiKnihovny(JSONObject("""{"MediaContainer":{}}""")))
     }
@@ -157,5 +157,47 @@ class PlochaDataTest {
     @Test fun nesmyslnyListekSePreskoci() {
         val l = Listek.seznam(JSONArray("""[{"druh":"hdmi","cil":"9","jmeno":"x"},{"druh":"smaz","jmeno":"y"},{"druh":"app","cil":"a.b","jmeno":" "},5,{"druh":"hdmi","cil":"3","jmeno":"Xbox","obrazek":"xbox"}]"""))
         assertEquals(listOf(Listek("hdmi", "3", "Xbox", "xbox")), l)
+    }
+
+    private fun cas(r: Int, m: Int, d: Int, h: Int = 12, min: Int = 0) = GregorianCalendar(praha).apply { clear(); set(r, m - 1, d, h, min) }
+
+    @Test fun konecFilmu() {
+        val h = 3_600_000L
+        assertEquals("skončí ve 22:45", Plex.skonci(2 * h, cas(2026, 12, 17, 20, 45)))
+        assertEquals("skončí v 0:05", Plex.skonci(h + h / 12, cas(2026, 12, 17, 23, 0)))
+        assertEquals("skončí v 19:30", Plex.skonci(h, cas(2026, 12, 17, 18, 30))); assertEquals("skončí ve 2:00", Plex.skonci(h, cas(2026, 12, 18, 1, 0)))
+        val t = Plex.precti(JSONObject("""{"MediaContainer":{"Metadata":[{"ratingKey":"1","type":"movie","title":"A","duration":7200000,"viewOffset":3600000},{"ratingKey":"2","type":"movie","title":"B"},{"ratingKey":"3","type":"season","title":"C","parentTitle":"C","duration":5000}]}}"""))
+        assertEquals(listOf(h, 0L, 0L), t.map { it.doKonce })
+    }
+
+    @Test fun vanocniObdobiAOdpocet() {
+        assertEquals(listOf(false, true, true, true, false), listOf(cas(2026, 11, 30), cas(2026, 12, 1), cas(2026, 12, 31), cas(2027, 1, 6), cas(2027, 1, 7)).map { Vanoce.jsou(it) })
+        assertTrue(Obdobi.z("06-01/08-31")!!.obsahuje(cas(2026, 7, 1))); assertFalse(Obdobi.z("06-01/08-31")!!.obsahuje(cas(2026, 12, 1)))
+        assertEquals("Do Štědrého dne zbývá 7 dní", Vanoce.veta(cas(2026, 12, 17))); assertEquals("Do Štědrého dne zbývají 2 dny", Vanoce.veta(cas(2026, 12, 22)))
+        assertEquals("Zítra je Štědrý den", Vanoce.veta(cas(2026, 12, 23))); assertEquals("Dnes je Štědrý den", Vanoce.veta(cas(2026, 12, 24)))
+        assertEquals("Veselé Vánoce", Vanoce.veta(cas(2026, 12, 25)))
+        assertNull(Vanoce.veta(cas(2026, 12, 27))); assertNull(Vanoce.veta(cas(2027, 1, 2))); assertNull(Vanoce.veta(cas(2026, 11, 30)))
+    }
+
+    @Test fun vanocniFilmy() {
+        for (n in listOf("Sám doma", "Sám doma 2: Ztracen v New Yorku", "Láska nebeská", "Vánoční koleda", "Polární expres", "Mrazík", "Grinch", "Elf", "S čerty nejsou žerty", "Anděl Páně 2", "Tři oříšky pro Popelku")) assertTrue(n, Vanoce.film(n))
+        assertTrue("původní název", Vanoce.film("Cokoli", "Home Alone"))
+        for (n in listOf("Elfové", "Samotář", "Samet", "Láska", "Pán prstenů", "")) assertFalse(n, Vanoce.film(n))
+        val v = Plex.vyberVanocni(JSONArray("""[{"ratingKey":"1","type":"movie","title":"Sám doma","duration":60000,"Role":[{"tag":"x"}],"Media":[{"videoResolution":"4k","Part":[{"file":"/cesta"}]}]},{"ratingKey":"2","title":"Jiný"}]"""))
+        assertEquals(1, v.size); assertFalse(v[0].has("Role")); assertFalse("$v".contains("cesta")); assertTrue(Plex.precti(JSONObject().put("MediaContainer", JSONObject().put("Metadata", JSONArray(v))))[0].ve4k)
+    }
+
+    @Test fun obdobiVNastaveni() {
+        assertEquals(mapOf("Zima" to "12-01/01-06"), Vyber.obdobi(JSONObject("""{"obdobi":{"Zima":"12-01/01-06"}}""")))
+        assertEquals(emptyMap<String, String>(), Vyber.obdobi(JSONObject("{}")))
+        for (s in listOf("""{"obdobi":[]}""", """{"obdobi":{"a":1}}""", """{"obdobi":{"a":"13-01/01-06"}}""", """{"obdobi":{"a":"zima"}}""")) assertThrows(IllegalArgumentException::class.java) { Vyber.obdobi(JSONObject(s)) }
+    }
+
+    @Test fun kalendarZDomacihoPanelu() {
+        val t = """{"dny":[{"datum":"2026-12-17","svatek":["Daniel"],"udalosti":[{"cas":"","nazev":"Úklid"},{"cas":"07:30","nazev":"Škola"},{"cas":"17:00","nazev":"Trénink"}]},
+            {"datum":"2026-12-18","svatek":["Adam","Eva"],"udalosti":[{"cas":"9:15","nazev":"Zubař"}]}]}"""
+        Dnes.den(t, cas(2026, 12, 17)).let { assertEquals(listOf("Úklid", "Trénink"), it.udalosti.map { u -> u.nazev }); assertEquals("17:00", it.udalosti[1].cas); assertEquals("Svátek má Daniel", it.svatek); assertEquals(listOf("9:15"), it.zitra.map { u -> u.cas }) }
+        Dnes.den(t, cas(2026, 12, 18)).let { assertEquals("Svátek mají Adam a Eva", it.svatek); assertEquals("Dnes už nic", it.prazdno); assertTrue(it.zitra.isEmpty()) }
+        assertEquals("stará odpověď není prázdný den", "Kalendář teď neodpovídá", Dnes.den(t, cas(2026, 12, 20)).prazdno)
     }
 }

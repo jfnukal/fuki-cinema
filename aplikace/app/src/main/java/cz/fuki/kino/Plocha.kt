@@ -47,6 +47,10 @@ class Plocha : Activity() {
     private lateinit var hodiny: TextView
     private lateinit var datum: TextView
     private lateinit var pocasi: TextView
+    private lateinit var odpocet: TextView
+    private lateinit var panel: LinearLayout
+    private var vybranyTitul: Titul? = null
+    private var uvod: Uvod? = null
     private lateinit var dnes: LinearLayout
     private lateinit var napoveda: TextView
     private lateinit var nazev: TextView
@@ -67,6 +71,9 @@ class Plocha : Activity() {
             val ted = Date()
             hodiny.text = SimpleDateFormat("H:mm", CESKY).format(ted)
             datum.text = SimpleDateFormat("EEEE d. MMMM", CESKY).format(ted)
+            odpocet.text = if (volby.vanoce) Vanoce.veta().orEmpty() else ""
+            odpocet.visibility = if (odpocet.text.isEmpty()) View.GONE else View.VISIBLE
+            napisRadek()
             casovac.postDelayed(this, 60_000 - System.currentTimeMillis() % 60_000)
         }
     }
@@ -108,11 +115,14 @@ class Plocha : Activity() {
         hodiny = v.text(96, Vzhled.BILA, true)
         datum = v.text(32, Vzhled.DATUM)
         pocasi = v.text(28, Vzhled.TLUMENA)
-        koren.addView(LinearLayout(this).apply {
+        odpocet = v.text(28, Vzhled.JANTAR).apply { visibility = View.GONE }
+        panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.END
-            addView(hodiny, mezera()); addView(datum, mezera(nahore = 10)); addView(pocasi, mezera(nahore = 14))
-        }, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP or Gravity.END).apply { topMargin = v.px(64); rightMargin = v.px(96) })
+            addView(hodiny, mezera()); addView(datum, mezera(nahore = 10)); addView(pocasi, mezera(nahore = 14)); addView(odpocet, mezera(nahore = 14))
+        }
+        koren.addView(panel, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP or Gravity.END).apply { topMargin = v.px(64); rightMargin = v.px(96) })
+        if (Uvod.maSeUkazat(this)) uvod = Uvod(this, v).also { koren.addView(it, MATCH_PARENT, MATCH_PARENT) }
         return koren
     }
 
@@ -209,7 +219,7 @@ class Plocha : Activity() {
         naStranu(if (t != null) 1 else if (co is ListekView) 0 else return)
         casovac.removeCallbacksAndMessages(SCENA)
         if (t != null) {
-            nazev.text = t.nazev; radek.text = t.radek; popis.text = t.popis
+            vybranyTitul = t; nazev.text = t.nazev; napisRadek(); popis.text = t.popis
             za(250) { obrazky.dej(fotka, t.pozadi, 1280, 720) { b -> if (strana == 1) { fotka.setImageBitmap(b); fotka.animate().alpha(1f).setDuration(400).start() } } }
         } else {
             fotka.tag = null
@@ -217,6 +227,11 @@ class Plocha : Activity() {
             // Při rychlém přejíždění se video nemění s každým lístkem.
             if (volby.podleKarty) za(700) { (co as ListekView).listek.let { l -> video.scena(Kino.scena(this, l.cil.takeIf { l.druh == "app" }, l.jmeno, if (l.druh == "hdmi") "HDMI ${l.cil}" else null)) } }
         }
+    }
+
+    private fun napisRadek() {
+        val t = vybranyTitul ?: return
+        radek.text = listOfNotNull(t.radek.ifEmpty { null }, if (t.doKonce > 0) Plex.skonci(t.doKonce, Calendar.getInstance()) else null).joinToString("  •  ")
     }
 
     private fun za(ms: Long, co: () -> Unit) = casovac.postAtTime({ co() }, SCENA, android.os.SystemClock.uptimeMillis() + ms)
@@ -246,12 +261,17 @@ class Plocha : Activity() {
             val u = Dnes.nacti(this)
             runOnUiThread { ukazDnes(u) }
             if (plex.prihlasen) {
-                val r = volby.rady
+                val r = volby.rady.toMutableList()
+                // V prosinci přibude sama: hned za rozkoukané, jinak první.
+                val vanoce = volby.vanoce && Vanoce.jsou()
+                if (vanoce) r.add(if (r.first().druh == "rozkoukane") 1 else 0, Rada("vanoce", "", "Vánoční filmy"))
                 fun nacti() = r.map { x -> x to zkus { plex.rada(x) } }
                 var t = nacti()
                 if (t.all { it.second == null } && zkus { plex.najdiServer() } != null) t = nacti()
                 // Řada, která se teď nenačetla, zůstane, jaká byla.
                 runOnUiThread { ukazTituly(t.map { (x, n) -> x to (n ?: ukazaneTituly.firstOrNull { it.first == x }?.second.orEmpty()) }.filter { it.second.isNotEmpty() }) }
+                // Hledání vánočních filmů trvá, proto až teď. Kdo už vybírá film, tomu se řady pod rukama nezmění.
+                if (vanoce && zkus { plex.obnovVanocni() } == true) runOnUiThread { if (strana == 0) nactiNovinky() }
             } else runOnUiThread { ukazTituly(emptyList()) }
             val videa = Kino.naPlochu(this)
             runOnUiThread { video.nastav(videa) }
@@ -265,10 +285,17 @@ class Plocha : Activity() {
         if (u == null) return
         dnes.removeAllViews()
         dnes.addView(v.text(26, Vzhled.DATUM, co = u.nadpis))
+        if (u.svatek.isNotEmpty()) dnes.addView(v.text(26, Vzhled.TLUMENA, co = u.svatek), mezera(nahore = 8))
         if (u.udalosti.isEmpty()) dnes.addView(v.text(32, co = u.prazdno), mezera(nahore = 14))
-        for (x in u.udalosti.take(4)) dnes.addView(v.text(32, co = if (x.cas.isEmpty()) x.nazev else "${x.cas}  ${x.nazev}").apply { maxLines = 1; maxWidth = v.px(640); ellipsize = TextUtils.TruncateAt.END }, mezera(nahore = 14))
+        fun radek(x: Udalost, velikost: Int) = dnes.addView(v.text(velikost, co = if (x.cas.isEmpty()) x.nazev else "${x.cas}  ${x.nazev}").apply { maxLines = 1; maxWidth = v.px(640); ellipsize = TextUtils.TruncateAt.END }, mezera(nahore = 14))
+        for (x in u.udalosti.take(4)) radek(x, 32)
         val dal = u.udalosti.size - 4
         if (dal > 0) dnes.addView(v.text(26, Vzhled.TLUMENA, co = "a ještě $dal"), mezera(nahore = 14))
+        if (u.zitra.isNotEmpty()) {
+            dnes.addView(v.text(26, Vzhled.DATUM, co = "Zítra"), mezera(nahore = 26))
+            for (x in u.zitra.take(2)) radek(x, 28)
+            if (u.zitra.size > 2) dnes.addView(v.text(24, Vzhled.TLUMENA, co = "a ještě ${u.zitra.size - 2}"), mezera(nahore = 12))
+        }
     }
 
     private fun ukazTituly(t: List<Pair<Rada, List<Titul>>>) {
@@ -299,7 +326,7 @@ class Plocha : Activity() {
         napoveda.visibility = if (rady.childCount > 0) View.VISIBLE else View.GONE
     }
 
-    // ---- klid: bez ovladače zůstane jen video a hodiny ----
+    // ---- klid: bez ovladače zůstane jen video a velké hodiny s teplotou ----
 
     private fun hlidejKlid() {
         casovac.removeCallbacks(uklidnit)
@@ -311,11 +338,15 @@ class Plocha : Activity() {
         vKlidu = ano
         obsah.animate().alpha(if (ano) 0f else 1f).setDuration(if (ano) 1_200 else 200).start()
         if (strana == 1) fotka.animate().alpha(if (ano) 0f else 1f).setDuration(600).start()
+        panel.pivotX = panel.width.toFloat()
+        panel.pivotY = 0f
+        panel.animate().scaleX(if (ano) KLID else 1f).scaleY(if (ano) KLID else 1f).setDuration(if (ano) 1_200 else 200).start()
     }
 
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
         if (!::obsah.isInitialized) return super.dispatchKeyEvent(e)
         hlidejKlid()
+        uvod?.takeIf { !it.konci }?.let { if (e.action == KeyEvent.ACTION_DOWN) { it.zavri(); spolknout = e.keyCode }; return true }
         // První stisk jen probudí plochu, nesmí nic omylem spustit. Spolkne se i jeho puštění.
         if (vKlidu || spolknout == e.keyCode) {
             spolknout = if (e.action == KeyEvent.ACTION_DOWN) e.keyCode else 0
@@ -372,6 +403,8 @@ class Plocha : Activity() {
         private val SCENA = Any()
         /** Výška jedné řady plakátů i s nadpisem. */
         private const val RADA = 344
+        /** Kolikrát se v klidu zvětší hodiny. */
+        private const val KLID = 1.9f
         /** Odkud shora začíná název filmu. */
         private const val NAHORE = 48
     }
@@ -390,7 +423,7 @@ object Pojistka {
 
 /** Dnešní události. Výpadek se nikdy neukáže jako prázdný den. */
 object Dnes {
-    class Den(val nadpis: String, val udalosti: List<Udalost>, val prazdno: String)
+    class Den(val nadpis: String, val udalosti: List<Udalost>, val prazdno: String, val zitra: List<Udalost> = emptyList(), val svatek: String = "")
 
     fun nacti(c: Context): Den? {
         val odkaz = Volby(c).kalendar
@@ -402,8 +435,10 @@ object Dnes {
         if (!ciKalendar.exists() || ciKalendar.readText() != otisk) { soubor.delete(); ciKalendar.writeText(otisk) }
         var nadpis = "Dnes"
         try {
-            val t = String(Kino.sit(c).data(odkaz, "text/calendar, */*"))
-            if (!t.trimStart('﻿', ' ', '\r', '\n').startsWith("BEGIN:VCALENDAR")) throw java.io.IOException("Není kalendář")
+            // Klíč se píše za #, odchází jen v hlavičce a nezůstane v záznamech serveru.
+            val klic = odkaz.substringAfter('#', "")
+            val t = String(Kino.sit(c).data(odkaz.substringBefore('#'), "text/calendar, application/json, */*", if (klic.isEmpty()) emptyMap() else mapOf("Authorization" to "Bearer $klic"))).trimStart('﻿', ' ', '\r', '\n')
+            if (!t.startsWith("BEGIN:VCALENDAR")) org.json.JSONObject(t).getJSONArray("dny")
             soubor.writeText(t)
         } catch (e: Exception) {
             if (!soubor.exists()) return Den("Dnes", emptyList(), "Kalendář teď neodpovídá")
@@ -415,9 +450,38 @@ object Dnes {
     internal fun den(ical: String, ted: Calendar, nadpis: String = "Dnes"): Den {
         val minuta = ted.get(Calendar.HOUR_OF_DAY) * 60 + ted.get(Calendar.MINUTE)
         // Co začalo před víc než dvěma hodinami, už nikdo nepotřebuje.
-        val vse = Kalendar.udalosti(ical, Kalendar.den(ted), ted.timeZone)
+        val zitrek = (ted.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, 1) }
+        val vse: List<Udalost>; val zitra: List<Udalost>; var svatek = ""
+        if (ical.startsWith("{")) {
+            val o = org.json.JSONObject(ical)
+            vse = zPanelu(o, ted) ?: return Den(nadpis, emptyList(), "Kalendář teď neodpovídá")
+            zitra = zPanelu(o, zitrek).orEmpty()
+            svatek = svatky(o, ted)
+        } else {
+            vse = Kalendar.udalosti(ical, Kalendar.den(ted), ted.timeZone)
+            zitra = Kalendar.udalosti(ical, Kalendar.den(zitrek), ted.timeZone)
+        }
         val zbyva = vse.filter { (it.minuta ?: 1440) >= minuta - 120 }
-        return Den(nadpis, zbyva, if (vse.isEmpty()) "Nic v plánu" else "Dnes už nic")
+        return Den(nadpis, zbyva, if (vse.isEmpty()) "Nic v plánu" else "Dnes už nic", zitra, svatek)
+    }
+
+    /** Den z domácího panelu (iottuyapp, funkce kalendarProjektor). Null = panel tenhle den neposlal. */
+    private fun denPanelu(o: org.json.JSONObject, c: Calendar): org.json.JSONObject? {
+        val d = "%04d-%02d-%02d".format(c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1, c.get(Calendar.DAY_OF_MONTH))
+        val p = o.getJSONArray("dny")
+        return (0 until p.length()).map { p.getJSONObject(it) }.firstOrNull { it.optString("datum") == d }
+    }
+
+    private fun zPanelu(o: org.json.JSONObject, c: Calendar): List<Udalost>? = denPanelu(o, c)?.getJSONArray("udalosti")?.let { p ->
+        (0 until p.length()).map { p.getJSONObject(it) }.map { x ->
+            Udalost(x.getString("nazev"), Regex("(\\d{1,2}):(\\d{2})").matchEntire(x.optString("cas"))?.destructured?.let { (h, m) -> h.toInt() * 60 + m.toInt() })
+        }
+    }
+
+    private fun svatky(o: org.json.JSONObject, c: Calendar): String {
+        val p = denPanelu(o, c)?.optJSONArray("svatek") ?: return ""
+        val j = (0 until p.length()).map { p.getString(it) }.filter { it.isNotBlank() }
+        return when (j.size) { 0 -> ""; 1 -> "Svátek má ${j[0]}"; else -> "Svátek mají ${j.dropLast(1).joinToString(", ")} a ${j.last()}" }
     }
 }
 
