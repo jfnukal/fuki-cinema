@@ -27,6 +27,7 @@ Stav 17. 12. 2026, aplikace Fuki Kino 0.42. Rozhoduje Fuki. Kdo něco dokončí 
 ## Rozpracované (čeká na kontrolu a schválení)
 
 - 🟡 **Zvuk videí na pozadí** (Nastavení → Pozadí). V klidu a u filmů je ticho.
+- 🟡 **Zhasnutí obrazu** po 10 až 120 minutách bez ovladače: černo, tlumené hodiny, video stojí.
 - 🟡 **Opakování videí bez zaseknutí.** Nový přehrávač, ten z Androidu zůstává jako záloha.
 - ✅ **Nastavení přímo v aplikaci, ovladačem** (verze 0.47). Telefon zůstává na odkazy, město a vlastní jména lístků.
 - 🟡 **Nouzový návrat k Projectivy** v nastavení.

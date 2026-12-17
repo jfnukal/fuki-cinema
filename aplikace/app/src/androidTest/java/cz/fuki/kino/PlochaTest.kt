@@ -63,6 +63,7 @@ class PlochaTest {
         Plex.zapomen()
         Vanoce.dnes = { Calendar.getInstance() }
         Stihnu.ted = { System.currentTimeMillis() }
+        Plocha.minuta = 60_000
         uvod(uzByl = true)
         Kino.slozka(c).deleteRecursively()
         bezKontrol(c)
@@ -421,6 +422,29 @@ class PlochaTest {
         na { p.finish() }
     }
 
+    /** Fuki: „Ať furt nejede jen video do nekonečna na pozadí.“ */
+    @Test fun poDlouheDobeZhasne() {
+        klip()
+        val v = Volby(c)
+        v.klid = 3; v.zhasnout = 10
+        Plocha.minuta = 500
+        val p = otevri()
+        cekej("nejdřív klid") { na { p.vKlidu } }; assertFalse(na { p.zhasnuto }); cekej("video v klidu hraje") { na { p.video.hraje } != null }
+        cekej("pak tma a video stojí") { na { p.zhasnuto && p.video.prehravac == null } }
+        Plocha.minuta = 60_000
+        snimek("35-zhasnuto")
+        // Obnova seznamu videí na pozadí video nepustí.
+        na { p.nactiNovinky() }; SystemClock.sleep(2_000); assertNull(na { p.video.prehravac })
+        klavesa(OK)
+        assertFalse(na { p.zhasnuto }); assertFalse(na { p.vKlidu }); assertTrue("první stisk jen probudí", na { p.hasWindowFocus() })
+        cekej("video zase hraje") { na { p.video.hraje } != null }
+        klavesa(VPRAVO); assertNotEquals("Plex", vybrane(p))
+        na { p.zhasni(true) }; SystemClock.sleep(500); na { p.zhasni(false) }; SystemClock.sleep(3_500)
+        assertNotNull("rychlé probuzení video nezastaví", na { p.video.prehravac })
+        na { p.finish() }
+        assertEquals("bez nastavení po půl hodině", 30, Volby(c).apply { c.getSharedPreferences("volby", Context.MODE_PRIVATE).edit().remove("zhasnout").commit() }.zhasnout)
+    }
+
     /** Fuki: „Proč nejde zvuk u filmu“. */
     @Test fun zvukVidei() {
         klip()
@@ -605,6 +629,7 @@ class PlochaTest {
         klavesa(VPRAVO); assertEquals(600, v.stridani); assertEquals("Střídat videa: po 10 minutách", vyber(o))
         repeat(2) { klavesa(KeyEvent.KEYCODE_DPAD_LEFT) }; assertEquals(180, v.stridani)
         naRadek("Klidová obrazovka"); klavesa(OK); assertEquals("OK posune na další hodnotu", 5, v.klid)
+        naRadek("Zhasnout obraz: po 30 minutách"); klavesa(VPRAVO); assertEquals(60, v.zhasnout)
 
         naRadek("Lístky na ploše"); klavesa(OK)
         assertEquals(listOf("Plex", "Xbox", "Aplikace", "Nastavení"), jmena())

@@ -49,6 +49,14 @@ class VideoPozadi(c: Context) : FrameLayout(c), SurfaceHolder.Callback {
     var ticho = false
         set(v) { if (field != v) { field = v; doladZvuk() } }
 
+    /** Obraz je zhasnutý: nic se nepřehrává ani nedekóduje. */
+    var stoji = false
+        set(v) {
+            if (field == v) return
+            field = v
+            if (v) { hodiny.removeCallbacksAndMessages(null); tma.animate().cancel(); tma.alpha = 1f; zavri() } else otevri(hrajeUri ?: scena ?: videa.firstOrNull())
+        }
+
     private fun znovu() { if (prehravac != null) { tma.alpha = 1f; otevri(hrajeUri) } }
 
     /** Pro zkoušky a pro ladění: co právě opravdu hraje. */
@@ -87,7 +95,7 @@ class VideoPozadi(c: Context) : FrameLayout(c), SurfaceHolder.Callback {
     private fun otevri(v: Uri?) {
         zavri()
         hrajeUri = v
-        if (v == null || !hotovePlatno) return
+        if (v == null || !hotovePlatno || stoji) return
         val plynuly = plynule && v !in neplynula
         // Pozdní hlášení zavřeného přehrávače se k novému videu nesmí dostat.
         val u = object : Prehravac.Udalosti {
