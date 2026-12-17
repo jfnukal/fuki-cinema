@@ -301,6 +301,14 @@ class PlochaTest {
         c.unbindService(spojeni)
     }
 
+    @Test fun stridaniVeVterinach() {
+        val p = c.getSharedPreferences("volby", Context.MODE_PRIVATE)
+        assertEquals("bez nastavení 5 minut", 300, Volby(c).stridani)
+        p.edit().putInt("stridani", 10).commit(); assertEquals("starší verze ukládala minuty", 600, Volby(c).stridani)
+        p.edit().putInt("stridani", 0).commit(); assertEquals("až dohrají", 0, Volby(c).stridani)
+        for ((dej, ma) in listOf(10 to 10, 20 to 20, 0 to 0, 1 to 5, 99_999 to 3_600, -3 to 0)) { Volby(c).stridani = dej; assertEquals(ma, Volby(c).stridani) }
+    }
+
     @Test fun hdmiMaVzdyckyNejakouCestu() {
         for (n in 1..4) assertTrue(Spousteni.cestyHdmi(c, n).isNotEmpty())
         assertEquals("V emulátoru HDMI není, ale nic nespadne", "Vstup HDMI 3 se nepovedlo otevřít", Spousteni.hdmi(c, 3))

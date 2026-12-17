@@ -12,7 +12,10 @@ import android.widget.FrameLayout
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
-/** Videa za plochou. Zvuk je vypnutý, vadné video se přeskočí, výměna jde přes tmavé pozadí. */
+/**
+ * Videa za plochou. Střídají se všechna dokola. Lístek jen vybere, které se pustí hned, střídání pak pokračuje od něj.
+ * Zvuk je vypnutý, vadné video se přeskočí, výměna jde přes tmavé pozadí.
+ */
 class VideoPozadi(c: Context) : FrameLayout(c), SurfaceHolder.Callback {
     private val platno = SurfaceView(c)
     private val tma = View(c).apply { setBackgroundResource(R.drawable.nahradni) }
@@ -22,13 +25,12 @@ class VideoPozadi(c: Context) : FrameLayout(c), SurfaceHolder.Callback {
     private var videa: List<Uri> = emptyList()
     internal var scena: Uri? = null
         private set
-    private var kolikate = 0
     private var vadnych = 0
     private var hrajeUri: Uri? = null
     private val dalsi = Runnable { posun() }
 
-    /** Minuty na jedno video, 0 = až dohraje. */
-    var stridani = 5
+    /** Vteřiny na jedno video, 0 = až dohraje. */
+    var stridani = 300
         set(v) { if (field != v) { field = v; if (prehravac != null) naplanuj() } }
 
     /** Pro zkoušky a pro ladění: co právě opravdu hraje. */
@@ -39,25 +41,23 @@ class VideoPozadi(c: Context) : FrameLayout(c), SurfaceHolder.Callback {
         platno.holder.addCallback(this)
     }
 
-    /** Běžné střídání. Stejný seznam nic nepřeruší. */
+    /** Stejný seznam nic nepřeruší. V novém hraje dál totéž video, když v něm je, třeba i v nové verzi. */
     fun nastav(v: List<Uri>) {
         if (v == videa) return
-        videa = v; kolikate = 0; vadnych = 0
-        if (scena == null) pust(v.firstOrNull())
+        videa = v; vadnych = 0
+        pust(v.firstOrNull { it == hrajeUri } ?: v.firstOrNull { jmeno(it) == jmeno(hrajeUri) } ?: v.firstOrNull())
     }
 
-    /** Video k vybranému lístku, null = zpátky k běžnému střídání. */
+    /** Video k vybranému lístku. Null = lístek žádné nemá, nic se nemění. */
     fun scena(v: Uri?) {
         if (v == scena) return
         scena = v
-        pust(v ?: videa.getOrNull(kolikate))
+        if (v != null) pust(v)
     }
 
-    private fun posun() {
-        if (scena != null || videa.size < 2) return
-        kolikate = (kolikate + 1) % videa.size
-        pust(videa[kolikate])
-    }
+    private fun jmeno(u: Uri?) = u?.lastPathSegment?.let(Video::popis)
+    private fun nasledujici(): Uri? = poNem(videa, hrajeUri)
+    private fun posun() { if (videa.size > 1) pust(nasledujici()) }
 
     private fun pust(v: Uri?) {
         hodiny.removeCallbacks(dalsi)
@@ -96,24 +96,29 @@ class VideoPozadi(c: Context) : FrameLayout(c), SurfaceHolder.Callback {
         } catch (e: IOException) { vadne() } catch (e: IllegalStateException) { vadne() } catch (e: IllegalArgumentException) { vadne() }
     }
 
-    /** Dokud má video běžet dál, opakuje se. Při střídání „až dohraje“ se opakuje, jen když není další. */
+    /** Video kratší než doba střídání se opakuje. Při střídání „až dohraje“ se opakuje, jen když není další. */
     private fun naplanuj() {
         hodiny.removeCallbacks(dalsi)
-        val samo = scena != null || videa.size < 2
+        val samo = videa.size < 2
         try { prehravac?.isLooping = samo || stridani > 0 } catch (e: IllegalStateException) { return }
-        if (!samo && stridani > 0) hodiny.postDelayed(dalsi, TimeUnit.MINUTES.toMillis(stridani.toLong()))
+        if (!samo && stridani > 0) hodiny.postDelayed(dalsi, TimeUnit.SECONDS.toMillis(stridani.toLong()))
     }
 
     private fun vadne() {
         zavri()
         // Když nejde žádné, zůstane klidné tmavé pozadí a zkusí se to znovu za minutu.
-        if (++vadnych <= videa.size) { if (scena != null) scena = null else if (videa.isNotEmpty()) kolikate = (kolikate + 1) % videa.size; otevri(videa.getOrNull(kolikate)) }
-        else { hrajeUri = null; hodiny.postDelayed({ vadnych = 0; if (prehravac == null) otevri(videa.getOrNull(kolikate)) }, 60_000) }
+        if (++vadnych <= videa.size) otevri(nasledujici())
+        else { hrajeUri = null; hodiny.postDelayed({ vadnych = 0; if (prehravac == null) otevri(videa.firstOrNull()) }, 60_000) }
     }
 
     private fun zavri() { prehravac?.let { it.setOnErrorListener(null); it.reset(); it.release() }; prehravac = null }
 
-    override fun surfaceCreated(h: SurfaceHolder) { hotovePlatno = true; tma.alpha = 1f; otevri(scena ?: videa.getOrNull(kolikate)) }
+    override fun surfaceCreated(h: SurfaceHolder) { hotovePlatno = true; tma.alpha = 1f; otevri(hrajeUri ?: scena ?: videa.firstOrNull()) }
     override fun surfaceChanged(h: SurfaceHolder, f: Int, s: Int, v: Int) = Unit
     override fun surfaceDestroyed(h: SurfaceHolder) { hotovePlatno = false; hodiny.removeCallbacksAndMessages(null); zavri() }
+
+    companion object {
+        /** Další v pořadí, po posledním zase první. */
+        internal fun <T> poNem(vse: List<T>, hraje: T?): T? = if (vse.isEmpty()) null else vse[(vse.indexOf(hraje) + 1) % vse.size]
+    }
 }
