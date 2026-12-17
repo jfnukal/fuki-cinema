@@ -140,10 +140,12 @@ class Plex(private val sit: Sit, private val volby: Volby, private val web: Stri
             val v = ArrayList<JSONObject>()
             var od = 0
             var minula: String? = null
+            // Jednou ohlášený počet platí dál, i když ho další stránka zamlčí.
+            var celkem: Int? = null
             while (true) {
                 val o = stranka(od).getJSONObject("MediaContainer")
                 val p = o.optJSONArray("Metadata") ?: JSONArray()
-                val celkem = if (o.has("totalSize")) o.getInt("totalSize") else null
+                if (o.has("totalSize")) celkem = o.getInt("totalSize")
                 if (o.has("offset") && o.getInt("offset") != od) throw IOException("Plex poslal jinou stránku")
                 if (p.length() == 0) { if (celkem != null && od < celkem) throw IOException("Knihovna nepřišla celá"); return v }
                 val prvni = p.getJSONObject(0).optString("ratingKey")

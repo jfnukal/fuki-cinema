@@ -235,6 +235,10 @@ class PlochaDataTest {
         assertEquals("server na stránky nedbá", 1, Plex.projdi { stranka(0, 999, 420, false) }.size)
         assertEquals("prázdná knihovna", 0, Plex.projdi { stranka(0, 200, 0) }.size)
         assertThrows("konec dřív", java.io.IOException::class.java) { Plex.projdi { od -> if (od >= 200) stranka(420, 200, 420).also { it.getJSONObject("MediaContainer").put("offset", od) } else stranka(od, 200, 420) } }
+        val zamlci = { o: JSONObject -> o.apply { getJSONObject("MediaContainer").remove("totalSize") } }
+        assertThrows("druhá stránka prázdná a bez počtu", java.io.IOException::class.java) { Plex.projdi { od -> if (od == 0) stranka(0, 200, 420) else JSONObject("""{"MediaContainer":{"size":0}}""") } }
+        assertThrows("druhá stránka stejná a bez počtu", java.io.IOException::class.java) { Plex.projdi { od -> if (od == 0) stranka(0, 200, 420) else zamlci(stranka(0, 200, 420)).also { it.getJSONObject("MediaContainer").remove("offset") } } }
+        assertEquals("počet jen na první stránce", 1, Plex.projdi { od -> stranka(od, 200, 420).let { if (od == 0) it else zamlci(it) } }.size)
         assertThrows("pořád první stránka", java.io.IOException::class.java) { Plex.projdi { stranka(0, 200, 420) } }
     }
 
@@ -243,7 +247,9 @@ class PlochaDataTest {
         val json = """{"dny":[{"datum":"2026-12-17","svatek":[],"udalosti":[{"cas":"","nazev":"Úklid"}]}]}"""
         val ical = ical("UID:a\r\nSUMMARY:Kroužek\r\nDTSTART:20261217T170000")
         Dnes.over(json, ted); Dnes.over(ical, ted); Dnes.over("BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n", ted)
+        Dnes.over("BEGIN:VCALENDAR\nBEGIN:VTIMEZONE\nBEGIN:STANDARD\nEND:STANDARD\nEND:VTIMEZONE\nBEGIN:VEVENT\nSUMMARY:dlouhý\n  název\nDTSTART:20261217T170000\nBEGIN:VALARM\nEND:VALARM\nEND:VEVENT\nEND:VCALENDAR\n", ted)
         for (s in listOf("""{"dny":[null]}""", """{"dny":[]}""", "{}", "", "<html>", json.dropLast(3), json.replace("12-17", "12-10"), json.replace(""""Úklid"""", "null"), json.replace(""""cas":""""", """"cas":5"""), json.replace("[{\"cas\"", "[null,{\"cas\""),
-            "BEGIN:VCALENDAR", ical.substringBefore("END:VEVENT"), ical.replace("END:VCALENDAR", ""), ical.replace("END:VEVENT\r\n", ""))) assertThrows(s, Exception::class.java) { Dnes.over(s, ted) }
+            "BEGIN:VCALENDAR\nEND:VEVENT\nBEGIN:VEVENT\nEND:VCALENDAR", "BEGIN:VCALENDAR2\nEND:VCALENDAR2", "BEGIN:VCALENDAR\nBEGIN:VEVENT\nEND:VCALENDAR\nEND:VEVENT", "BEGIN:VCALENDAR\nBEGIN:VEVENT\nBEGIN:VEVENT\nEND:VEVENT\nEND:VEVENT\nEND:VCALENDAR",
+            "BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:bez začátku\nEND:VEVENT\nEND:VCALENDAR", "$ical<html>", "BEGIN:VCALENDAR", ical.substringBefore("END:VEVENT"), ical.replace("END:VCALENDAR", ""), ical.replace("END:VEVENT\r\n", ""))) assertThrows(s, Exception::class.java) { Dnes.over(s, ted) }
     }
 }

@@ -465,8 +465,7 @@ object Dnes {
     internal fun over(t: String, ted: Calendar) {
         fun chyba(): Nothing = throw java.io.IOException("Není celý kalendář")
         if (t.startsWith("BEGIN:VCALENDAR")) {
-            val radky = t.trimEnd().lines().map { it.trimEnd() }
-            if (radky.last() != "END:VCALENDAR" || radky.count { it == "BEGIN:VEVENT" } != radky.count { it == "END:VEVENT" }) chyba()
+            if (!Kalendar.cely(t)) chyba()
         } else {
             val o = org.json.JSONObject(t)
             val dny = o.getJSONArray("dny")
