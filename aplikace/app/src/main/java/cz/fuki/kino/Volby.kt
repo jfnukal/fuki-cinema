@@ -99,6 +99,11 @@ class Volby(c: Context) {
         get() = p.getInt("klid", 3)
         set(v) = p.edit().putInt("klid", v.coerceIn(0, 60)).apply()
 
+    /** Po kolika minutách bez ovladače obraz zčerná a zůstanou jen tlumené hodiny. 0 = nikdy. */
+    var zhasnout: Int
+        get() = p.getInt("zhasnout", 30)
+        set(v) = p.edit().putInt("zhasnout", v.coerceIn(0, 240)).apply()
+
     /** Vánoční videa, filmy a odpočet, viz [Vanoce]. */
     var vanoce: Boolean
         get() = p.getBoolean("vanoce", true)

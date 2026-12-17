@@ -95,6 +95,7 @@ class Obrazovka : Activity() {
         } } },
         vyber("Střídat videa", STRIDANI, { "po $it s" }, { volby.stridani }) { volby.stridani = it },
         vyber("Klidová obrazovka", KLID, { "po $it min" }, { volby.klid }) { volby.klid = it },
+        vyber("Zhasnout obraz", ZHASNOUT, { "po $it min" }, { volby.zhasnout }, "Černo a tlumené hodiny, video se zastaví") { volby.zhasnout = it },
         Radek("Filmy z Plexu", { if (volby.plexKlic.isEmpty()) "nepřipojeno" else pocet(volby.rady.size, "řada", "řady", "řad") }, dal = true) { otevri(filmy.stranka); nactiKnihovny() },
         Radek("Lístky na ploše", { pocet(Spousteni.listky(this).size, "lístek", "lístky", "lístků") }, dal = true) { otevri(listky.stranka) },
         Radek("Pozadí", { if (volby.vlastni.isEmpty()) "" else "s vlastními videi" }, dal = true) { otevri(pozadi()) },
@@ -362,6 +363,7 @@ class Obrazovka : Activity() {
 
     private companion object {
         val STRIDANI = listOf(0 to "až dohrají", 10 to "po 10 sekundách", 20 to "po 20 sekundách", 30 to "po 30 sekundách", 60 to "po 1 minutě", 180 to "po 3 minutách", 300 to "po 5 minutách", 600 to "po 10 minutách", 1800 to "po 30 minutách", 3600 to "po hodině")
+        val ZHASNOUT = listOf(0 to "nikdy", 10 to "po 10 minutách", 20 to "po 20 minutách", 30 to "po 30 minutách", 60 to "po hodině", 120 to "po 2 hodinách")
         val ZVUK = listOf(0 to "vypnutý", 30 to "potichu", 60 to "středně", 100 to "naplno")
         val KLID = listOf(0 to "nikdy", 1 to "po 1 minutě", 3 to "po 3 minutách", 5 to "po 5 minutách", 10 to "po 10 minutách")
         fun pocet(n: Int, jeden: String, dva: String, pet: String) = "$n ${if (n == 1) jeden else if (n in 2..4) dva else pet}"
