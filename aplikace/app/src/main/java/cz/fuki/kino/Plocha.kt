@@ -248,7 +248,8 @@ class Plocha : Activity() {
         vybranyTitul = null
         nazev.text = if (cas == null) "Stihnu do…" else "Stihnu do ${Stihnu.slovy(cas)}"
         radek.text = if (cas == null) "" else Stihnu.kolik(ukazane.rady.firstOrNull { it.first.druh == "stihnu" }?.second.orEmpty().size)
-        popis.text = "Dej OK a nastav, kdy chceš končit. V řadě se ukážou neviděné a rozkoukané filmy, které do té doby stihneš dokoukat."
+        popis.text = if (cas == null) "Dej OK a nastav, kdy chceš končit. V řadě se ukážou neviděné a rozkoukané filmy, které do té doby stihneš dokoukat."
+            else "Neviděné a rozkoukané filmy, které do té doby stihneš dokoukat. OK změní čas."
         fotka.tag = null
         fotka.animate().alpha(0f).setDuration(300).start()
     }
