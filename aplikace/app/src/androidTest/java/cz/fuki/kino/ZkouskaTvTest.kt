@@ -137,6 +137,46 @@ class ZkouskaTvTest {
         assertSame(druhy, na { a.p }); assertEquals(listOf("CH_4", "CH_2"), ptali.toList())
     }
 
+    /**
+     * Druhé kolo kontroly: A → B → A, když původní dotaz na A skončí těsně po návratu. Poslední volbu smí pustit jen jedna cesta,
+     * jinak vzniknou dva přehrávače a jeden z nich už nikdo neuvolní.
+     */
+    @Test fun rychlyNavratNaPrvniStaniciNevyrobiDvaPrehravace() {
+        val pustit = CountDownLatch(1)
+        val prvni = java.util.concurrent.atomic.AtomicBoolean(true)
+        Tv.zdroj = { s -> ptali += s.id; if (prvni.getAndSet(false)) { val konec = SystemClock.uptimeMillis() + 15_000; while (pustit.count > 0 && SystemClock.uptimeMillis() < konec) try { Thread.sleep(20) } catch (e: InterruptedException) { /* čeká dál */ } }; hrat() }
+        val a = otevri()
+        cekej("ptá se na první") { ptali.size == 1 }
+        // Přes 300 ms na druhé stanici: její dotaz už čeká, až první skončí.
+        klavesa(KeyEvent.KEYCODE_DPAD_RIGHT)
+        SystemClock.sleep(200)
+        // Zpátky na první a původní dotaz skončí dřív, než uplyne jejích 300 ms.
+        i.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_LEFT)
+        SystemClock.sleep(50)
+        pustit.countDown()
+        cekej("první stanice hraje: ${text(a)}") { text(a).contains("ČT sport  (1 ze 2)") && hraje(a) }
+        SystemClock.sleep(1_500)
+        assertEquals("původní dotaz a jeden nový, na druhou stanici se nikdo neptal", listOf("CH_4", "CH_4"), ptali.toList())
+        assertEquals("vznikl jediný přehrávač", 1, na { a.vzniklo }); assertEquals(0, na { a.uvolneno }); assertTrue(hraje(a))
+        klavesa(KeyEvent.KEYCODE_BACK)
+        cekej("po Zpět je zavřeno") { a.isDestroyed }
+        assertEquals("a ten jediný se uvolnil", 1, na { a.uvolneno }); assertEquals(1, na { a.vzniklo })
+    }
+
+    /** Druhé kolo kontroly: plátno se přepne a hned nato přijde šipka. Co se naměřilo při 60 Hz, nesmí dostat nálepku 50 Hz. */
+    @Test fun prepnutiStaniceHnedPoZmeneRezimuNechaStaryVysledek() {
+        ZkouskaTv.rezimyPro = { rezim(if (hz == 50f) 2 else 1, hz) to listOf(rezim(1, 60f), rezim(2, 50f)) }
+        val a = otevri()
+        fun prvni() = text(a).lines().firstOrNull { it.startsWith("ČT sport:") } ?: ""
+        cekej("výsledek při 60 Hz: ${text(a)}") { prvni().contains("hraje 320×240") && prvni().contains("plátno 60 Hz") }
+        val pred = prvni()
+        // Jediný krok na hlavním vlákně: mezi změnou režimu a šipkou se nic nepřekreslí.
+        na { hz = 50f; a.onKeyDown(KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT)) }
+        assertEquals("výsledek první stanice zůstal, jak byl změřen", pred, prvni())
+        cekej("druhá stanice měří už při 50 Hz: ${text(a)}") { text(a).lines().any { it.startsWith("ČT2:") && it.contains("plátno 50 Hz") } }
+        assertEquals(pred, prvni())
+    }
+
     /** Nález 4: dotazy na ČT se nehromadí a po odchodu žádný nezůstane viset. */
     @Test fun dotazySeNehromadiAPoOdchoduSkonci() {
         val pustit = CountDownLatch(1)

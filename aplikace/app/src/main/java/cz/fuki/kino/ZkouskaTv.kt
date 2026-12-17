@@ -63,6 +63,11 @@ class ZkouskaTv : Activity() {
         private set
     internal var kolikata = 0
         private set
+    /** Pro zkoušky: kolik přehrávačů vzniklo a kolik se jich zase uvolnilo. */
+    internal var vzniklo = 0
+        private set
+    internal var uvolneno = 0
+        private set
 
     private var videt = false
     private var cislo = 0
@@ -84,7 +89,7 @@ class ZkouskaTv : Activity() {
     private var hraloMs = 0L
     private var dobre: String? = null
     private val okno = ArrayDeque<Pair<Long, Int>>()
-    private var rezimMereni: Int? = null
+    private var merenyRezim: Rezim? = null
 
     private var widevine = "zjišťuji…"
     private var zadano50 = false
@@ -138,6 +143,8 @@ class ZkouskaTv : Activity() {
         zapisVysledek()
         kolikata = (i + Tv.STANICE.size) % Tv.STANICE.size
         cislo++
+        // Novou volbu spouští jen její vlastní časovač. Čekání z předchozí volby už neplatí, jinak by se zeptala dvakrát.
+        ceka = false
         zavri()
         // Nový pokus začíná s čistým řádkem, starý výsledek téže stanice by mátl.
         vysledky.remove(Tv.STANICE[kolikata].jmeno)
@@ -161,7 +168,7 @@ class ZkouskaTv : Activity() {
             val v: Any = try { Tv.vysilani(c, s, d) } catch (e: Exception) { e }
             runOnUiThread {
                 if (dotaz === d) dotaz = null
-                if (ceka) { ceka = false; if (videt) nacti() }
+                if (ceka) { ceka = false; hodiny.removeCallbacks(nacteni); if (videt) nacti() }
                 else if (moje == cislo) { if (v is Tv.Vysilani) hraj(v, moje) else chyba(proc(v as Exception)) }
             }
         }
@@ -172,6 +179,9 @@ class ZkouskaTv : Activity() {
         // Ochrana se neobchází. Jestli ji projektor umí řádnou cestou, ukáže řádek Widevine.
         if (v.chranene) return chyba("Tenhle přenos je chráněný (DRM), zkouška ho nepouští")
         stav = "Načítám vysílání…"
+        // Hrát smí jen jeden. Kdyby tu nějaký zbyl, napřed se uvolní.
+        zavri()
+        vzniklo++
         val exo = ExoPlayer.Builder(this, DefaultRenderersFactory(this).setEnableDecoderFallback(true))
             // Výchozí zásoba je na 2 GB paměti projektoru zbytečně velká.
             .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(10_000, 30_000, 1_500, 3_000).setTargetBufferBytes(48 * 1024 * 1024).setPrioritizeTimeOverSizeThresholds(false).build())
@@ -202,7 +212,7 @@ class ZkouskaTv : Activity() {
 
     private fun chyba(proc: String) { zavri(); nejde = true; stav = "Nejde: $proc"; kresli() }
 
-    private fun zavri() { p?.release(); p = null }
+    private fun zavri() { p?.let { it.release(); uvolneno++ }; p = null }
 
     /** Na obrazovku jen bezpečný popis. Zpráva výjimky může obsahovat adresu vysílání, proto se nevypisuje. */
     private fun proc(e: Exception): String {
@@ -270,6 +280,16 @@ class ZkouskaTv : Activity() {
         videno = snimkuOd; videnoKdy = meriOd
     }
 
+    /**
+     * Jiný režim plátna, jiné měření: snímky naměřené při 60 Hz o 50 Hz nic neříkají. Volá se před každým zápisem výsledku,
+     * takže se staré měření k nové frekvenci nepřipíše ani při přepnutí stanice hned po změně režimu.
+     */
+    private fun hlidejRezim(): Rezim {
+        val ted = rezimy().first
+        if (merenyRezim?.id != ted.id) { if (merenyRezim != null && prvniObraz >= 0) p?.let(::odTed); merenyRezim = ted }
+        return ted
+    }
+
     /** Hraní se pozná podle přibývajících snímků, ne podle toho, co o sobě říká přehrávač. */
     private fun zmer(): Zmereno? {
         val k = p?.videoDecoderCounters ?: return null
@@ -292,6 +312,7 @@ class ZkouskaTv : Activity() {
      * Úspěch je až souvislé hraní s přibývajícími snímky. Když se obraz zastaví, řádek to řekne.
      */
     private fun zapisVysledek() {
+        hlidejRezim()
         val s = Tv.STANICE[kolikata].jmeno
         if (nejde) { vysledky[s] = "nejde, " + stav.removePrefix("Nejde: "); return }
         val exo = p ?: return
@@ -301,7 +322,7 @@ class ZkouskaTv : Activity() {
         val f = exo.videoFormat ?: return
         val rychlost = m.zaVterinu
         if (exo.isPlaying && m.stojiMs < 2_000 && rychlost != null && rychlost > 1f && hraloMs >= staciMs)
-            dobre = "${f.width}×${f.height}, ${hezky(rychlost)} sn./s, zvuk ${if (exo.audioFormat != null) "ano" else "NE"}, zahozeno ${m.zahozeno} z ${m.snimku + m.zahozeno}, plátno ${hezky(rezimy().first.hz)} Hz"
+            dobre = "${f.width}×${f.height}, ${hezky(rychlost)} sn./s, zvuk ${if (exo.audioFormat != null) "ano" else "NE"}, zahozeno ${m.zahozeno} z ${m.snimku + m.zahozeno}, plátno ${hezky(merenyRezim!!.hz)} Hz"
         if (m.stojiMs >= 5_000) vysledky[s] = "obraz stojí ${m.stojiMs / 1000} s" + (dobre?.let { ", předtím hrál $it" } ?: ", souvisle nehrál ani ${staciMs / 1000} s")
         else dobre?.let { vysledky[s] = "hraje $it" }
     }
@@ -326,10 +347,8 @@ class ZkouskaTv : Activity() {
     private fun hezky(x: Float) = if (abs(x - x.roundToInt()) < 0.15f) x.roundToInt().toString() else String.format(Locale.US, "%.1f", x).replace('.', ',')
 
     private fun kresli() {
-        val (ted, vse) = rezimy()
-        // Jiný režim plátna, jiné měření: snímky naměřené při 60 Hz o 50 Hz nic neříkají.
-        if (rezimMereni != ted.id) { if (rezimMereni != null && prvniObraz >= 0) p?.let(::odTed); rezimMereni = ted.id }
         zapisVysledek()
+        val (ted, vse) = rezimy()
         val s = Tv.STANICE[kolikata]
         val exo = p
         val m = zmer()
