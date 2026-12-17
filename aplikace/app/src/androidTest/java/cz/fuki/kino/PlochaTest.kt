@@ -232,6 +232,7 @@ class PlochaTest {
 
     private fun http(url: String, telo: String? = null): Pair<Int, String> {
         val s = URL(url).openConnection() as HttpURLConnection
+        s.connectTimeout = 8_000; s.readTimeout = 8_000
         if (telo != null) { s.requestMethod = "POST"; s.doOutput = true; s.outputStream.use { it.write(telo.toByteArray()) } }
         val k = s.responseCode
         return k to ((if (k < 400) s.inputStream else s.errorStream)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: "")
@@ -283,6 +284,7 @@ class PlochaTest {
         val (_, odpoved) = http(p.adresa, z)
         for (x in listOf(z, odpoved)) for (tajne in listOf("tajny", "kalendar", "listky")) assertFalse(tajne in x || tajne in String(Base64.decode(x, 0), Charsets.ISO_8859_1))
         assertEquals("zachycený dotaz podruhé neprojde", 403, http(p.adresa, z).first)
+        for (x in listOf(" $z", z.take(3) + "\n" + z.drop(3), z.take(9) + " " + z.drop(9))) assertEquals("ani jinak zapsaný", 403, http(p.adresa, x).first)
         assertEquals("nezašifrovaný", 403, http(p.adresa, """{"co":"uloz","data":{"stridani":1}}""").first)
         assertEquals("cizí klíč", 403, http(p.adresa, Sifra(Sifra.nahoda(16)).zavri("dotaz", """{"co":"stav"}""")).first)
         assertEquals("odpověď není dotaz", 403, http(p.adresa, odpoved).first)

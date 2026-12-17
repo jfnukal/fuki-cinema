@@ -49,7 +49,12 @@ class Sifra(klic: ByteArray) {
         updateAAD(ucel.toByteArray())
     }
 
-    companion object { fun nahoda(n: Int) = ByteArray(n).also { SecureRandom().nextBytes(it) } }
+    companion object {
+        fun nahoda(n: Int) = ByteArray(n).also { SecureRandom().nextBytes(it) }
+
+        /** Jednoznačné označení zprávy: její náhodný začátek, vždy ve stejném zápisu. */
+        fun znacka(zprava: String): String = Base64.encodeToString(Base64.decode(zprava, Base64.DEFAULT).copyOf(12), Base64.NO_WRAP)
+    }
 }
 
 /**
@@ -80,9 +85,9 @@ class Telefon(private val c: Context, private val pocasi: Pocasi, private val ul
         Thread({
             while (!server.isClosed) try {
                 val s = server.accept()
-                // Prohlížeč si otevírá spojení do zásoby, jedno vlákno by na nich uvázlo.
                 spojeni += s
                 if (zavreno) s.close()
+                // Prohlížeč si otevírá spojení do zásoby, jedno vlákno by na nich uvázlo.
                 vlakna.execute { try { s.use(::obsluz) } catch (e: IOException) { /* telefon spojení přerušil */ } finally { spojeni -= s } }
             } catch (e: IOException) { /* zavřeno */ } catch (e: RejectedExecutionException) { /* zavřeno */ }
         }, "telefon").start()
@@ -125,10 +130,11 @@ class Telefon(private val c: Context, private val pocasi: Pocasi, private val ul
             "GET sifra.js" -> odpovez(s, 200, "text/javascript", soubor("sifra.js"))
             "POST " -> {
                 val dotaz = try { JSONObject(sifra.otevri("dotaz", telo)) } catch (e: GeneralSecurityException) { null } catch (e: IllegalArgumentException) { null } catch (e: JSONException) { null }
-                // Zachycený dotaz nejde poslat podruhé.
-                if (dotaz == null || !synchronized(videne) { videne.add(telo.trim().take(16)) }) return odpovez(s, 403, "text/plain", "Neplatné")
+                // Zachycený dotaz nejde poslat podruhé, ani přepsaný s mezerami navíc.
+                val znacka = if (dotaz == null) "" else Sifra.znacka(telo)
+                if (dotaz == null || !synchronized(videne) { videne.add(znacka) }) return odpovez(s, 403, "text/plain", "Neplatné")
                 val o = try { vyrid(dotaz) } catch (e: Exception) { JSONObject().put("chyba", if (e is IOException) "Projektor je teď bez internetu" else e.message ?: "Nejde uložit") }
-                odpovez(s, 200, "text/plain", sifra.zavri("odpoved " + telo.trim().take(16), o.toString()))
+                odpovez(s, 200, "text/plain", sifra.zavri("odpoved $znacka", o.toString()))
             }
             else -> odpovez(s, 404, "text/plain", "Nenalezeno")
         }
