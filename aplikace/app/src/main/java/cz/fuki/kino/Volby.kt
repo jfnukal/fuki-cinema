@@ -11,14 +11,15 @@ data class Listek(val druh: String, val cil: String, val jmeno: String, val obra
     fun json(): JSONObject = JSONObject().put("druh", druh).put("cil", cil).put("jmeno", jmeno).put("obrazek", obrazek)
 
     companion object {
-        private val DRUHY = setOf("app", "hdmi", "vse", "nastaveni")
+        private val DRUHY = setOf("app", "hdmi", "vse", "nastaveni", "doma")
+        const val NEJVYS = 12
 
         /** Nesmyslný lístek se přeskočí, ostatní zůstanou. */
         fun seznam(p: JSONArray): List<Listek> = (0 until p.length()).mapNotNull { i ->
             val o = p.optJSONObject(i) ?: return@mapNotNull null
             val l = Listek(o.optString("druh"), o.optString("cil"), o.optString("jmeno").trim().take(24), o.optString("obrazek"))
             l.takeIf { it.druh in DRUHY && it.jmeno.isNotEmpty() && (it.druh != "hdmi" || it.cil in "1".."4") }
-        }.take(12)
+        }.take(NEJVYS)
     }
 }
 
@@ -66,6 +67,11 @@ class Volby(c: Context) {
     var domu: Boolean
         get() = p.getBoolean("domu", true)
         set(v) = p.edit().putBoolean("domu", v).apply()
+
+    /** Lístek Doma už se jednou nabídl, viz [Doma.nabidni]. */
+    var domaZna: Boolean
+        get() = p.getBoolean("domaZna", false)
+        set(v) = p.edit().putBoolean("domaZna", v).apply()
 
     /** Odkaz na vlastní teploměr. Za # může být klíč, viz [Cidlo]. */
     var cidlo: String by Text("cidlo")

@@ -49,6 +49,7 @@ object Spousteni {
         "app" -> aplikaci(c, l.cil)
         "hdmi" -> hdmi(c, l.cil.toInt())
         "vse" -> otevri(c, Intent(c, VsechnyAplikace::class.java))
+        "doma" -> otevri(c, Intent(c, DomaObrazovka::class.java))
         else -> otevri(c, Intent(c, Obrazovka::class.java))
     }
 
