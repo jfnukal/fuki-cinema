@@ -107,6 +107,14 @@ class PlochaDataTest {
         assertEquals("3,4 °C venku  zataženo  •  dnes −1 až 5 °C", Pocasi.Stav(4, -1, 5, "zataženo").sCidlem(3.4))
     }
 
+    @Test fun kdyVratitPlochuPresProjectivy() {
+        assertTrue("hned po Domů", Domu.vratit(10_000, 9_800, 0))
+        assertTrue("po filmu, i když klávesu dostala Projectivy", Domu.vratit(9_000_000, 0, 10_000))
+        assertFalse("přepínání na HDMI", Domu.vratit(11_000, 0, 10_000))
+        assertFalse("Fuki si Projectivy otevřel sám", Domu.vratit(9_000_000, 0, 0))
+        assertFalse("dávný stisk", Domu.vratit(20_000, 10_000, 0))
+    }
+
     @Test fun radyZPlexu() {
         val r = Rada.seznam(org.json.JSONArray("""[{"druh":"knihovna","klic":"3","jmeno":"Pohádky"},{"druh":"knihovna","klic":"../x","jmeno":"Zlá"},{"druh":"nove","jmeno":"Novinky"},{"druh":"cizi","jmeno":"X"},{"druh":"nove","jmeno":" "},5]"""))
         assertEquals(listOf(Rada("knihovna", "3", "Pohádky"), Rada("nove", "", "Novinky")), r)

@@ -29,11 +29,7 @@ class Domu : AccessibilityService() {
      */
     override fun onAccessibilityEvent(e: AccessibilityEvent) {
         if (e.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || e.className != DOMOV_PROJECTIVY || !Volby(this).domu) return
-        val ted = SystemClock.uptimeMillis()
-        val poStisku = stisk != 0L && ted - stisk < 2_500
-        // Hned po spuštění ne: zkratka na HDMI patří Projectivy a její obrazovka může problesknout.
-        val poAplikaci = spusteno != 0L && ted - spusteno > 4_000
-        if (!poStisku && !poAplikaci) return
+        if (!vratit(SystemClock.uptimeMillis(), stisk, spusteno)) return
         stisk = 0
         spusteno = 0
         naPlochu()
@@ -48,6 +44,11 @@ class Domu : AccessibilityService() {
 
         /** Kdy se z plochy Kino naposledy něco spustilo. 0 = plocha je vidět nebo se odešlo jinak. */
         @Volatile internal var spusteno = 0L
+
+        /** Má se plocha Kino vrátit přes Projectivy, která se právě ukázala? Nula = nic takového nebylo. */
+        internal fun vratit(ted: Long, stisk: Long, spusteno: Long): Boolean =
+            // Hned po spuštění ne: zkratka na HDMI patří Projectivy a její obrazovka může problesknout.
+            (stisk != 0L && ted - stisk < 2_500) || (spusteno != 0L && ted - spusteno > 4_000)
 
         /** Zapnout ji může jen člověk v nastavení projektoru. */
         fun povolena(c: Context): Boolean = Settings.Secure.getString(c.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
