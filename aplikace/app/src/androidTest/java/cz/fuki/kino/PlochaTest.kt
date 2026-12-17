@@ -64,6 +64,7 @@ class PlochaTest {
         Vanoce.dnes = { Calendar.getInstance() }
         Stihnu.ted = { System.currentTimeMillis() }
         Plocha.minuta = 60_000
+        VideoPozadi.tovarna = null; VideoPozadi.snimekMs = 10_000; VideoPozadi.restartMs = 3_000; VideoPozadi.stabilniMs = 3_000
         uvod(uzByl = true)
         Kino.slozka(c).deleteRecursively()
         bezKontrol(c)
@@ -422,6 +423,66 @@ class PlochaTest {
         na { p.finish() }
     }
 
+    // ---- nálezy z kontroly PR #23: náhradní přehrávače, které se chovají, jak zkouška potřebuje ----
+
+    private class Nahradni(val video: String, val plynuly: Boolean, val u: Prehravac.Udalosti) : Prehravac {
+        var zavreny = false
+        override val hraje get() = !zavreny
+        override val delka = 0L
+        override var opakuj = false
+        override var hlasitost = 0f
+        override fun konec() { zavreny = true }
+    }
+    /** [co] říká, jak se přehrávač daného videa zachová hned po otevření. */
+    private fun nahradni(co: (Nahradni) -> Unit): MutableList<Nahradni> {
+        val vse = java.util.Collections.synchronizedList(ArrayList<Nahradni>())
+        val hlavni = android.os.Handler(android.os.Looper.getMainLooper())
+        VideoPozadi.tovarna = { v, plynuly, u -> Nahradni(Video.popis(v.lastPathSegment!!), plynuly, u).also { n -> vse += n; hlavni.post { if (!n.zavreny) co(n) } } }
+        return vse
+    }
+    private fun hraje(p: Plocha) = na { (p.video.prehravac as? Nahradni)?.video }
+
+    @Test fun mlciciPrehravacNenechaCerno() {
+        videa("More", "Dest")
+        Volby(c).stridani = 0
+        VideoPozadi.snimekMs = 1_200
+        val vse = nahradni { if (it.video == "Dest") { it.u.pripraveno(); it.u.videt() } }
+        val p = otevri()
+        cekej("po dvou mlčících pokusech hraje druhé video, je ${vse.map { it.video }}") { hraje(p) == "Dest" }
+        assertEquals("plynulý, základní, pak další video", listOf("More" to true, "More" to false, "Dest" to true), vse.map { it.video to it.plynuly })
+        val dest = na { p.video.prehravac }
+        // Opožděná hlášení zavřených přehrávačů.
+        na { vse[0].u.chyba(false); vse[1].u.chyba(true); vse[1].u.videt(); vse[0].u.dohralo() }
+        SystemClock.sleep(2_500)
+        assertSame("druhé video hraje dál", dest, na { p.video.prehravac }); assertEquals(3, vse.size)
+        na { p.finish() }
+    }
+
+    @Test fun opakovanePadyPrejdouNaDalsiVideo() {
+        videa("More", "Dest")
+        Volby(c).stridani = 0
+        VideoPozadi.restartMs = 250
+        for (poSnimku in listOf(true, false)) {
+            val vse = nahradni { if (it.video == "Dest") { it.u.pripraveno(); it.u.videt() } else { if (poSnimku) { it.u.pripraveno(); it.u.videt() }; it.u.chyba(true) } }
+            val p = otevri()
+            cekej("po pádech hraje druhé video (po snímku: $poSnimku), je ${vse.map { it.video }}") { hraje(p) == "Dest" }
+            assertEquals("první pokus a tři další, po snímku: $poSnimku", 4, vse.count { it.video == "More" })
+            na { p.finish() }; cekej("zavřená") { p.isDestroyed }
+        }
+    }
+
+    @Test fun odlozenyPokusNepustiOdebraneVideo() {
+        videa("More")
+        VideoPozadi.restartMs = 1_500
+        val vse = nahradni { it.u.chyba(true) }
+        val p = otevri()
+        cekej("první pád") { vse.size == 1 && na { p.video.prehravac == null } }
+        na { p.video.nastav(emptyList()) }
+        SystemClock.sleep(3_000)
+        assertEquals("žádný další přehrávač nevznikl", 1, vse.size); assertNull(na { p.video.prehravac })
+        na { p.finish() }
+    }
+
     /** Fuki: „Ať furt nejede jen video do nekonečna na pozadí.“ */
     @Test fun poDlouheDobeZhasne() {
         klip()
@@ -435,6 +496,10 @@ class PlochaTest {
         snimek("35-zhasnuto")
         // Obnova seznamu videí na pozadí video nepustí.
         na { p.nactiNovinky() }; SystemClock.sleep(2_000); assertNull(na { p.video.prehravac })
+        // Nález z kontroly PR #23: odchod ze zhasnuté plochy nesmí video na chvíli pustit.
+        na { i.callActivityOnStop(p) }; SystemClock.sleep(1_500); assertNull("po odchodu nehraje", na { p.video.prehravac })
+        na { i.callActivityOnStart(p) }; cekej("po návratu hraje") { na { p.video.hraje } != null }
+        na { p.zhasni(true) }; cekej("znovu zhasnuto") { na { p.video.prehravac == null } }
         klavesa(OK)
         assertFalse(na { p.zhasnuto }); assertFalse(na { p.vKlidu }); assertTrue("první stisk jen probudí", na { p.hasWindowFocus() })
         cekej("video zase hraje") { na { p.video.hraje } != null }
@@ -461,11 +526,12 @@ class PlochaTest {
         Volby(c).zvuk = 100; Volby(c).plynule = false
         na { i.callActivityOnStop(p); i.callActivityOnStart(p) }
         cekej("základní přehrávač") { na { p.video.prehravac is ZakladniPrehravac && p.video.hraje != null } }
-        // V emulátoru Androidu 6 systémový přehrávač padá v grafickém ovladači (goldfish_dma_write). Tam stačí, že se po pádu zvedne.
-        val zakladni = na { p.video.prehravac }
-        SystemClock.sleep(5_000)
-        cekej("základní taky opakuje") { na { p.video.hraje } != null }
-        if (android.os.Build.VERSION.SDK_INT > 23) assertSame("a je to pořád on", zakladni, na { p.video.prehravac })
+        // V emulátoru Androidu 6 systémový přehrávač padá v grafickém ovladači (goldfish_dma_write), tam se opakování zkusit nedá.
+        if (android.os.Build.VERSION.SDK_INT > 23) {
+            val zakladni = na { p.video.prehravac }
+            SystemClock.sleep(5_000)
+            assertNotNull("základní taky opakuje", na { p.video.hraje }); assertSame("a je to pořád on", zakladni, na { p.video.prehravac })
+        }
         na { p.finish() }
     }
 
