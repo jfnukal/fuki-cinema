@@ -206,7 +206,7 @@ class PlochaTest {
         val jmeno = vybrane(p)
         SystemClock.sleep(3_500)
         assertSame("výběr zůstal na stejném plakátu", film, na { p.currentFocus })
-        assertEquals(jmeno, vybrane(p)); assertTrue("${nazvy()}", nazvy().none { "Úplně nový" in it })
+        assertTrue("značky se smějí doplnit, film ne", vybrane(p)!!.startsWith(jmeno!!)); assertTrue("${nazvy()}", nazvy().none { "Úplně nový" in it })
         klavesa(KeyEvent.KEYCODE_BACK)
         assertEquals("Plex", vybrane(p))
         cekej("nové řady po návratu") { nazvy().any { "Úplně nový" in it } }
@@ -588,7 +588,7 @@ class PlochaTest {
         v.plexKlic = "tajny-klic"
         v.plexServer = Plex.Server("stroj", "Doma", domov.adresa, null, "serverovy-klic").json()
         val o = spust(Obrazovka::class.java)
-        repeat(12) { klavesa(NAHORU) }; repeat(2) { klavesa(DOLU) }
+        repeat(12) { if (vyber(o) != "Filmy z Plexu: 2 řady") klavesa(DOLU) }
         assertEquals("Filmy z Plexu: 2 řady", vyber(o)); klavesa(OK); snimek("29-filmy")
         repeat(2) { klavesa(DOLU) }; assertEquals("Přidat řadu", vyber(o)); klavesa(OK)
         cekej("knihovny") { na { texty(o.window.decorView) }.contains("Knihovna Pohádky") }
@@ -617,9 +617,9 @@ class PlochaTest {
         val prvni = na { p.vyberCasu!!.cas }
         klavesa(NAHORU); assertEquals(prvni + Stihnu.CTVRTHODINA, na { p.vyberCasu!!.cas })
         klavesa(DOLU); klavesa(ZPET); assertNull(na { p.vyberCasu }); assertEquals("Zpět nic neuloží", 0L, v.stihnuDo); assertFalse(na { p.isFinishing })
-        klavesa(OK); klavesa(OK)
+        klavesa(OK); klavesa(DOLU); klavesa(OK)
         assertTrue(v.stihnuDo > System.currentTimeMillis()); assertNull(na { p.vyberCasu })
-        cekej("filmy do času") { popisky(p).count { "Sám doma" in it } >= 1 }
+        cekej("filmy do času") { popisky(p).any { "Solný zámek" in it } }
         assertTrue("výběr zůstal na čase", vybrane(p)!!.startsWith("Stihnu do"))
         assertTrue(na { texty(p.window.decorView) }.any { it.startsWith("Stihneš do ") })
         assertTrue("moc dlouhý film v nabídce není", popisky(p).none { "Láska nebeská" in it })
@@ -714,7 +714,7 @@ class PlochaTest {
         }
 
         private fun tituly(j: List<String>, rozkoukane: Boolean) = ("""{"MediaContainer":{"Metadata":[""" + j.withIndex().joinToString(",") { (n, x) ->
-            """{"ratingKey":"${n + 1}","type":"movie","Media":[{"videoResolution":"${if (n == 1) "4k" else "1080"}"}],"title":"$x","year":${2015 + n},"duration":${6_000_000 + n * 500_000},${if (rozkoukane) "\"viewOffset\":${(n + 1) * 1_000_000}," else ""}"thumb":"/p/${if (rozkoukane) n else n + 5}","art":"/a/${if (rozkoukane) n else n + 5}","summary":"Popis: dva cizinci se jednou v noci potkají v prázdném kině a zjistí, že film na plátně vypráví o nich. Do rána musí přijít na to, jak skončí. Jenže promítač zná konec už dávno a nechce jim ho prozradit. Ve druhé polovině se vydají po stopách ztracené kopie přes celé město, od nádraží až po starý přístav, a s každou další projekcí se příběh na plátně změní. Nakonec musí vybrat, komu z nich bude patřit poslední obraz."}"""
+            """{"ratingKey":"${n + if (rozkoukane) 1 else 101}","type":"movie","Media":[{"videoResolution":"${if (n == 1) "4k" else "1080"}"}],"title":"$x","year":${2015 + n},"duration":${6_000_000 + n * 500_000},${if (rozkoukane) "\"viewOffset\":${(n + 1) * 1_000_000}," else ""}"thumb":"/p/${if (rozkoukane) n else n + 5}","art":"/a/${if (rozkoukane) n else n + 5}","summary":"Popis: dva cizinci se jednou v noci potkají v prázdném kině a zjistí, že film na plátně vypráví o nich. Do rána musí přijít na to, jak skončí. Jenže promítač zná konec už dávno a nechce jim ho prozradit. Ve druhé polovině se vydají po stopách ztracené kopie přes celé město, od nádraží až po starý přístav, a s každou další projekcí se příběh na plátně změní. Nakonec musí vybrat, komu z nich bude patřit poslední obraz."}"""
         } + "]}}").toByteArray()
 
         /** Vymyšlené plakáty: přechod a velké písmeno, aby bylo na snímku vidět rozložení. */

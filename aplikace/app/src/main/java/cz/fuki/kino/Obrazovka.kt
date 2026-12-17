@@ -325,7 +325,7 @@ class Obrazovka : Activity() {
             val pribyla = nabidka == null && n != null
             nabidka = n
             // Řádek přibude nahoře, výběr zůstane na tom, na čem byl.
-            if (pribyla) cesta.first().let { if (it.misto > 0) it.misto++ }
+            if (pribyla) cesta.first().misto++
             if (pribyla && cesta.size == 1 && !isDestroyed) kresli()
         }
     }

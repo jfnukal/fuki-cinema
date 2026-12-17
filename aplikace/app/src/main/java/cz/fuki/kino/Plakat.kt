@@ -86,8 +86,8 @@ internal class KartaCasu(c: Context, v: Vzhled, rada: Int) : Karta(c, v, rada) {
     }
 
     fun ukaz(cas: Long?, hleda: Boolean) {
-        velky.text = cas?.let(Stihnu::slovy) ?: "?:??"
-        maly.text = if (cas == null) "kdy chceš končit" else if (hleda) "hledám filmy…" else "změnit čas"
+        velky.text = cas?.let(Stihnu::slovy) ?: "Kdy?"
+        maly.text = if (cas == null) "chceš končit" else if (hleda) "hledám filmy…" else "změnit čas"
         contentDescription = "Stihnu do ${cas?.let(Stihnu::slovy) ?: "… nastavit čas"}"
     }
 }
