@@ -19,7 +19,7 @@ do projektoru a řekne Projectivy, že se tapeta změnila. Android 6 a novějš�
 | `Plex.kt` | přihlášení kódem na plex.tv/link, nalezení serveru, rozkoukané a nové |
 | `Kalendar.kt` | dnešní události z odkazu iCal včetně opakování |
 | `Pocasi.kt` | Open-Meteo.com, bez přihlášení |
-| `Telefon.kt`, `assets/telefon.html`, `Pripojeni.kt` | nastavení z telefonu přes QR kód |
+| `Telefon.kt`, `assets/telefon.html`, `assets/sifra.js`, `Pripojeni.kt` | nastavení z telefonu přes QR kód |
 | `Volby.kt` | co je nastavené; zůstává jen v projektoru |
 | `assets/pismo/` | Antonio, licence OFL |
 | `tv/projectivy/...` | rozhraní převzaté beze změny z [oficiálního vzoru](https://github.com/spocky/projectivy-plugin-wallpaper-provider) (Apache 2.0) |
@@ -38,10 +38,11 @@ do projektoru a řekne Projectivy, že se tapeta změnila. Android 6 a novějš�
 - Kontrola certifikátů se nevypíná. Android 6 nezná novější kořeny, proto jsou v `res/raw/koreny.pem`.
 
 - Klíč k Plexu jde jen šifrovaně a jen v hlavičce, nikdy v adrese, v záznamech ani na stránku pro telefon. Odkaz na kalendář je tajný stejně.
-- Stránka pro telefon běží, jen když je na plátně QR kód. Adresa obsahuje pokaždé jiné náhodné heslo.
+- Stránka pro telefon běží, jen když je QR kód opravdu vidět; tlačítko Domů ji vypne hned. Obsah je zašifrovaný (AES-GCM) klíčem za `#`, který po síti nejde, každý dotaz platí jednou. Nechrání před útočníkem, který v domácí síti podvrhne samotnou stránku: na to by byl potřeba certifikát, a ten domácí adresa mít nemůže.
 - Výpadek se neukazuje jako prázdno: kalendář řekne, že neodpovídá, nebo ukáže poslední stažený s časem.
 - Plocha musí fungovat bez internetu, bez Plexu i bez jediného videa.
 - Nastavení (`Obrazovka`) nezávisí na ploše. Je to záchranná cesta k aktualizaci.
+- I video předané podle karty musí být v evidenci (`predejKarte`). Chrání se poslední dvě, seznam je neuvolní.
 - Videa uvedená v `karty` se při běžném střídání vynechávají. Neznámý název videa se ignoruje, špatný tvar `karty` je chyba.
 - První stisk ovladače v klidu jen probudí plochu, nic nespustí.
 

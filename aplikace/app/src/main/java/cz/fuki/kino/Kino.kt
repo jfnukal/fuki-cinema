@@ -44,9 +44,12 @@ object Kino {
     }
 
     /** Videa pro Projectivy. Zapíše si, co předalo, aby se to nesmazalo pod rukama. */
-    fun predej(c: Context): List<Uri> = Seznam(slozka(c)).predej().map(Uri::fromFile)
+    fun predej(c: Context, karta: String? = null): List<Uri> = Seznam(slozka(c)).predej(karta).map(Uri::fromFile)
 
-    /** Jen k zobrazení. */
+    /** Video k vybrané kartě pro Projectivy. Stejná evidence jako u [predej]. */
+    fun predejKarte(c: Context, video: Uri): Uri? = video.lastPathSegment?.let { Seznam(slozka(c)).predejKarte(it) }?.let(Uri::fromFile)
+
+    /** Pro vlastní plochu a k zobrazení. Plocha drží soubor otevřený, smazání přehrávání nepřeruší. Projectivy ale patří [predej]. */
     fun videa(c: Context): List<Uri> = try {
         Seznam(slozka(c)).hraje().map(Uri::fromFile)
     } catch (e: IOException) { emptyList() }

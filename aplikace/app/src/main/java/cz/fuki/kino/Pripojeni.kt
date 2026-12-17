@@ -9,25 +9,25 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 
-/** QR kód pro nastavení z telefonu. Zavřením obrazovky přestane adresa platit. */
+/** QR kód pro nastavení z telefonu. Adresa platí, jen dokud je obrazovka vidět. Po návratu se ukáže nový kód. */
 class PresTelefon : Activity() {
     internal var telefon: Telefon? = null
         private set
 
-    override fun onCreate(b: Bundle?) {
-        super.onCreate(b)
+    override fun onStart() {
+        super.onStart()
         val v = Vzhled(this)
         val stav = v.text(34, Vzhled.DATUM)
         val t = Telefon(applicationContext, Pocasi(Kino.sit(this))) { runOnUiThread { stav.text = "Uloženo. Můžeš upravovat dál, nebo dát Zpět." } }
         telefon = t
         val text = sloupec(v, "Nastavení z telefonu", if (t.adresa != null) "Namiř foťák telefonu na kód. Telefon musí být na stejné wifi jako projektor."
             else "Projektor není v domácí síti. Připoj ho k wifi a otevři tuhle obrazovku znovu.")
-        text.addView(v.text(28, Vzhled.TLUMENA, co = t.adresa ?: "").apply { setLineSpacing(0f, 1.3f) }, pod(v, 30))
         text.addView(stav, pod(v, 40))
         setContentView(radek(v, text, t.adresa?.let { a -> ImageView(this).apply { setImageBitmap(Telefon.qr(a, v.px(520))); contentDescription = "QR kód" } }))
     }
 
-    override fun onDestroy() { telefon?.konec(); super.onDestroy() }
+    /** I tlačítko Domů a spuštění jiné aplikace. Na [onDestroy] se Android vůbec nemusí dostat. */
+    override fun onStop() { telefon?.konec(); telefon = null; super.onStop() }
 }
 
 /** Přihlášení k Plexu kódem. Heslo se zadává jen na telefonu na stránce Plexu. */

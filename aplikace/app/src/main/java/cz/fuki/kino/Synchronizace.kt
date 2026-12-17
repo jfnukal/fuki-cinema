@@ -17,19 +17,22 @@ class Seznam(private val slozka: File) {
     /** Jen soubory, které v projektoru opravdu jsou. Nečitelný seznam je chyba, ne prázdný seznam. */
     fun hraje(): List<File> = soubory(nactiStav())
 
-    /** Seznam pro Projectivy. Zapíše si, co předal, dřív než to předá. */
-    fun predej(): List<File> = synchronized(ZAMEK) {
+    /**
+     * Seznam pro Projectivy. Zapíše si, co předal, dřív než to předá.
+     * [karta] je naposledy předané video ke kartě. Použije se, jen když evidence nejde přečíst.
+     */
+    fun predej(karta: String? = null): List<File> = synchronized(ZAMEK) {
         val v = try { nactiVydano() } catch (e: IOException) { null }
         try {
             val nove = hraje()
             val jmena = nove.map { it.name }
             when {
                 // Nevíme, co Projectivy má. Chránit všechno, co v projektoru je, dokud si nový seznam nepřevezme.
-                v == null -> zapis(Vydano(jmena, videa(), false))
+                v == null -> zapis(Vydano(jmena, videa(), false, listOfNotNull(karta)))
                 // I prázdný seznam se zapíše: znamená, že si Projectivy doplněk vybrala.
-                !File(slozka, VYDANO).exists() -> zapis(Vydano(jmena, emptyList(), false))
+                !File(slozka, VYDANO).exists() -> zapis(Vydano(jmena, emptyList(), false, emptyList()))
                 // Předchozí video může na plátně ještě dohrávat. Uvolní se až při dalším dotazu.
-                jmena != v.ted -> zapis(Vydano(jmena, (v.ted + v.chranene).distinct(), false))
+                jmena != v.ted -> zapis(Vydano(jmena, (v.ted + v.chranene).distinct(), false, v.karty))
                 !v.prevzato -> zapis(v.copy(prevzato = true))
             }
             nove
@@ -37,6 +40,19 @@ class Seznam(private val slozka: File) {
             // Co nejde přečíst nebo zapsat, to se nepředá: úklid by o tom nevěděl.
             soubory(v?.ted ?: emptyList())
         }
+    }
+
+    /**
+     * Jedno video navíc mimo seznam, když Projectivy ohlásí vybranou kartu. I to se nejdřív zapíše a teprve pak předá.
+     * Chrání se poslední dvě: to na plátně a předchozí, které může ještě dohrávat. Null = nepředávat, neví se jistě.
+     */
+    fun predejKarte(jmeno: String): File? = synchronized(ZAMEK) {
+        try {
+            val v = nactiVydano()
+            val f = hraje().firstOrNull { it.name == jmeno } ?: return@synchronized null
+            if (v.karty.firstOrNull() != jmeno) zapis(v.copy(karty = (listOf(jmeno) + v.karty).distinct().take(2)))
+            f
+        } catch (e: IOException) { null }
     }
 
     /** Je připravený jiný seznam, než jaký Projectivy naposledy dostala? */
@@ -49,7 +65,7 @@ class Seznam(private val slozka: File) {
     /** Smaže vše, co nehraje, co nemůže přehrávat Projectivy a co není v [nechat]. Když si není jistý, nemaže nic. */
     fun uklid(nechat: List<String> = emptyList()) = synchronized(ZAMEK) {
         val drzet = try {
-            nactiVydano().let { nechat + nactiStav() + it.ted + it.chranene } + STAV + VYDANO
+            nactiVydano().let { nechat + nactiStav() + it.ted + it.chranene + it.karty } + STAV + VYDANO
         } catch (e: IOException) { return@synchronized }
         slozka.listFiles()?.filter { it.name !in drzet }?.forEach { it.delete() }
     }
@@ -57,7 +73,8 @@ class Seznam(private val slozka: File) {
     /** Všechna celá videa ve složce, i ta, která už nehrají. */
     fun videa(): List<String> = slozka.list()?.filter { it.endsWith(".mp4") } ?: emptyList()
 
-    private data class Vydano(val ted: List<String>, val drive: List<String>, val prevzato: Boolean) {
+    /** [karty]: naposledy předaná videa ke kartám, nejnovější první. Seznam je neuvolní, to umí jen další karta. */
+    private data class Vydano(val ted: List<String>, val drive: List<String>, val prevzato: Boolean, val karty: List<String>) {
         val chranene get() = if (prevzato) emptyList() else drive
     }
 
@@ -65,8 +82,9 @@ class Seznam(private val slozka: File) {
 
     private fun nactiStav(): List<String> = nacti(STAV, emptyList()) { seznam("hraje") }
 
-    private fun nactiVydano() = nacti(VYDANO, Vydano(emptyList(), emptyList(), true)) {
-        Vydano(seznam("ted"), seznam("drive"), getBoolean("prevzato"))
+    private fun nactiVydano() = nacti(VYDANO, Vydano(emptyList(), emptyList(), true, emptyList())) {
+        // Verze do 0.18 karty nezapisovaly.
+        Vydano(seznam("ted"), seznam("drive"), getBoolean("prevzato"), if (has("karty")) seznam("karty") else emptyList())
     }
 
     /** Chybějící soubor = první spuštění. Nečitelný nebo neúplný = chyba. */
@@ -81,7 +99,7 @@ class Seznam(private val slozka: File) {
     }
 
     private fun zapis(v: Vydano) =
-        zapis(VYDANO, JSONObject().put("ted", JSONArray(v.ted)).put("drive", JSONArray(v.drive)).put("prevzato", v.prevzato))
+        zapis(VYDANO, JSONObject().put("ted", JSONArray(v.ted)).put("drive", JSONArray(v.drive)).put("prevzato", v.prevzato).put("karty", JSONArray(v.karty)))
 
     private fun zapis(soubor: String, obsah: JSONObject) {
         val novy = File(slozka, "$soubor.novy")

@@ -3,10 +3,12 @@ package cz.fuki.kino
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.util.Base64
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
 import java.io.InputStream
@@ -14,36 +16,85 @@ import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
-import java.net.URLDecoder
+import java.security.GeneralSecurityException
 import java.security.SecureRandom
+import java.util.Collections
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
+import javax.crypto.Cipher
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
 
 /**
- * Nastavení z telefonu. Běží, jen když je na plátně otevřená obrazovka s QR kódem, a jen pro toho, kdo ho vidí:
- * adresa obsahuje náhodné heslo, pokaždé jiné. Uložený odkaz na kalendář ani klíč k Plexu stránka nikdy nevrací.
+ * AES-GCM pro povídání s telefonem. [ucel] se ověřuje spolu s obsahem: odpověď nejde vydávat za dotaz
+ * ani použít k jinému dotazu. Druhou stranu dělá assets/sifra.js.
+ */
+class Sifra(klic: ByteArray) {
+    private val klic = SecretKeySpec(klic, "AES")
+
+    fun zavri(ucel: String, text: String): String {
+        val iv = nahoda(12)
+        return Base64.encodeToString(iv + stroj(Cipher.ENCRYPT_MODE, iv, ucel).doFinal(text.toByteArray()), Base64.NO_WRAP)
+    }
+
+    /** Cizí nebo poškozený obsah skončí výjimkou. */
+    fun otevri(ucel: String, zprava: String): String {
+        val b = Base64.decode(zprava, Base64.DEFAULT)
+        if (b.size < 28) throw GeneralSecurityException("Krátká zpráva")
+        return stroj(Cipher.DECRYPT_MODE, b.copyOf(12), ucel).doFinal(b, 12, b.size - 12).toString(Charsets.UTF_8)
+    }
+
+    private fun stroj(smer: Int, iv: ByteArray, ucel: String) = Cipher.getInstance("AES/GCM/NoPadding").apply {
+        init(smer, klic, GCMParameterSpec(128, iv))
+        updateAAD(ucel.toByteArray())
+    }
+
+    companion object { fun nahoda(n: Int) = ByteArray(n).also { SecureRandom().nextBytes(it) } }
+}
+
+/**
+ * Nastavení z telefonu. Běží, jen když je na plátně vidět obrazovka s QR kódem, a jen pro toho, kdo ho vidí.
+ *
+ * Domácí adresa nemůže mít certifikát, spojení je proto obyčejné http. Všechno podstatné je ale zašifrované klíčem,
+ * který je jen v QR kódu za znakem #, a ten prohlížeč po síti nikdy neposílá. Kdo v síti jen poslouchá, neuvidí nic
+ * a nic nepošle. Zbývá útočník, který by uvnitř domácí sítě uměl podvrhnout samotnou stránku.
+ * Uložený odkaz na kalendář ani klíč k Plexu stránka nikdy nevrací.
  */
 class Telefon(private val c: Context, private val pocasi: Pocasi, private val ulozeno: () -> Unit) {
     private val volby = Volby(c)
-    private val heslo = ByteArray(16).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
+    private val klic = Sifra.nahoda(16)
+    private val sifra = Sifra(klic)
+    private val misto = Sifra.nahoda(6).joinToString("") { "%02x".format(it) }
+    private val videne = HashSet<String>()
+    private val spojeni = Collections.synchronizedSet(HashSet<Socket>())
+    @Volatile private var zavreno = false
     private val server = ServerSocket(0, 8)
     private val vlakna = Executors.newFixedThreadPool(4)
 
     /** Null = projektor není v domácí síti. */
-    val adresa: String? = adresaVSiti()?.let { "http://$it:${server.localPort}/$heslo/" }
-    internal val mistni = "http://127.0.0.1:${server.localPort}/$heslo/"
+    val adresa: String? = adresaVSiti()?.let { adresa(it) }
+    internal val mistni = adresa("127.0.0.1")
+    private fun adresa(ip: String) = "http://$ip:${server.localPort}/$misto/#${Base64.encodeToString(klic, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)}"
 
     init {
         Thread({
             while (!server.isClosed) try {
                 val s = server.accept()
                 // Prohlížeč si otevírá spojení do zásoby, jedno vlákno by na nich uvázlo.
-                vlakna.execute { try { s.use(::obsluz) } catch (e: IOException) { /* telefon spojení přerušil */ } }
+                spojeni += s
+                if (zavreno) s.close()
+                vlakna.execute { try { s.use(::obsluz) } catch (e: IOException) { /* telefon spojení přerušil */ } finally { spojeni -= s } }
             } catch (e: IOException) { /* zavřeno */ } catch (e: RejectedExecutionException) { /* zavřeno */ }
         }, "telefon").start()
     }
 
-    fun konec() { server.close(); vlakna.shutdownNow() }
+    /** Hned: nic nového nepřijme, rozdělané dotazy přeruší a nic už neuloží. */
+    fun konec() {
+        synchronized(this) { zavreno = true }
+        server.close()
+        vlakna.shutdownNow()
+        synchronized(spojeni) { spojeni.forEach { try { it.close() } catch (e: IOException) { /* už je */ } } }
+    }
 
     private fun obsluz(s: Socket) {
         s.soTimeout = 5_000
@@ -57,7 +108,7 @@ class Telefon(private val c: Context, private val pocasi: Pocasi, private val ul
         }
         if (prvni.size < 2) return
         val cesta = prvni[1].substringBefore('?')
-        if (!cesta.startsWith("/$heslo/")) return odpovez(s, 404, "text/plain", "Nenalezeno")
+        if (!cesta.startsWith("/$misto/")) return odpovez(s, 404, "text/plain", "Nenalezeno")
         if (delka !in 0..NEJVYS) {
             odpovez(s, 413, "text/plain", "Moc dlouhé")
             // Bez dočtení by telefon místo odpovědi viděl přerušené spojení.
@@ -68,19 +119,36 @@ class Telefon(private val c: Context, private val pocasi: Pocasi, private val ul
             return
         }
         val telo = ByteArray(delka).also { b -> var n = 0; while (n < delka) { val k = dovnitr.read(b, n, delka - n); if (k < 0) return; n += k } }.toString(Charsets.UTF_8)
-        try {
-            when ("${prvni[0]} ${cesta.substringAfter("/$heslo/")}") {
-                "GET " -> odpovez(s, 200, "text/html", c.assets.open("telefon.html").use { it.readBytes().toString(Charsets.UTF_8) })
-                "GET stav" -> odpovez(s, 200, "application/json", stav().toString())
-                "GET mesto" -> {
-                    val q = URLDecoder.decode(prvni[1].substringAfter("q=", ""), "UTF-8").trim().take(60)
-                    val m = if (q.length < 2) emptyList() else pocasi.najdi(q)
-                    odpovez(s, 200, "application/json", JSONArray(m.map { JSONObject().put("jmeno", it.jmeno).put("poloha", it.poloha) }).toString())
-                }
-                "POST uloz" -> { uloz(JSONObject(telo)); ulozeno(); odpovez(s, 200, "application/json", stav().toString()) }
-                else -> odpovez(s, 404, "text/plain", "Nenalezeno")
+        when ("${prvni[0]} ${cesta.substringAfter("/$misto/")}") {
+            // Stránka sama nic tajného neobsahuje.
+            "GET " -> odpovez(s, 200, "text/html", soubor("telefon.html"))
+            "GET sifra.js" -> odpovez(s, 200, "text/javascript", soubor("sifra.js"))
+            "POST " -> {
+                val dotaz = try { JSONObject(sifra.otevri("dotaz", telo)) } catch (e: GeneralSecurityException) { null } catch (e: IllegalArgumentException) { null } catch (e: JSONException) { null }
+                // Zachycený dotaz nejde poslat podruhé.
+                if (dotaz == null || !synchronized(videne) { videne.add(telo.trim().take(16)) }) return odpovez(s, 403, "text/plain", "Neplatné")
+                val o = try { vyrid(dotaz) } catch (e: Exception) { JSONObject().put("chyba", if (e is IOException) "Projektor je teď bez internetu" else e.message ?: "Nejde uložit") }
+                odpovez(s, 200, "text/plain", sifra.zavri("odpoved " + telo.trim().take(16), o.toString()))
             }
-        } catch (e: IOException) { throw e } catch (e: Exception) { odpovez(s, 400, "text/plain", e.message ?: "Nejde uložit") }
+            else -> odpovez(s, 404, "text/plain", "Nenalezeno")
+        }
+    }
+
+    private fun soubor(jmeno: String) = c.assets.open(jmeno).use { it.readBytes().toString(Charsets.UTF_8) }
+
+    private fun vyrid(d: JSONObject): JSONObject = when (d.optString("co")) {
+        "stav" -> stav()
+        "mesto" -> {
+            val q = d.optString("q").trim().take(60)
+            val m = if (q.length < 2) emptyList() else pocasi.najdi(q)
+            JSONObject().put("mesta", JSONArray(m.map { JSONObject().put("jmeno", it.jmeno).put("poloha", it.poloha) }))
+        }
+        "uloz" -> {
+            synchronized(this) { check(!zavreno) { "Nastavení je zavřené" }; uloz(d.getJSONObject("data")) }
+            ulozeno()
+            stav()
+        }
+        else -> throw IllegalArgumentException("Neznámý dotaz")
     }
 
     private fun stav(): JSONObject = JSONObject()

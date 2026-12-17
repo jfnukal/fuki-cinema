@@ -35,7 +35,11 @@ label{display:block;margin:16px 0 6px}.prep{display:flex;align-items:center;gap:
 <div class="prep"><input type="checkbox" id="podleKarty"><label for="podleKarty" style="margin:0">Měnit video podle vybraného lístku</label></div>
 
 <div id="dole"><button id="uloz">Uložit do projektoru</button><span id="zprava" role="status"></span></div>
+<script src="sifra.js"></script>
 <script>
+const KLIC=location.hash.slice(1);
+// Všechno jde zašifrované klíčem z QR kódu. Ten je za #, takže ho prohlížeč po síti neposílá.
+async function zeptej(d){let r;try{const z=Sifra.zavri(Sifra.klic(KLIC),'dotaz',JSON.stringify(d));r=await fetch('./',{method:'POST',body:z});if(!r.ok)throw 0;const o=JSON.parse(Sifra.otevri(Sifra.klic(KLIC),'odpoved '+z.slice(0,16),await r.text()));if(o.chyba)return Promise.reject(Error(o.chyba));return o}catch(e){throw Error(r&&r.status==403?'Tenhle kód už neplatí. Namiř foťák na nový.':'Projektor neodpovídá. Je na plátně pořád QR kód?')}}
 const $=i=>document.getElementById(i);let L=[],A=[],M=null;
 const OBR={Plex:'plex',YouTube:'youtube',Xbox:'xbox',Filmy:'filmy','Seriály':'serialy',Hudba:'hudba',Televize:'televize',Fotky:'fotky','Prohlížeč':'prohlizec',Soubory:'soubory',Aplikace:'aplikace','Nastavení':'nastaveni','HDMI 1':'hdmi1','HDMI 2':'hdmi2','HDMI 3':'hdmi3'};
 const co=l=>l.druh=='hdmi'?'Vstup HDMI '+l.cil:l.druh=='vse'?'Seznam všech aplikací':l.druh=='nastaveni'?'Nastavení Fuki Kino':(A.find(a=>a.balicek==l.cil)||{jmeno:l.cil+' (není v projektoru)'}).jmeno;
@@ -46,11 +50,11 @@ function kresli(){$('listky').replaceChildren(...L.map((l,i)=>{const li=document
  $('pridej').replaceChildren(...v.map(([k,t])=>new Option(t,k)))}
 function ukaz(s){L=s.listky;A=s.aplikace;kresli();$('mestoTed').textContent=s.mesto?'Teď: '+s.mesto:'Zatím není vybrané žádné město.';$('kalTed').textContent=s.kalendar?'Kalendář je připojený. Nový odkaz ho nahradí.':'Na ploše se ukáže, co rodinu dnes čeká.';$('kalSmaz').hidden=!s.kalendar;$('kalendar').value='';
  for(const k of['stridani','klid']){if(![...$(k).options].some(o=>o.value==s[k]))$(k).add(new Option('po '+s[k]+' min',s[k]));$(k).value=s[k]}$('podleKarty').checked=s.podleKarty}
-async function posli(o){$('zprava').textContent='Ukládám…';try{const r=await fetch('uloz',{method:'POST',body:JSON.stringify(o)});if(!r.ok)throw Error(await r.text());M=null;ukaz(await r.json());$('mesta').replaceChildren();$('zprava').textContent='Uloženo.'}catch(e){$('zprava').textContent=e instanceof TypeError?'Projektor neodpovídá. Je na plátně pořád QR kód?':e.message}}
+async function posli(o){$('zprava').textContent='Ukládám…';try{const n=await zeptej({co:'uloz',data:o});M=null;ukaz(n);$('mesta').replaceChildren();$('zprava').textContent='Uloženo.'}catch(e){$('zprava').textContent=e.message}}
 $('pridej').onchange=e=>{const[druh,cil,jmeno]=e.target.value.split('|');if(druh){L.push({druh,cil,jmeno:jmeno.slice(0,24),obrazek:OBR[jmeno]||(/youtube|smarttube/i.test(cil+jmeno)?'youtube':'')});kresli()}};
-$('najdi').onclick=async()=>{$('zprava').textContent='';const li=t=>{const l=document.createElement('li');l.textContent=t;return l};try{const r=await fetch('mesto?q='+encodeURIComponent($('mesto').value));if(!r.ok)throw 0;const m=await r.json();$('mesta').replaceChildren(...(m.length?m.map(x=>{const l=document.createElement('li');const b=tl(x.jmeno,x.jmeno,()=>{M=x;$('mestoTed').textContent='Vybráno: '+x.jmeno+' (ještě ulož)';$('mesta').replaceChildren()});b.style.width='100%';b.style.textAlign='left';l.append(b);return l}):[li('Nic takového neznám.')]))}catch(e){$('mesta').replaceChildren(li('Hledání se nepovedlo, zkus to znovu.'))}};
+$('najdi').onclick=async()=>{$('zprava').textContent='';const li=t=>{const l=document.createElement('li');l.textContent=t;return l};try{const m=(await zeptej({co:'mesto',q:$('mesto').value})).mesta;$('mesta').replaceChildren(...(m.length?m.map(x=>{const l=document.createElement('li');const b=tl(x.jmeno,x.jmeno,()=>{M=x;$('mestoTed').textContent='Vybráno: '+x.jmeno+' (ještě ulož)';$('mesta').replaceChildren()});b.style.width='100%';b.style.textAlign='left';l.append(b);return l}):[li('Nic takového neznám.')]))}catch(e){$('mesta').replaceChildren(li(e.message))}};
 $('mesto').onkeydown=e=>{if(e.key=='Enter')$('najdi').click()};
 $('kalSmaz').onclick=()=>posli({kalendar:''});
 $('uloz').onclick=()=>{const o={listky:L,stridani:+$('stridani').value,klid:+$('klid').value,podleKarty:$('podleKarty').checked};if(M){o.mesto=M.jmeno;o.poloha=M.poloha}if($('kalendar').value.trim())o.kalendar=$('kalendar').value;posli(o)};
-fetch('stav').then(r=>r.json()).then(ukaz).catch(()=>{$('zprava').textContent='Projektor neodpovídá.'});
+zeptej({co:'stav'}).then(ukaz).catch(e=>{$('zprava').textContent=e.message});
 </script></body></html>
