@@ -181,6 +181,24 @@ class PlochaTest {
         na { p.finish() }
     }
 
+    /** Nález z kontroly PR #12: Domů a hned Xbox (nebo Projectivy) nesmí skočit zpátky do Kina. */
+    @Test fun rychlyVyberPoDomuSeNevraci() {
+        fun vratiSe() = Domu.vratit(SystemClock.uptimeMillis(), Domu.stisk, Domu.spusteno)
+        Domu.spusteno = 0
+        Domu.stisk = SystemClock.uptimeMillis()
+        assertTrue("samotné Domů Kino vrátí", vratiSe())
+        Spousteni.hdmi(c, 3)
+        assertFalse("HDMI hned po Domů", vratiSe())
+        Domu.stisk = SystemClock.uptimeMillis()
+        assertNull(Spousteni.spust(c, Listek("app", "com.android.settings", "Zkouška")))
+        assertFalse("aplikace hned po Domů", vratiSe())
+        Domu.stisk = SystemClock.uptimeMillis()
+        assertTrue("z aplikace zase Domů", vratiSe())
+        Domu.stisk = 0; Domu.spusteno = 0
+        c.startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        SystemClock.sleep(1_000)
+    }
+
     @Test fun sluzbaDomuJeSpravneZapsana() {
         val m = c.getSystemService(Context.ACCESSIBILITY_SERVICE) as android.view.accessibility.AccessibilityManager
         val s = m.installedAccessibilityServiceList.single { it.resolveInfo.serviceInfo.packageName == c.packageName }
