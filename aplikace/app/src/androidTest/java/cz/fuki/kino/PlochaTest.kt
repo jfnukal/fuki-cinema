@@ -194,7 +194,8 @@ class PlochaTest {
         v.plexServer = Plex.Server("stroj", "Doma", domov.adresa, null, "serverovy-klic").json()
         val p = otevri()
         cekej("řady") { na { texty(p.window.decorView) }.contains("Rozkoukané") }
-        val nazvy = { na { fun jdi(w: View): List<String> = listOfNotNull(w.contentDescription?.toString()) + if (w is ViewGroup) (0 until w.childCount).flatMap { jdi(w.getChildAt(it)) } else emptyList(); jdi(p.window.decorView) } }
+        fun popisky(w: View): List<String> = listOfNotNull(w.contentDescription?.toString()) + if (w is ViewGroup) (0 until w.childCount).flatMap { popisky(w.getChildAt(it)) } else emptyList()
+        fun nazvy() = na { popisky(p.window.decorView) }
         domov.rozkoukane = listOf("Úplně nový film"); domov.zdrzeni = 1_500
         na { p.nactiNovinky() }
         // Odpověď je na cestě, Fuki mezitím přejde na druhý film.
