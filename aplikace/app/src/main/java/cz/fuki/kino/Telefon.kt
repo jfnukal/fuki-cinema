@@ -63,7 +63,7 @@ class Sifra(klic: ByteArray) {
  * Domácí adresa nemůže mít certifikát, spojení je proto obyčejné http. Všechno podstatné je ale zašifrované klíčem,
  * který je jen v QR kódu za znakem #, a ten prohlížeč po síti nikdy neposílá. Kdo v síti jen poslouchá, neuvidí nic
  * a nic nepošle. Zbývá útočník, který by uvnitř domácí sítě uměl podvrhnout samotnou stránku.
- * Uložený odkaz na kalendář ani klíč k Plexu stránka nikdy nevrací.
+ * Uložený odkaz na kalendář, teploměr ani klíč k Plexu stránka nikdy nevrací.
  */
 class Telefon(private val c: Context, private val pocasi: Pocasi, private val ulozeno: () -> Unit) {
     private val volby = Volby(c)
@@ -149,6 +149,12 @@ class Telefon(private val c: Context, private val pocasi: Pocasi, private val ul
             val m = if (q.length < 2) emptyList() else pocasi.najdi(q)
             JSONObject().put("mesta", JSONArray(m.map { JSONObject().put("jmeno", it.jmeno).put("poloha", it.poloha) }))
         }
+        // Zvlášť: server Plexu může chvíli neodpovídat a zbytek stránky na něj nemá čekat.
+        "plex" -> {
+            val plex = Plex(Kino.sit(c), volby)
+            val k = if (plex.prihlasen) try { plex.knihovny() } catch (e: IOException) { plex.najdiServer(); plex.knihovny() } else emptyList()
+            JSONObject().put("prihlasen", plex.prihlasen).put("knihovny", JSONArray(k.map { JSONObject().put("klic", it.klic).put("jmeno", it.jmeno) }))
+        }
         "uloz" -> {
             synchronized(this) { check(!zavreno) { "Nastavení je zavřené" }; uloz(d.getJSONObject("data")) }
             ulozeno()
@@ -160,7 +166,8 @@ class Telefon(private val c: Context, private val pocasi: Pocasi, private val ul
     private fun stav(): JSONObject = JSONObject()
         .put("listky", JSONArray(Spousteni.listky(c).map { it.json() }))
         .put("aplikace", JSONArray(Spousteni.aplikace(c).map { JSONObject().put("balicek", it.balicek).put("jmeno", it.jmeno) }))
-        .put("kalendar", volby.kalendar.isNotEmpty())
+        .put("rady", JSONArray(volby.rady.map { it.json() }))
+        .put("kalendar", volby.kalendar.isNotEmpty()).put("cidlo", volby.cidlo.isNotEmpty())
         .put("mesto", volby.mesto).put("stridani", volby.stridani).put("klid", volby.klid).put("podleKarty", volby.podleKarty)
 
     /** Uloží jen to, co stránka poslala. */
@@ -170,6 +177,12 @@ class Telefon(private val c: Context, private val pocasi: Pocasi, private val ul
             require(k.isEmpty() || Regex("^https://\\S+$").matches(k)) { "Odkaz na kalendář musí začínat https://" }
             volby.kalendar = k
         }
+        if (o.has("cidlo")) {
+            val k = o.getString("cidlo").trim()
+            require(k.isEmpty() || Regex("^https://\\S+$").matches(k)) { "Odkaz na teploměr musí začínat https://" }
+            volby.cidlo = k
+        }
+        if (o.has("rady")) volby.rady = Rada.seznam(o.getJSONArray("rady")).also { require(it.isNotEmpty()) { "Aspoň jedna řada filmů musí zůstat" } }
         if (o.has("mesto")) {
             val p = o.optString("poloha")
             require(p.isEmpty() || Regex("^-?\\d{1,2}(\\.\\d+)?,-?\\d{1,3}(\\.\\d+)?$").matches(p)) { "Neznámé město" }

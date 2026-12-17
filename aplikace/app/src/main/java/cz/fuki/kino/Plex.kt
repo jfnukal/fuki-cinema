@@ -55,8 +55,20 @@ class Plex(private val sit: Sit, private val volby: Volby, private val web: Stri
         throw IOException("Server Plex neodpovídá")
     }
 
-    fun rozkoukane(): List<Titul> = tituly("/library/onDeck")
-    fun nove(): List<Titul> = tituly("/library/recentlyAdded")
+    data class Knihovna(val klic: String, val jmeno: String)
+
+    /** Knihovny s filmy a seriály. Hudba a fotky na plochu nepatří. */
+    fun knihovny(): List<Knihovna> {
+        val s = server ?: najdiServer()
+        return prectiKnihovny(JSONObject(String(sit.data("${s.adresa}/library/sections", hlavicky = hlavicky(s.klic), jakoServer = s.jmenoCertifikatu, cekej = 6_000))))
+    }
+
+    fun rada(r: Rada): List<Titul> = when (r.druh) {
+        "rozkoukane" -> tituly("/library/onDeck")
+        "nove" -> tituly("/library/recentlyAdded")
+        // U seriálů přijde každý díl zvlášť, na ploše stačí seriál jednou.
+        else -> tituly("/library/sections/${r.klic}/recentlyAdded").distinctBy { it.nazev to it.plakat }
+    }
 
     private fun tituly(cesta: String): List<Titul> {
         val s = server ?: najdiServer()
@@ -101,6 +113,12 @@ class Plex(private val sit: Sit, private val volby: Volby, private val web: Stri
                 }
             }
             return v.sortedBy { it.poradi }.map { it.s }
+        }
+
+        internal fun prectiKnihovny(o: JSONObject): List<Knihovna> {
+            val p = o.getJSONObject("MediaContainer").optJSONArray("Directory") ?: return emptyList()
+            return (0 until p.length()).map { p.getJSONObject(it) }.filter { it.optString("type") in setOf("movie", "show") }
+                .map { Knihovna(it.getString("key"), it.optString("title")) }.filter { it.jmeno.isNotEmpty() }
         }
 
         internal fun precti(o: JSONObject): List<Titul> {

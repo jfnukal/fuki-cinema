@@ -59,7 +59,8 @@ class Plocha : Activity() {
     internal var vKlidu = false
         private set
     private var ukazaneListky: List<Listek>? = null
-    private var ukazaneTituly: List<List<Titul>> = emptyList()
+    private var ukazaneTituly: List<Pair<Rada, List<Titul>>> = emptyList()
+    private var otevrena = 0L
 
     private val tik = object : Runnable {
         override fun run() {
@@ -147,7 +148,7 @@ class Plocha : Activity() {
             addView(nazev); addView(radek, mezera(nahore = 18)); addView(popis, mezera(nahore = 22))
         }, FrameLayout.LayoutParams(v.px(1040), WRAP_CONTENT).apply { leftMargin = v.px(96); topMargin = v.px(64) })
         rady = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; clipChildren = false }
-        addView(rady, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM).apply { bottomMargin = v.px(40) })
+        addView(rady, MATCH_PARENT, 0)
     }
 
     private fun mezera(nahore: Int = 0, vpravo: Int = 0) = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = v.px(nahore); rightMargin = v.px(vpravo) }
@@ -155,6 +156,8 @@ class Plocha : Activity() {
     override fun onStart() {
         super.onStart()
         if (isFinishing) return
+        otevrena = android.os.SystemClock.uptimeMillis()
+        Domu.spusteno = 0
         nakresliListky()
         video.stridani = volby.stridani
         video.nastav(Kino.pozadi(this))
@@ -164,6 +167,15 @@ class Plocha : Activity() {
         pravidelne.run()
         hlidejKlid()
         casovac.postDelayed({ Pojistka.vporadku(this) }, 8_000)
+    }
+
+    /** Tlačítko Domů: návrat z filmu nechá výběr tam, kde byl. Teprve na otevřené ploše skočí na začátek. */
+    override fun onNewIntent(z: Intent?) {
+        super.onNewIntent(z)
+        if (!::obsah.isInitialized || android.os.SystemClock.uptimeMillis() - otevrena < 1_000) return
+        klid(false)
+        hlidejKlid()
+        listky.getChildAt(0)?.requestFocusFromTouch()
     }
 
     override fun onStop() {
@@ -193,6 +205,7 @@ class Plocha : Activity() {
     /** Podle toho, co je vybrané, se mění strana, popis i pozadí. */
     private fun vybrano(co: View) {
         val t = (co as? Plakat)?.titul
+        (co as? Plakat)?.let { naRadu(it.rada) }
         naStranu(if (t != null) 1 else if (co is ListekView) 0 else return)
         casovac.removeCallbacksAndMessages(SCENA)
         if (t != null) {
@@ -214,18 +227,31 @@ class Plocha : Activity() {
         obsah.animate().translationY(-s * vyska.toFloat()).setDuration(320).start()
     }
 
+    /** Na obrazovku se vejdou dvě řady. Vybraná je vždy celá, ty nad ní by ležely přes popis filmu, proto zmizí. */
+    private fun naRadu(i: Int, hned: Boolean = false) {
+        val prvni = minOf(i, rady.childCount - 2).coerceAtLeast(0)
+        val posun = -prvni * v.px(RADA).toFloat()
+        if (hned) rady.translationY = posun else rady.animate().translationY(posun).setDuration(220).start()
+        for (n in 0 until rady.childCount) (if (n < prvni) 0f else 1f).let { a -> rady.getChildAt(n).run { if (hned) alpha = a else animate().alpha(a).setDuration(180).start() } }
+    }
+
     // ---- data zvenku: co se nepovede, to nechá na ploše poslední stav ----
 
     private fun nactiNovinky() {
         if (prace.isShutdown) return
         prace.execute {
-            if (volby.poloha.isNotEmpty()) zkus { Pocasi(Kino.sit(this)).ted(volby.poloha).toString() }?.let { t -> runOnUiThread { pocasi.text = t } }
-            else runOnUiThread { pocasi.text = "" }
+            val venku = volby.cidlo.ifEmpty { null }?.let { zkus { Cidlo(Kino.sit(this)).ted(it) } }
+            if (volby.poloha.isNotEmpty()) zkus { Pocasi(Kino.sit(this)).ted(volby.poloha) }?.let { s -> runOnUiThread { pocasi.text = if (venku != null) s.sCidlem(venku) else s.toString() } }
+            else runOnUiThread { pocasi.text = venku?.let(Cidlo::slovy) ?: "" }
             val u = Dnes.nacti(this)
             runOnUiThread { ukazDnes(u) }
             if (plex.prihlasen) {
-                val t = zkus { listOf(plex.rozkoukane(), plex.nove()) } ?: zkus { plex.najdiServer(); listOf(plex.rozkoukane(), plex.nove()) }
-                if (t != null) runOnUiThread { ukazTituly(t) }
+                val r = volby.rady
+                fun nacti() = r.map { x -> x to zkus { plex.rada(x) } }
+                var t = nacti()
+                if (t.all { it.second == null } && zkus { plex.najdiServer() } != null) t = nacti()
+                // Řada, která se teď nenačetla, zůstane, jaká byla.
+                runOnUiThread { ukazTituly(t.map { (x, n) -> x to (n ?: ukazaneTituly.firstOrNull { it.first == x }?.second.orEmpty()) }.filter { it.second.isNotEmpty() }) }
             } else runOnUiThread { ukazTituly(emptyList()) }
             val videa = Kino.pozadi(this)
             runOnUiThread { video.nastav(videa) }
@@ -245,21 +271,27 @@ class Plocha : Activity() {
         if (dal > 0) dnes.addView(v.text(26, Vzhled.TLUMENA, co = "a ještě $dal"), mezera(nahore = 14))
     }
 
-    private fun ukazTituly(t: List<List<Titul>>) {
+    private fun ukazTituly(t: List<Pair<Rada, List<Titul>>>) {
         if (t == ukazaneTituly) return
         ukazaneTituly = t
         val bylTam = strana == 1
         if (bylTam) listky.getChildAt(0)?.requestFocusFromTouch()
         rady.removeAllViews()
-        for ((i, r) in t.withIndex()) if (r.isNotEmpty()) {
-            rady.addView(v.text(30, co = if (i == 0) "Rozkoukané" else "Nově přidané"), mezera(nahore = 22).apply { leftMargin = v.px(96) })
+        val naStrance = minOf(t.size, 2)
+        rady.layoutParams = FrameLayout.LayoutParams(MATCH_PARENT, v.px(RADA) * t.size).apply { topMargin = vyska - v.px(40) - v.px(RADA) * naStrance }
+        for ((i, x) in t.withIndex()) {
+            val (co, r) = x
+            val sloupec = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; clipChildren = false }
+            rady.addView(sloupec, MATCH_PARENT, v.px(RADA))
+            sloupec.addView(v.text(30, co = co.jmeno).apply { maxLines = 1 }, mezera(nahore = 18).apply { leftMargin = v.px(96) })
             val rada = LinearLayout(this).apply { clipChildren = false; clipToPadding = false; setPadding(v.px(96), v.px(16), v.px(96), v.px(10)) }
-            for (x in r) rada.addView(Plakat(this, v, x).apply {
+            for (x in r) rada.addView(Plakat(this, v, x, i).apply {
                 obrazky.dej(obrazek, x.plakat, 184, 276)
                 setOnClickListener { plex.server?.let { s -> Spousteni.plex(this@Plocha, s.id, x.klic)?.let { t -> Toast.makeText(context, t, Toast.LENGTH_LONG).show() } } }
             }, LinearLayout.LayoutParams(v.px(168), v.px(252)).apply { rightMargin = v.px(22) })
-            rady.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; isFocusable = false; clipToPadding = false; clipChildren = false; overScrollMode = View.OVER_SCROLL_NEVER; addView(rada) }, MATCH_PARENT, WRAP_CONTENT)
+            sloupec.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; isFocusable = false; clipToPadding = false; clipChildren = false; overScrollMode = View.OVER_SCROLL_NEVER; addView(rada) }, MATCH_PARENT, WRAP_CONTENT)
         }
+        naRadu(0, hned = true)
         napoveda.visibility = if (rady.childCount > 0) View.VISIBLE else View.GONE
     }
 
@@ -293,7 +325,7 @@ class Plocha : Activity() {
     @Deprecated("Android 6 jiný způsob nemá")
     override fun onBackPressed() { if (strana == 1) listky.getChildAt(0)?.requestFocusFromTouch() else @Suppress("DEPRECATION") super.onBackPressed() }
 
-    private class Plakat(c: Context, v: Vzhled, val titul: Titul) : FrameLayout(c) {
+    private class Plakat(c: Context, v: Vzhled, val titul: Titul, val rada: Int) : FrameLayout(c) {
         val obrazek = ImageView(c).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
         private val ramecek = View(c)
 
@@ -330,6 +362,8 @@ class Plocha : Activity() {
     companion object {
         private val CESKY = Locale.forLanguageTag("cs-CZ")
         private val SCENA = Any()
+        /** Výška jedné řady plakátů i s nadpisem. */
+        private const val RADA = 344
     }
 }
 

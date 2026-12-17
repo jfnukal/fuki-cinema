@@ -49,13 +49,16 @@ object Spousteni {
         val pm = c.packageManager
         val z = pm.getLeanbackLaunchIntentForPackage(balicek) ?: pm.getLaunchIntentForPackage(balicek)
             ?: return "Aplikace v projektoru není"
-        return otevri(c, z)
+        return otevri(c, z).also { if (it == null && balicek != Kino.PROJECTIVY) odchod() }
     }
+
+    /** Odtud se Domů vrací na plochu Kino. Kdo si otevřel Projectivy, toho tam služba [Domu] nechá. */
+    private fun odchod() { Domu.spusteno = android.os.SystemClock.uptimeMillis() }
 
     /** Film nebo díl rovnou v aplikaci Plex. Když to neumí, otevře se aspoň Plex. */
     fun plex(c: Context, server: String, klic: String): String? {
         val z = Intent(Intent.ACTION_VIEW, Plex.odkaz(server, klic)).setPackage(PLEX)
-        return if (otevri(c, z) == null) null else aplikaci(c, PLEX)
+        return if (otevri(c, z) == null) { odchod(); null } else aplikaci(c, PLEX)
     }
 
     /**
@@ -63,7 +66,7 @@ object Spousteni {
      * zkratka Projectivy, televizní rozhraní Androidu, přehrávač Xiaomi.
      */
     fun hdmi(c: Context, cislo: Int): String? {
-        for (z in cestyHdmi(c, cislo)) if (otevri(c, z) == null) return null
+        for (z in cestyHdmi(c, cislo)) if (otevri(c, z) == null) { odchod(); return null }
         return "Vstup HDMI $cislo se nepovedlo otevřít"
     }
 

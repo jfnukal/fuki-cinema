@@ -11,10 +11,15 @@ jobs:
         with: { distribution: temurin, java-version: 21 }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: 9.4.1 }
-      - run: for i in 1 2 3 4 5 6; do gradle -p aplikace assembleDebug assembleDebugAndroidTest --console=plain && exit 0; sleep 45; done; exit 1
+      - run: for i in 1 2 3; do gradle -p aplikace assembleDebug assembleDebugAndroidTest --console=plain && exit 0; sleep 15; done; exit 1
       - run: gradle -p aplikace testDebugUnitTest --console=plain
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
+      - run: |
+          mkdir -p videa; cd sceny; for s in more kinosal dest tunel; do gcc -DEXPO=2.2f -Ofast -march=native -w -o $s $s.c -lm -lpthread
+          J=$(echo ${s:0:1} | tr a-z A-Z)${s:1}; ./$s 1280 720 480 100 2 148 | ffmpeg -v error -y -f rawvideo -pix_fmt rgb24 -s 1280x720 -r 12 -i - -vf scale=640:360 -c:v libx264 -profile:v baseline -pix_fmt yuv420p ../videa/$J.mp4
+          ./$s 1280 720 480 100 1000 101 | ffmpeg -v error -y -f rawvideo -pix_fmt rgb24 -s 1280x720 -i - -frames:v 1 ../videa/$s.jpg; done; ls -la ../videa
       - run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
-        with: { api-level: 23, arch: x86_64, profile: tv_1080p, disable-animations: true, script: bash pokus.sh }
+        with: { api-level: 28, arch: x86, profile: tv_1080p, disable-animations: false, emulator-options: "-no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -dns-server 8.8.8.8,1.1.1.1", script: bash pokus.sh }
