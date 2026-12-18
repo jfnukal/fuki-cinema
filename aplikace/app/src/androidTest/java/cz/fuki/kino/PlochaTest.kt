@@ -843,6 +843,67 @@ class PlochaTest {
         } finally { Doma.zdroj = null }
     }
 
+    /** Telefon umí uložit dva stejné lístky. Ovladač musí pracovat s tím, který člověk vybral, ne s prvním stejným. */
+    @Test fun dvaStejneListkyOvladacNezameni() {
+        val v = Volby(c)
+        val hdmi = Listek("hdmi", "1", "HDMI 1", "hdmi1"); val aplikace = Listek("vse", "", "Aplikace", "aplikace")
+        v.listky = listOf(hdmi, aplikace, hdmi); v.domaZna = true
+        val o = spust(Obrazovka::class.java)
+        fun naRadek(zacatek: String) { repeat(16) { klavesa(NAHORU) }; repeat(16) { if (!vyber(o).startsWith(zacatek)) klavesa(DOLU) }; assertTrue("řádek $zacatek, je ${vyber(o)}", vyber(o).startsWith(zacatek)) }
+        fun rika(co: String) = assertTrue("čekám „$co“ v ${na { texty(o.window.decorView) }}", na { texty(o.window.decorView) }.any { co in it })
+        naRadek("Lístky na ploše"); klavesa(OK)
+        naRadek("3.  HDMI 1"); klavesa(OK); klavesa(DOLU); assertEquals("Odebrat", vyber(o)); klavesa(OK)
+        assertEquals("odebral se třetí, ne první", listOf(hdmi, aplikace), Spousteni.listky(c))
+
+        v.listky = listOf(hdmi, aplikace, hdmi)
+        klavesa(ZPET); naRadek("Lístky na ploše"); klavesa(OK)
+        naRadek("3.  HDMI 1"); klavesa(OK); assertEquals("Přesunout", vyber(o)); klavesa(OK); klavesa(NAHORU); klavesa(OK)
+        assertEquals("přesunul se třetí", listOf(hdmi, hdmi, aplikace), Spousteni.listky(c))
+
+        // Seznam se změnil a stejné lístky jsou dva: který z nich člověk myslel, už říct nejde. Nic se nestane.
+        v.listky = listOf(hdmi, aplikace, hdmi)
+        klavesa(ZPET); naRadek("Lístky na ploše"); klavesa(OK)
+        naRadek("3.  HDMI 1"); klavesa(OK)
+        v.listky = listOf(aplikace, hdmi, hdmi)
+        klavesa(DOLU); klavesa(OK)
+        assertEquals(listOf(aplikace, hdmi, hdmi), Spousteni.listky(c)); rika("Seznam se mezitím změnil")
+        naRadek("3.  HDMI 1"); klavesa(OK)
+        v.listky = listOf(hdmi, hdmi, aplikace)
+        assertEquals("Přesunout", vyber(o)); klavesa(OK)
+        rika("Seznam se mezitím změnil"); assertTrue("přesun ani nezačal: ${vyber(o)}", na { texty(o.window.decorView) }.none { "přesouváš" in it })
+        assertEquals(listOf(hdmi, hdmi, aplikace), Spousteni.listky(c))
+        na { o.finish() }
+    }
+
+    /** Nabídka Přidat lístek je otevřená a lístek Doma mezitím přibude sám. Třináctý ani druhý Doma se uložit nesmí. */
+    @Test fun pridaniListkuOvladacemOveriMistoZnovu() {
+        val v = Volby(c)
+        fun znovu(kolik: Int) { v.listky = (1..kolik).map { Listek("app", "cz.priklad.a$it", "A$it") }; v.domaZna = false }
+        Doma.zdroj = { Doma.Stav(emptyList(), 0, emptyList(), "", "", 0) }
+        try {
+            znovu(11)
+            val o = spust(Obrazovka::class.java)
+            fun naRadek(zacatek: String) { repeat(16) { klavesa(NAHORU) }; repeat(16) { if (!vyber(o).startsWith(zacatek)) klavesa(DOLU) }; assertTrue("řádek $zacatek, je ${vyber(o)}", vyber(o).startsWith(zacatek)) }
+            fun rika(co: String) = assertTrue("čekám „$co“ v ${na { texty(o.window.decorView) }}", na { texty(o.window.decorView) }.any { co in it })
+            naRadek("Lístky na ploše"); klavesa(OK)
+            naRadek("Přidat lístek"); klavesa(OK); naRadek("HDMI 2")
+            Doma.nabidni(c); assertEquals(12, Spousteni.listky(c).size)
+            klavesa(OK)
+            assertEquals("třináctý se nepřidal", 12, v.listky.size); assertTrue(v.listky.none { it.druh == "hdmi" }); rika("Plocha je plná")
+
+            znovu(3)
+            klavesa(ZPET); naRadek("Lístky na ploše"); klavesa(OK)
+            naRadek("Přidat lístek"); klavesa(OK); naRadek("Doma")
+            Doma.nabidni(c); assertEquals(1, Spousteni.listky(c).count { it.druh == "doma" })
+            klavesa(OK)
+            assertEquals("Doma je na ploše jednou", 1, v.listky.count { it.druh == "doma" }); assertEquals(4, v.listky.size); rika("Doma už na ploše je")
+            // A bez souběhu přidání funguje jako dřív.
+            naRadek("Přidat lístek"); klavesa(OK); naRadek("HDMI 2"); klavesa(OK)
+            assertEquals(Listek("hdmi", "2", "HDMI 2", "hdmi2"), v.listky.last()); assertEquals(5, v.listky.size)
+            na { o.finish() }
+        } finally { Doma.zdroj = null }
+    }
+
     @Test fun radyPlexuOvladacem() {
         val v = Volby(c)
         v.plexKlic = "tajny-klic"

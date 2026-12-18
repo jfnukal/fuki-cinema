@@ -28,6 +28,15 @@ class PoZapnutiTest {
         assertFalse(PoZapnuti.novyStart("a", null, start, start, 60_000, 40_000))
     }
 
+    /** Tímhle se pozná, jestli pokus z minula patří k tomuhle běhu Androidu. Na pěti minutách po startu nezáleží. */
+    @Test fun jinyBehIDlouhoPoStartu() {
+        assertFalse(PoZapnuti.jinyBeh("a", "a", start + hodina, start, 3 * hodina, 2 * hodina))
+        assertTrue(PoZapnuti.jinyBeh("b", "a", start, start, 3 * hodina, 2 * hodina))
+        assertFalse("bez značky, tentýž běh o pět vteřin později", PoZapnuti.jinyBeh(null, null, start, start, 65_000, 60_000))
+        assertTrue("bez značky, druhý den ve stejné vteřině po startu", PoZapnuti.jinyBeh(null, null, start + 24 * hodina, start, 65_000, 60_000))
+        assertTrue("bez značky, čas od startu se vrátil", PoZapnuti.jinyBeh(null, null, start + minuta, start, 30_000, 60_000))
+    }
+
     @Test fun poDvouNepotvrzenychOtevrenichDost() {
         assertEquals("minule se plocha rozběhla", 0, PoZapnuti.pokus(cekaNaPotvrzeni = false, nezdaru = 0))
         assertEquals("úspěch maže staré nezdary", 0, PoZapnuti.pokus(cekaNaPotvrzeni = false, nezdaru = 1))

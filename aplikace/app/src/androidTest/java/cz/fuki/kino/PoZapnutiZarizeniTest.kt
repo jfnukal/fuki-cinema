@@ -160,6 +160,29 @@ class PoZapnutiZarizeniTest {
         assertEquals(1, plocha.hits)
     }
 
+    /** Projektor, který značku běhu nevydá. Včera se plocha otevřela v 60. vteřině, dnes přijde zpráva v 65. */
+    @Test fun bezZnackyBehuSeDalsiDenOtevreZnovu() {
+        PoZapnuti.beh = { null }
+        fun vcera(vararg co: String) = pamet().edit().apply { for (k in co) putLong(k, pamet().getLong(k, 0) - 24 * 3_600_000L) }.commit()
+        PoZapnuti.nastav(c, true)
+        start(); potvrd()
+        assertEquals(1, plocha.hits)
+        vcera("start")
+        PoZapnuti.odStartu = { 65_000 }
+        start()
+        assertEquals("nový den, nové otevření, i když od startu uběhlo skoro stejně", 2, plocha.hits)
+        start(); assertFalse(PoZapnuti.poStartu(c))
+        assertEquals("opakovaná zpráva už nic", 2, plocha.hits)
+        // Totéž, když zpráva o startu nepřijde vůbec a plátno se jen rozsvítí.
+        potvrd(); vcera("start", "pokusStart")
+        PoZapnuti.odStartu = { 70_000 }
+        assertTrue(PoZapnuti.poProbuzeni(c, 40_000)); assertFalse("a hned podruhé ne", PoZapnuti.poProbuzeni(c, 40_000))
+        i.waitForIdleSync(); assertEquals(3, plocha.hits)
+        // Nezdary se počítají dál: tohle otevření nikdo nepotvrdil, další den je to druhý pokus za sebou a třetí už ne.
+        vcera("start", "pokusStart"); start(); assertEquals(4, plocha.hits); assertEquals(1, pamet().getInt("nezdaru", -1))
+        vcera("start", "pokusStart"); start(); assertEquals(4, plocha.hits); assertTrue(PoZapnuti.vypnulaPojistka(c))
+    }
+
     /** Zpráva o startu přijde poprvé až ve chvíli, kdy si člověk z plochy něco pustil. */
     @Test fun pozdniStartRespektujePustenouAplikaci() {
         PoZapnuti.nastav(c, true)

@@ -47,11 +47,12 @@ object PoZapnuti {
      * a srovnání hodin žádný nový start nevyrobí. Bez značky zbývá odhad: čas od startu se vrátil zpátky (jistý restart),
      * nebo se vypočtený okamžik startu liší aspoň o 10 minut.
      */
-    internal fun novyStart(beh: String?, vyrizenyBeh: String?, start: Long, vyrizeny: Long, odStartu: Long, vyrizenoPo: Long): Boolean = when {
-        odStartu >= PO_STARTU_MS -> false
-        beh != null && vyrizenyBeh != null -> beh != vyrizenyBeh
-        else -> odStartu < vyrizenoPo || abs(start - vyrizeny) >= 10 * 60_000
-    }
+    internal fun novyStart(beh: String?, vyrizenyBeh: String?, start: Long, vyrizeny: Long, odStartu: Long, vyrizenoPo: Long): Boolean =
+        odStartu < PO_STARTU_MS && jinyBeh(beh, vyrizenyBeh, start, vyrizeny, odStartu, vyrizenoPo)
+
+    /** Běží Android od té doby znovu? Dvě chybějící značky nejsou „tentýž běh“, rozhodne odhad z hodin. */
+    internal fun jinyBeh(beh: String?, minulyBeh: String?, start: Long, minulyStart: Long, odStartu: Long, minuleOdStartu: Long): Boolean =
+        if (beh != null && minulyBeh != null) beh != minulyBeh else odStartu < minuleOdStartu || abs(start - minulyStart) >= 10 * 60_000
 
     /** Po kolika nepotvrzených otevřeních za sebou se už neotevírá. Vrací, kolik jich teď je, nebo null = dost. */
     internal fun pokus(cekaNaPotvrzeni: Boolean, nezdaru: Int): Int? = (if (cekaNaPotvrzeni) nezdaru + 1 else 0).takeIf { it < 2 }
@@ -65,7 +66,8 @@ object PoZapnuti {
             val b = beh()
             val p = p(c)
             if (!novyStart(b, p.getString("beh", null), start, p.getLong("start", 0), uplynulo, p.getLong("po", 0))) return false
-            p.edit().putString("beh", b).putLong("start", start).putLong("po", uplynulo).commit()
+            // Nový start: minulý pokus k němu nepatří, takže ho nesmí potlačit jako „už se otevírá“. Nezdary se počítají dál.
+            p.edit().putString("beh", b).putLong("start", start).putLong("po", uplynulo).remove("pokusKdy").commit()
         }
         // Zpráva o startu umí přijít pozdě. Kdo si mezitím z plochy něco pustil, tomu se plocha přes to nevrátí.
         if (Domu.spusteno != 0L) return false
@@ -89,7 +91,9 @@ object PoZapnuti {
             val ted = odStartu()
             val b = beh()
             val ceka = p.getBoolean("ceka", false)
-            if (p.contains("pokusKdy") && p.getString("pokusBeh", null) == b && ted - p.getLong("pokusKdy", 0) in 0 until SPOLECNY_MS) return false
+            val start = System.currentTimeMillis() - ted
+            if (p.contains("pokusKdy") && ted - p.getLong("pokusKdy", 0) in 0 until SPOLECNY_MS &&
+                !jinyBeh(b, p.getString("pokusBeh", null), start, p.getLong("pokusStart", 0), ted, p.getLong("pokusKdy", 0))) return false
             val n = pokus(ceka, p.getInt("nezdaru", 0))
             if (n == null) {
                 // Dvakrát se plocha nerozběhla. Projektor příště zůstane u Projectivy a nastavení řekne proč.
@@ -97,8 +101,8 @@ object PoZapnuti {
                 p.edit().putBoolean("ceka", false).putInt("nezdaru", 0).putBoolean("vypnulaPojistka", true).commit()
                 return false
             }
-            (p.getLong("cislo", 0) + 1).also { p.edit().putBoolean("ceka", true).putInt("nezdaru", n).putLong("cislo", it).putString("pokusBeh", b).putLong("pokusKdy", ted)
-                .putString("beh", b).putLong("start", System.currentTimeMillis() - ted).putLong("po", ted).commit() }
+            (p.getLong("cislo", 0) + 1).also { p.edit().putBoolean("ceka", true).putInt("nezdaru", n).putLong("cislo", it).putString("pokusBeh", b).putLong("pokusKdy", ted).putLong("pokusStart", start)
+                .putString("beh", b).putLong("start", start).putLong("po", ted).commit() }
         }
         c.startActivity(Intent(c, Plocha::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(POKUS, cislo))
         return true
