@@ -62,7 +62,7 @@ class ZkouskaTvTest {
         cekej("po souvislém hraní zapíše výsledek: ${text(a)}") { text(a).contains("ČT sport:  hraje 320×240") }
         text(a).let { t ->
             assertTrue(t, t.contains("ČT sport  (1 ze 5)")); assertTrue(t, t.contains("Projektor:  Widevine")); assertTrue(t, t.contains("Plátno:  1920×1080 při 60 Hz, jiný režim nenabízí"))
-            assertTrue("výsledek nese skutečnou frekvenci plátna: $t", t.contains("zvuk ano") && t.contains("plátno 60 Hz"))
+            assertTrue("výsledek nese skutečnou frekvenci plátna: $t", t.contains("zvuková stopa ano, dekodér zvuku běží") && t.contains("plátno 60 Hz"))
             assertFalse("adresa vysílání není vidět: $t", t.contains("file:") || t.contains("http") || t.contains(klip.name))
         }
         val prvni = na { a.p }
@@ -246,6 +246,82 @@ class ZkouskaTvTest {
         text(a).let { p -> assertTrue(p, p.contains("Přenos:  nechráněný")); assertFalse(p, p.contains("Licence:") || p.contains("http") || p.contains("cra.cz") || p.contains("hbb")) }
         klavesa(KeyEvent.KEYCODE_DPAD_RIGHT)
         cekej("za poslední je zase první: ${text(a)}") { text(a).contains("ČT sport  (1 ze 5)") && hraje(a) }
+    }
+
+    /** Jeden nepřetržitý proud MPEG-TS po HTTP, bez udané délky a po částech. Tak vysílá Prima sport pro chytré televize. */
+    private class ProudTs(private val data: ByteArray, private val vterin: Int) {
+        private val server = java.net.ServerSocket(0, 8, java.net.InetAddress.getByName("127.0.0.1"))
+        val adresa get() = "http://127.0.0.1:${server.localPort}/proud"
+        val spojeni = AtomicInteger()
+        init {
+            Thread {
+                while (!server.isClosed) try { val s = server.accept(); Thread { obsluz(s) }.apply { isDaemon = true }.start() } catch (e: java.io.IOException) { break }
+            }.apply { isDaemon = true }.start()
+        }
+        private fun obsluz(s: java.net.Socket) = try {
+            s.use {
+                val vstup = it.getInputStream().bufferedReader()
+                while (true) { val radek = vstup.readLine() ?: break; if (radek.isEmpty()) break }
+                spojeni.incrementAndGet()
+                val ven = it.getOutputStream()
+                // Žádná délka a žádné dělení na úseky s délkou: tělo prostě teče, dokud spojení žije.
+                ven.write("HTTP/1.1 200 OK\r\nContent-Type: video/mpeg\r\nConnection: close\r\n\r\n".toByteArray()); ven.flush()
+                val zaVterinu = data.size / vterin
+                var kde = 0
+                while (kde < data.size && !server.isClosed) {
+                    val kus = minOf(188 * 20, data.size - kde)
+                    ven.write(data, kde, kus); ven.flush(); kde += kus
+                    // První tři vteřiny hned, ať je co hrát. Zbytek tempem vysílání.
+                    if (kde > zaVterinu * 3) Thread.sleep(kus * 1000L / zaVterinu)
+                }
+                // Vzorek došel, spojení zůstává: živé vysílání taky nekončí.
+                val konec = SystemClock.uptimeMillis() + 30_000
+                while (!server.isClosed && SystemClock.uptimeMillis() < konec) Thread.sleep(200)
+            }
+        } catch (e: Exception) { /* přehrávač se odpojil */ }
+        fun zavri() = server.close()
+    }
+
+    /**
+     * Nález GPT k #37: místní MP4 neříká nic o nepřetržitém MPEG-TS po HTTP. Tady hraje vlastní vzorek (zkušební obrazec
+     * a tón, 15 vteřin, H.264 a AAC v TS, vyrobený před zkouškami) z tohohle zařízení. Hlídá se, že přibývají snímky, že dekodér zvuku
+     * předává zvuk výstupu a že jde přepnout pryč a zpátky.
+     */
+    @Test fun nepretrzityProudTsPoHttp() {
+        // Vzorek v gitu není, před zkouškami ho vyrábí aplikace/vzorek-ts.sh. Bez něj zkouška spadne, nepřeskočí se.
+        val vzorek = try { i.context.assets.open("vzorek.ts").use { it.readBytes() } }
+            catch (e: java.io.FileNotFoundException) { throw AssertionError("Chybí zkušební vzorek vysílání. Před zkouškami spusť: sh aplikace/vzorek-ts.sh") }
+        assertTrue("vzorek je MPEG-TS", vzorek.size > 50_000 && vzorek.size % 188 == 0 && vzorek[0] == 0x47.toByte())
+        val proud = ProudTs(vzorek, 15)
+        fun snimku(a: ZkouskaTv) = na { a.p?.videoDecoderCounters?.let { it.ensureUpdated(); it.renderedOutputBufferCount } ?: 0 }
+        fun zvuku(a: ZkouskaTv) = na { a.p?.audioDecoderCounters?.let { it.ensureUpdated(); it.renderedOutputBufferCount } ?: 0 }
+        fun pribyva(a: ZkouskaTv, co: String) {
+            val obraz = snimku(a); val zvuk = zvuku(a)
+            cekej("$co: přibývají snímky (${snimku(a)}) i zvuk (${zvuku(a)})") { snimku(a) > obraz + 10 && zvuku(a) > zvuk + 5 }
+        }
+        try {
+            Tv.zdroj = { s -> ptali += s.id; if (s.id == "PRIMA_SPORT") Tv.Vysilani(proud.adresa, chranene = false, hls = false) else hrat() }
+            val a = otevri()
+            klavesa(KeyEvent.KEYCODE_DPAD_LEFT)
+            assertTrue("na ČT se kvůli Primě neptá: ${text(a)}", text(a).let { !it.contains("Ptám se ČT") })
+            cekej("hraje z proudu: ${text(a)}") { text(a).contains("Prima sport  (5 ze 5)") && hraje(a) && text(a).contains("Obraz:  320×240") }
+            pribyva(a, "poprvé")
+            cekej("zvuk: ${text(a)}") { text(a).contains("Zvuk:  AAC, 2 kanály, dekodér běží") }
+            cekej("výsledek: ${text(a)}") { text(a).lines().any { it.startsWith("Prima sport:  hraje 320×240") && it.contains("zvuková stopa ano, dekodér zvuku běží") } }
+            assertEquals("jedno spojení, žádné opakované načítání", 1, proud.spojeni.get())
+            // Pryč a zpátky: staré spojení se pustí a otevře se nové.
+            klavesa(KeyEvent.KEYCODE_DPAD_RIGHT)
+            cekej("ČT sport hraje: ${text(a)}") { text(a).contains("ČT sport  (1 ze 5)") && hraje(a) }
+            assertTrue("výsledek Primy zůstal: ${text(a)}", text(a).contains("Prima sport:  hraje 320×240"))
+            klavesa(KeyEvent.KEYCODE_DPAD_LEFT)
+            cekej("zpátky hraje z proudu: ${text(a)}") { text(a).contains("Prima sport  (5 ze 5)") && hraje(a) }
+            pribyva(a, "podruhé")
+            assertEquals(2, proud.spojeni.get()); assertEquals("hraje jen jeden", 1, na { a.vzniklo - a.uvolneno })
+            assertFalse("adresa na plátně není: ${text(a)}", text(a).contains("127.0.0.1") || text(a).contains("http"))
+            klavesa(KeyEvent.KEYCODE_BACK)
+            cekej("po Zpět je zavřeno") { a.isDestroyed }
+            assertNull(na { a.p })
+        } finally { proud.zavri() }
     }
 
     /** Prima sport má adresu pevnou a na nic se neptá. Když zmizí, řekne se proč a adresa na plátně ani v záznamu není. */
