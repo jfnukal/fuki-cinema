@@ -193,6 +193,7 @@ class Obrazovka : Activity() {
             Radek("Rozložení lístků", { if (volby.podoba.utrzky) "‹  velké a útržky  ›" else "‹  všechny stejné  ›" }, when {
                 !podoba.utrzky -> "Co se nevejde, je za okrajem a pruh se posouvá"
                 velkych >= listku -> "Teď se vejdou všechny celé, útržky nejsou potřeba"
+                !podoba.vejdouSe(listku) -> "Teď: ${pocet(velkych, "velký", "velké", "velkých")}, ostatní jako útržek. Ani tak se všechny nevejdou, řada se posouvá."
                 else -> "Teď: ${pocet(velkych, "velký", "velké", "velkých")}, ostatní jako útržek s ikonou. Na kterém stojíš, ten se zvětší."
             }, zmen = { zmen { it.copy(utrzky = !it.utrzky) } }) { zmen { it.copy(utrzky = !it.utrzky) } },
             Radek("Vrátit výchozí vzhled") { volby.podoba = Podoba(); kresli(); rekni("Vzhled je zase výchozí") })

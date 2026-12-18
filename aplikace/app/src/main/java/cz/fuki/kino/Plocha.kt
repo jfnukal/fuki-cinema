@@ -73,7 +73,7 @@ class Plocha : Activity() {
     /** Od kterého lístku začíná řada velkých. Ostatní jsou útržky, viz [Podoba.velkych]. */
     private var odVelkych = 0
     /** Sklo pod lístky. Odstín má z Nastavení → Vzhled plochy. */
-    private lateinit var pruh: View
+    internal lateinit var pruh: HorizontalScrollView
     private var otevrena = 0L
     /** Číslo samočinného otevření po zapnutí, které má plocha potvrdit. 0 = otevřel ji člověk. */
     private var pokus = 0L
@@ -293,8 +293,18 @@ class Plocha : Activity() {
             val sirka = v.px(if (maly) p.utrzek else p.sirka)
             if (l.maly != maly || l.layoutParams.width != sirka) { l.maly = maly; l.layoutParams = l.layoutParams.apply { width = sirka }; zmena = true }
         }
-        // Po přeskládání se pruh posune tak, aby vybraný lístek zůstal vidět celý.
-        if (zmena) listky.getChildAt(vybrany)?.let { l -> l.post { l.requestRectangleOnScreen(android.graphics.Rect(0, 0, l.width, l.height), true) } }
+        // Hodně velkých lístků se nevejde ani takhle a pruh se posouvá. Kam, se dá spočítat až po rozložení nových
+        // šířek: dřív by se počítalo se starými a vybraný lístek by mohl zůstat napůl za okrajem.
+        if (zmena) listky.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
+            override fun onLayoutChange(x: View, l: Int, t: Int, r: Int, b: Int, sl: Int, st: Int, sr: Int, sb: Int) {
+                listky.removeOnLayoutChangeListener(this)
+                val listek = listky.getChildAt(vybrany) ?: return
+                // Okraj pruhu zůstává vidět i vedle vybraného lístku: vyčnívá do něj útržek a záře.
+                val odkud = listek.left - listky.paddingLeft
+                val kam = listek.right + listky.paddingRight
+                pruh.scrollTo(when { odkud < pruh.scrollX -> odkud; kam > pruh.scrollX + pruh.width -> kam - pruh.width; else -> pruh.scrollX }, 0)
+            }
+        })
     }
 
     /** Podle toho, co je vybrané, se mění strana, popis i pozadí. */

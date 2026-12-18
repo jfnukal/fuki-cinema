@@ -189,6 +189,14 @@ class PlochaDataTest {
             if (k < n) assertTrue("$v $n: o jeden velký víc už se nevejde", sirka + q.sirka - q.utrzek > Podoba.MISTO - 68)
         }
         assertEquals("malých lístků se vejde víc celých", 6, p.copy(velikost = 0).velkych(6))
+        // Kontrola GPT u #41: jedenáct a dvanáct velkých lístků se nevejde ani se dvěma celými. Pak se řada posouvá a ví se to.
+        p.copy(velikost = 2).let { v ->
+            assertEquals(listOf(2, 2), listOf(11, 12).map { v.velkych(it) })
+            assertEquals(listOf(1768, 1891), listOf(11, 12).map { v.rada(it, 2) })
+            assertEquals(listOf(true, false, false), listOf(10, 11, 12).map { v.vejdouSe(it) })
+        }
+        for (v in 0..1) for (n in 1..12) assertTrue("$v $n", p.copy(velikost = v).vejdouSe(n))
+        assertFalse("bez útržků se devět středních nevejde", p.copy(utrzky = false).vejdouSe(9)); assertTrue(p.copy(utrzky = false).vejdouSe(5))
         assertEquals("bez útržků jsou velké všechny", 12, p.copy(utrzky = false).velkych(12))
 
         // Řada tří velkých mezi devíti: posune se, až když vybraný vyjede ven.

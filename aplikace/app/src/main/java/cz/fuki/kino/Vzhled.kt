@@ -48,25 +48,28 @@ class Vzhled(private val c: Context) {
     }
 
     /**
-     * Zmenšený kus plochy pro Nastavení → Vzhled plochy: pruh se třemi lístky, prostřední je vybraný. Lístky kreslí
-     * stejný kód jako na ploše, takže náhled ukazuje, co tam opravdu bude. Pod pruhem je jen barevný přechod místo
-     * videa: jak moc pruh prosvítá, ukáže přibližně.
+     * Zmenšený kus plochy pro Nastavení → Vzhled plochy. Lístky kreslí stejný kód jako na ploše, takže náhled ukazuje,
+     * co tam opravdu bude. Když jsou všechny lístky celé, jsou to první tři a prostřední je vybraný. Když jsou na ploše
+     * útržky, je to skutečný výřez kolem přechodu: poslední dva celé (druhý vybraný) a až tři útržky za nimi, jak na
+     * ploše stojí po zapnutí. Pod pruhem je jen barevný přechod místo videa: jak moc pruh prosvítá, ukáže přibližně.
      */
     fun nahled(p: Podoba, listky: List<Listek>, ikona: (Listek) -> Drawable?) = FrameLayout(c).apply {
         background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF3A4C6B.toInt(), 0xFF9A6A3A.toInt(), 0xFF1B1511.toInt())).apply { cornerRadius = 24 * u; setStroke(px(2).coerceAtLeast(1), 0x30FFFFFF) }
         clipToOutline = true
         clipChildren = false
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-        // Útržky jsou v náhledu jen tehdy, když budou i na ploše. Jinak by náhled sliboval něco, co se nestane.
-        val utrzky = p.velkych(listky.size) < listky.size
-        val ukazane = listky.take(if (utrzky) 5 else 3)
+        // Útržky jsou v náhledu jen tehdy, když budou i na ploše, a jen ty lístky, které jimi opravdu jsou.
+        val velkych = p.velkych(listky.size)
+        val utrzky = velkych < listky.size
+        val od = if (utrzky) maxOf(0, velkych - 2) else 0
+        val ukazane = listky.drop(od).take(if (utrzky) 5 else 3)
         addView(LinearLayout(context).apply {
             clipChildren = false
             clipToPadding = false
             background = sklo(38 * NAHLED, p.pruh)
             setPadding(px((34 + p.vlevo) * NAHLED), px(32 * NAHLED), px(34 * NAHLED), px(32 * NAHLED))
-            for ((i, l) in ukazane.withIndex()) addView(ListekView(context, l, ikona(l), p).apply { isFocusable = false; isClickable = false; naoko = i == minOf(1, ukazane.size - 1); maly = utrzky && i > 1 },
-                LinearLayout.LayoutParams(px((if (utrzky && i > 1) p.utrzek else p.sirka) * NAHLED), px(p.vyska * NAHLED)).apply { if (i < ukazane.size - 1) rightMargin = px(p.mezera * NAHLED) })
+            for ((i, l) in ukazane.withIndex()) addView(ListekView(context, l, ikona(l), p).apply { isFocusable = false; isClickable = false; naoko = i == minOf(1, ukazane.size - 1); maly = od + i >= velkych },
+                LinearLayout.LayoutParams(px((if (od + i >= velkych) p.utrzek else p.sirka) * NAHLED), px(p.vyska * NAHLED)).apply { if (i < ukazane.size - 1) rightMargin = px(p.mezera * NAHLED) })
         }, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = px(30) })
         addView(text(20, TLUMENA, co = "Náhled"), FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP or Gravity.START).apply { leftMargin = px(22); topMargin = px(16) })
     }

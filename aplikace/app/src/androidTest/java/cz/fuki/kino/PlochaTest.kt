@@ -1008,7 +1008,21 @@ class PlochaTest {
         klavesa(OK); assertTrue(v.podoba.utrzky); assertTrue(na { texty(o.window.decorView) }.any { "Teď: 3 velké" in it })
         assertEquals(listOf(false, false, true, true, true), nahled { n -> n.map { it.maly } }); assertEquals(listOf(false, true, false, false, false), nahled { n -> n.map { it.vybrany } })
         assertEquals(Vzhled(c).px(82 * Vzhled.NAHLED), nahled { it[2].width })
+        assertEquals("výřez kolem přechodu: poslední dva celé a útržky za nimi", devet.subList(1, 6).map { it.jmeno }, nahled { n -> n.map { it.listek.jmeno } })
         snimek("50-vzhled-utrzky")
+        // Kontrola GPT u #41: šest středních dá na ploše pět celých a jediný útržek. Náhled nesmí ukázat tři.
+        v.listky = devet.take(6)
+        klavesa(OK); klavesa(OK)
+        assertTrue(na { texty(o.window.decorView) }.any { "Teď: 5 velkých" in it })
+        assertEquals(devet.subList(3, 6).map { it.jmeno }, nahled { n -> n.map { it.listek.jmeno } })
+        assertEquals("jediný útržek je šestý lístek", listOf(false, false, true), nahled { n -> n.map { it.maly } }); assertEquals(listOf(false, true, false), nahled { n -> n.map { it.vybrany } })
+        snimek("51-vzhled-jeden-utrzek")
+        // Dvanáct velkých se nevejde ani se dvěma celými a řádek to říká.
+        v.listky = devet + (1..3).map { Listek("app", "cz.priklad.a$it", "Další $it") }
+        naRadek("Velikost lístků: střední"); klavesa(VPRAVO)
+        assertTrue(na { texty(o.window.decorView) }.any { "Teď: 2 velké" in it && "řada se posouvá" in it })
+        assertEquals(listOf(false, false, true, true, true), nahled { n -> n.map { it.maly } }); assertEquals(devet.take(5).map { it.jmeno }, nahled { n -> n.map { it.listek.jmeno } })
+        klavesa(VLEVO); assertTrue("dvanáct středních se vejde", na { texty(o.window.decorView) }.none { "řada se posouvá" in it })
         // Zpátky v hlavním nastavení náhled zmizí.
         klavesa(ZPET); assertEquals(View.GONE, na { o.nahled.visibility }); assertEquals("Vzhled plochy: natržený a záře", vyber(o))
         na { o.finish() }
@@ -1090,6 +1104,33 @@ class PlochaTest {
         p = otevri()
         cekej("lístky se nenakreslily") { l { it.size } == 9 }
         assertEquals(List(9) { false }, mali()); assertEquals(List(9) { velky }, l { x -> x.map { it.width } })
+        na { p.finish() }
+    }
+
+    /** Kontrola GPT u #41: jedenáct a dvanáct velkých lístků se nevejde ani se dvěma celými. Řada se posouvá a vybraný musí být vždycky celý vidět. */
+    @Test fun dvanactVelkychListkuSePosouva() {
+        videa()
+        val v = Volby(c); v.domaZna = true
+        val dvanact = devet + (1..3).map { Listek("app", "cz.priklad.a$it", "Další $it") }
+        v.listky = dvanact
+        v.podoba = Podoba(velikost = 2)
+        assertEquals(2, v.podoba.velkych(12)); assertFalse(v.podoba.vejdouSe(12))
+        val p = otevri()
+        fun <T> l(f: (List<ListekView>) -> T) = na { f(listkyV(p.window.decorView)) }
+        val velky = Vzhled(c).px(316)
+        cekej("lístky se nenakreslily") { l { it.size } == 12 }
+        assertEquals("Plex", vybrane(p))
+        assertEquals("na začátku je konec řady za okrajem pruhu", true, l { x -> x[11].right > p.pruh.scrollX + p.pruh.width })
+        // Celý vidět = velký, se dvěma celými v řadě a mezi skutečnými okraji posuvného pruhu.
+        fun celyVidet(i: Int) = l { x -> !x[i].maly && x[i].width == velky && x.count { !it.maly } == 2 && x[i].left >= p.pruh.scrollX && x[i].right <= p.pruh.scrollX + p.pruh.width }
+        assertTrue(celyVidet(0))
+        for (i in 1..11) { klavesa(KeyEvent.KEYCODE_DPAD_RIGHT); assertEquals(dvanact[i].jmeno, vybrane(p)); cekej("cestou doprava není lístek ${i + 1} celý vidět") { celyVidet(i) } }
+        assertTrue("řada se opravdu posunula", na { p.pruh.scrollX } > 0)
+        assertEquals("a je na konci", true, l { x -> x[11].right + Vzhled(c).px(34) == p.pruh.scrollX + p.pruh.width })
+        snimek("52-dvanact-konec")
+        for (i in 10 downTo 0) { klavesa(KeyEvent.KEYCODE_DPAD_LEFT); assertEquals(dvanact[i].jmeno, vybrane(p)); cekej("cestou zpátky není lístek ${i + 1} celý vidět") { celyVidet(i) } }
+        cekej("řada se nevrátila na začátek") { na { p.pruh.scrollX } == 0 }
+        snimek("53-dvanact-zacatek")
         na { p.finish() }
     }
 

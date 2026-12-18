@@ -85,9 +85,14 @@ data class Podoba(val vyber: Int = NATRZENY_ZARE, val zare: Int = 50, val tlumit
      */
     fun velkych(pocet: Int): Int {
         if (!utrzky) return pocet
-        fun vsechny(k: Int) = k * sirka + (pocet - k) * utrzek + (pocet - 1) * mezera
-        return (pocet downTo 2).firstOrNull { vsechny(it) <= MISTO - 68 } ?: minOf(2, pocet)
+        return (pocet downTo 2).firstOrNull { rada(pocet, it) <= MISTO - 68 } ?: minOf(2, pocet)
     }
+
+    /** Jak široká je řada [pocet] lístků, z nichž je [velkych] celých a ostatní útržky. */
+    fun rada(pocet: Int, velkych: Int) = velkych * sirka + (pocet - velkych) * utrzek + (pocet - 1).coerceAtLeast(0) * mezera
+
+    /** Jsou všechny lístky vidět najednou? Hodně velkých lístků se nevejde ani se dvěma celými, pak se řada posouvá. */
+    fun vejdouSe(pocet: Int) = rada(pocet, velkych(pocet)) <= MISTO - 68
 
     /** Kolikrát se vybraný lístek zvětší. Natržený míň, útržek už sám vyčnívá. */
     val zvetseni get() = if (natrzeny) 1.06f else 1.09f
