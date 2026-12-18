@@ -114,7 +114,7 @@ class Vzhled(private val c: Context) {
                 m.setDataSource(cesta)
                 m.getFrameAtTime(2_000_000)?.let { b -> if (b.width <= 640) b else Bitmap.createScaledBitmap(b, 640, (640f * b.height / b.width).roundToInt().coerceAtLeast(1), true) }
             } finally { m.release() }
-        } catch (e: Exception) { null }
+        } catch (e: Exception) { android.util.Log.w("FukiKino", "snímek z videa: ${e.javaClass.simpleName} ${e.message}"); null }
 
         private val pisma = HashMap<Boolean, Typeface>()
         fun pismo(c: Context, tucne: Boolean): Typeface = pisma.getOrPut(tucne) {
