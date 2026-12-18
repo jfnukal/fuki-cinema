@@ -198,7 +198,7 @@ class Plocha : Activity() {
         tik.run()
         pravidelne.run()
         hlidejKlid()
-        casovac.postDelayed({ Pojistka.vporadku(this) }, 8_000)
+        casovac.postDelayed({ Pojistka.vporadku(this); PoZapnuti.povedloSe(this) }, 8_000)
     }
 
     /** Tlačítko Domů: návrat z filmu nechá výběr tam, kde byl. Teprve na otevřené ploše skočí na začátek. */
@@ -221,6 +221,7 @@ class Plocha : Activity() {
         klid(false)
         // Kdo plochu v klidu opustil, tomu nespadla. Jinak by tři rychlá otevření vypadala jako tři pády.
         Pojistka.vporadku(this)
+        PoZapnuti.povedloSe(this)
     }
     override fun onDestroy() { super.onDestroy(); prace.shutdownNow(); hledani.shutdownNow(); if (::obrazky.isInitialized) obrazky.konec() }
 
