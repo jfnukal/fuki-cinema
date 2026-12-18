@@ -146,6 +146,16 @@ class TvTest {
         // Nález GPT k #36: neúplný program není pauza ve vysílání. Chybí v něm i stanice, které vysílají pořád.
         assertFalse(Tv.nevysila(program("CH_2"), art)); assertFalse(Tv.nevysila(program("CH_4", "CH_2", "CH_1"), art))
         for (s in Tv.VSECHNY.filter { !it.prestavky }) { assertFalse("${s.jmeno} vysílá pořád", Tv.nevysila(program("CH_2"), s)); assertFalse(Tv.nevysila(cely - s.id, s)) }
+        // Druhý nález GPT k #36: čtyři stálé stanice a žádná ze dvou, které se střídají. Jedna z nich vysílat musí,
+        // takže program je děravý a šipky nesmí přeskočit ani jednu.
+        val bezObou = program("CH_4", "CH_2", "CH_1", "CH_24")
+        assertFalse(Tv.nevysila(bezObou, art)); assertFalse(Tv.nevysila(bezObou, decko))
+        for (z in listOf("CH_5", "CH_6")) for (krok in listOf(1, -1))
+            assertEquals("z hrajícího $z tam a zpátky", z, Tv.vedle(Tv.VSECHNY, Tv.vedle(Tv.VSECHNY, z, krok) { Tv.nevysila(bezObou, it) }.id, -krok) { Tv.nevysila(bezObou, it) }.id)
+        // Totéž z odpovědi ČT: Déčko vysílá, ale přišlo bez názvu pořadu, a rozbor jeho řádek vynechal.
+        val deravy = Tv.rozborProgramu(this.program(*listOf("CH_4", "CH_2", "CH_1", "CH_24").map { """{"current":${porad(it, "x", "Pořad", iso(9, 0), iso(10, 0))}}""" }.toTypedArray(),
+            """{"current":${porad("CH_5", "ČT :D", "   ", iso(9, 0), iso(10, 0))}}""")).associateBy { it.stanice.id }
+        assertEquals(setOf("CH_4", "CH_2", "CH_1", "CH_24"), deravy.keys); assertFalse(Tv.nevysila(deravy, decko)); assertFalse(Tv.nevysila(deravy, art))
         assertFalse("přenos, který skončil naladěný, se takhle neoznačuje", Tv.nevysila(cely, Tv.Stanice("CH_29", "ČT sport Plus", true)))
         assertFalse("stanice odjinud, o které program ČT nic neví", Tv.nevysila(cely, Tv.Stanice("JINA", "Jiná stanice")))
         assertEquals(listOf("CH_4" to "ČT sport", "CH_2" to "ČT2", "CH_1" to "ČT1", "CH_24" to "ČT24", "CH_5" to "ČT :D", "CH_6" to "ČT art"), Tv.VSECHNY.map { it.id to it.jmeno })

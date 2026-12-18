@@ -226,10 +226,12 @@ internal object Tv {
 
     /**
      * Stanice teď nevysílá (ČT :D v noci, ČT art přes den). Tvrdí se to jen o stanici, která přestávky opravdu mívá,
-     * a jen když je program celý: jsou v něm všechny stanice, které vysílají pořád. Chybějící řádek v neúplném
-     * programu není pauza ve vysílání, jen se o stanici nic neví. Jestli program není starý, hlídá ten, kdo se ptá.
+     * a jen když je program celý: jsou v něm všechny stanice, které vysílají pořád, a aspoň jedna z těch, které se
+     * střídají. ČT :D a ČT art se dělí o den, takže když chybí obě, program je děravý a neví se o žádné z nich.
+     * Chybějící řádek v neúplném programu není pauza ve vysílání. Jestli program není starý, hlídá ten, kdo se ptá.
      */
-    fun nevysila(program: Map<String, Radek>, s: Stanice) = s.prestavky && s.id !in program && VSECHNY.all { it.prestavky || it.id in program }
+    fun nevysila(program: Map<String, Radek>, s: Stanice) = s.prestavky && s.id !in program &&
+        VSECHNY.all { it.prestavky || it.id in program } && VSECHNY.any { it.prestavky && it.id in program }
 
     /**
      * Sousední stanice v seznamu, za poslední zase první. Stanice, která v seznamu není, se bere jako první.
