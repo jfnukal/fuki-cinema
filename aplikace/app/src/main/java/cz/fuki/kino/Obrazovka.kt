@@ -24,7 +24,8 @@ import android.widget.TextView
 class Obrazovka : Activity() {
     /** [zmen] dostane −1 nebo +1 od šipek. [dal] = řádek otevírá další obrazovku. */
     private class Radek(val popis: String, val hodnota: () -> String = { "" }, val podpis: String = "", val zmen: ((Int) -> Unit)? = null, val dal: Boolean = false, val ok: () -> Unit = {})
-    private class Stranka(var nadpis: String, var co: String, val radky: () -> List<Radek>) { var misto = 0 }
+    /** [nahled] = vlevo pod popisem je zmenšený kus plochy, který ukazuje vzhled lístků. */
+    private class Stranka(var nadpis: String, var co: String, val nahled: Boolean = false, val radky: () -> List<Radek>) { var misto = 0 }
 
     private lateinit var v: Vzhled
     private lateinit var volby: Volby
@@ -33,6 +34,9 @@ class Obrazovka : Activity() {
     private lateinit var stav: TextView
     private lateinit var zprava: TextView
     private lateinit var seznam: LinearLayout
+    /** Kus plochy na stránce Vzhled plochy. Jinde je schovaný. */
+    internal lateinit var nahled: android.widget.FrameLayout
+    private var ukazanyNahled: Podoba? = null
     private lateinit var posuv: ScrollView
     private val cesta = ArrayList<Stranka>()
     private val tady get() = cesta.last()
@@ -68,6 +72,7 @@ class Obrazovka : Activity() {
         co = v.text(30, Vzhled.TLUMENA).apply { setLineSpacing(0f, 1.3f) }
         zprava = v.text(30, Vzhled.JANTAR).apply { setLineSpacing(0f, 1.3f) }
         stav = v.text(24, Vzhled.TLUMENA).apply { setLineSpacing(0f, 1.45f) }
+        nahled = android.widget.FrameLayout(this).apply { visibility = View.GONE; clipChildren = false }
         seznam = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, v.px(70), 0, v.px(70)) }
         posuv = ScrollView(this).apply { isVerticalScrollBarEnabled = false; isFocusable = false; isFillViewport = true; addView(LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL; addView(seznam, MATCH_PARENT, WRAP_CONTENT) }) }
         setContentView(LinearLayout(this).apply {
@@ -76,7 +81,7 @@ class Obrazovka : Activity() {
             addView(LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER_VERTICAL
-                for ((i, t) in listOf(nadpis, co, zprava, stav).withIndex()) addView(t, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = v.px(listOf(0, 24, 30, 46)[i]) })
+                for ((i, t) in listOf(nadpis, co, nahled, zprava, stav).withIndex()) addView(t, LinearLayout.LayoutParams(MATCH_PARENT, if (t === nahled) v.px(250) else WRAP_CONTENT).apply { topMargin = v.px(listOf(0, 24, 36, 30, 46)[i]) })
             }, LinearLayout.LayoutParams(v.px(600), MATCH_PARENT).apply { rightMargin = v.px(90) })
             addView(posuv, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
         })
@@ -98,6 +103,7 @@ class Obrazovka : Activity() {
         vyber("Zhasnout obraz", ZHASNOUT, { "po $it min" }, { volby.zhasnout }, "Černo a tlumené hodiny, video se zastaví") { volby.zhasnout = it },
         Radek("Filmy z Plexu", { if (volby.plexKlic.isEmpty()) "nepřipojeno" else pocet(volby.rady.size, "řada", "řady", "řad") }, dal = true) { otevri(filmy.stranka); nactiKnihovny() },
         Radek("Lístky na ploše", { pocet(Spousteni.listky(this).size, "lístek", "lístky", "lístků") }, dal = true) { otevri(listky.stranka) },
+        Radek("Vzhled plochy", { Podoba.VYBER.first { it.first == volby.podoba.vyber }.second }, dal = true) { otevri(vzhled()) },
         Radek("Pozadí", { if (volby.vlastni.isEmpty()) "" else "s vlastními videi" }, dal = true) { otevri(pozadi()) },
         Radek("Počasí a kalendář", { volby.mesto.substringBefore(',') }, dal = true) { otevri(pocasi()) },
         Radek("Připojení a systém", { "verze ${BuildConfig.VERSION_NAME}" }, dal = true) { otevri(system()) },
@@ -165,6 +171,22 @@ class Obrazovka : Activity() {
             .filter { it.druh to it.cil !in je && it.jmeno.isNotEmpty() }
             .map { l -> Radek(l.jmeno, { when (l.druh) { "hdmi" -> "vstup"; "vse" -> "všechny aplikace"; "nastaveni" -> "tohle nastavení"; "doma" -> "vzkazy, nákup a myčka z domácího panelu"; "tv" -> "živě ČT sport a ČT2"; else -> "" } }) { pridejListek(l).let { proc -> zpet(); rekni(proc) } } }
             .ifEmpty { listOf(Radek("Všechno už na ploše je") { zpet() }) }
+    }
+
+    /** Vzhled lístků. Každá změna se hned uloží a náhled vlevo ji ukáže, na plochu se kvůli tomu chodit nemusí. */
+    private fun vzhled() = Stranka("Vzhled plochy", "Změnu uvidíš hned v náhledu, dřív než se vrátíš na plochu.", nahled = true) {
+        fun zmen(f: (Podoba) -> Podoba) { volby.podoba = f(volby.podoba); rekni("") }
+        val zar = { o: Int -> volby.podoba.let { p ->
+            if (p.vyber == Podoba.NATRZENY) rekni("Záři má jen volba „natržený a záře“ a „rámeček a záře“")
+            else Podoba.ZARE.let { z -> zmen { it.copy(zare = z[((z.indexOf(p.zare).coerceAtLeast(0) + o) % z.size + z.size) % z.size]) } }
+        } }
+        listOf(
+            vyber("Vybraný lístek", Podoba.VYBER, { "" }, { volby.podoba.vyber }, "Jak poznáš, na kterém stojíš") { v -> zmen { it.copy(vyber = v) } },
+            Radek("Síla záře", { volby.podoba.let { if (it.vyber == Podoba.NATRZENY) "bez záře" else "‹  ${it.zare} %  ›" } }, "Světlo kolem vybraného lístku", zmen = zar) { zar(1) },
+            Radek("Ostatní lístky", { if (volby.podoba.tlumit) "‹  ztlumit  ›" else "‹  nechat svítit  ›" }, "Lístky, na kterých zrovna nestojíš", zmen = { zmen { it.copy(tlumit = !it.tlumit) } }) { zmen { it.copy(tlumit = !it.tlumit) } },
+            vyber("Pruh pod lístky", Podoba.PRUH.mapIndexed { i, t -> i to t }, { "" }, { volby.podoba.pruh }, "Sklo kolem lístků. Za ním hraje video.") { v -> zmen { it.copy(pruh = v) } },
+            vyber("Velikost lístků", Podoba.VELIKOST.mapIndexed { i, t -> i to t.first }, { "" }, { volby.podoba.velikost }) { v -> zmen { it.copy(velikost = v) } },
+            Radek("Vrátit výchozí vzhled") { volby.podoba = Podoba(); rekni("Vzhled je zase výchozí") })
     }
 
     private fun pozadi() = Stranka("Pozadí", "Co hraje za lístky.") { listOf(
@@ -374,9 +396,20 @@ class Obrazovka : Activity() {
         for ((i, r) in s.radky().withIndex()) seznam.addView(RadekView(r, i), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = v.px(12) })
         s.misto = misto.coerceIn(0, seznam.childCount - 1)
         seznam.getChildAt(s.misto).requestFocusFromTouch()
+        kresliNahled()
     }
 
-    private fun obnovHodnoty() { for (i in 0 until seznam.childCount) (seznam.getChildAt(i) as RadekView).obnov() }
+    private fun obnovHodnoty() { for (i in 0 until seznam.childCount) (seznam.getChildAt(i) as RadekView).obnov(); kresliNahled() }
+
+    /** Náhled se staví znovu jen po změně vzhledu, ne při každém obnovení hodnot. */
+    private fun kresliNahled() {
+        val p = volby.podoba.takeIf { tady.nahled }
+        nahled.visibility = if (p == null) View.GONE else View.VISIBLE
+        if (p == ukazanyNahled) return
+        ukazanyNahled = p
+        nahled.removeAllViews()
+        if (p != null) nahled.addView(v.nahled(p, Spousteni.listky(this)) { l -> if (l.druh == "app") try { packageManager.getApplicationIcon(l.cil) } catch (e: android.content.pm.PackageManager.NameNotFoundException) { null } else null })
+    }
 
     private fun otevri(s: Stranka) { s.misto = 0; cesta += s; rekni(""); kresli() }
     private fun zpet() { if (cesta.size > 1) { cesta.removeAt(cesta.size - 1); rekni(""); kresli() } }

@@ -156,6 +156,23 @@ class PlochaDataTest {
         assertEquals(emptyList<Plex.Knihovna>(), Plex.prectiKnihovny(JSONObject("""{"MediaContainer":{}}""")))
     }
 
+    /** Fuki 18. 12.: vybraný lístek natržený se slabou září místo silného rámečku, a nastavení, kde je výsledek hned vidět. */
+    @Test fun podobaListku() {
+        val p = Podoba()
+        assertEquals("výchozí je natržený lístek se slabou září, ostatní ztlumené", Podoba(Podoba.NATRZENY_ZARE, 50, true, 0, 1), p)
+        assertEquals("střední lístek je stejně velký jako dřív", Triple(276, 155, 26), Triple(p.sirka, p.vyska, p.mezera))
+        assertEquals("natržený útržek potřebuje vlevo místo, rámeček ne", 16 to 0, p.vlevo to p.copy(vyber = Podoba.RAMECEK).vlevo)
+        assertTrue(p.natrzeny); assertEquals(0.5f, p.sila, 0.001f); assertEquals(1.06f, p.zvetseni, 0.001f)
+        assertEquals("natržený bez záře nesvítí, ať je síla jakákoli", 0f, p.copy(vyber = Podoba.NATRZENY, zare = 100).sila, 0.001f)
+        p.copy(vyber = Podoba.RAMECEK, zare = 75).let { assertFalse(it.natrzeny); assertEquals(0.75f, it.sila, 0.001f); assertEquals("rámeček se zvětšuje jako dřív", 1.09f, it.zvetseni, 0.001f) }
+        assertEquals(listOf(236 to 132, 276 to 155, 316 to 177), Podoba.VELIKOST.indices.map { p.copy(velikost = it).let { v -> v.sirka to v.vyska } })
+        assertEquals("všechny tři způsoby výběru se nabízejí, každý jednou", setOf(Podoba.RAMECEK, Podoba.NATRZENY, Podoba.NATRZENY_ZARE), Podoba.VYBER.map { it.first }.toSet())
+        assertEquals(4, Podoba.PRUH.size); assertTrue(p.zare in Podoba.ZARE)
+        // Nesmysl v paměti projektoru plochu neshodí.
+        assertEquals(Podoba(Podoba.NATRZENY_ZARE, 100, false, 0, 1), Podoba.platna(9, 400, false, -1, 7))
+        assertEquals(Podoba(Podoba.RAMECEK, 0, true, 3, 2), Podoba.platna(Podoba.RAMECEK, -5, true, 3, 2))
+    }
+
     /** Kontrola GPT u #39: telefon uměl poslat dva lístky na stejný vstup HDMI, ovladač ho přitom přeskočí. */
     @Test fun novaDvojiceNaJednomVstupuHdmi() {
         val xbox = Listek("hdmi", "3", "Xbox", "xbox"); val jedna = Listek("hdmi", "1", "HDMI 1", "hdmi1"); val plex = Listek("app", "com.plexapp.android", "Plex", "plex")

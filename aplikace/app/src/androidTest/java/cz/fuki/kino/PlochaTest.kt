@@ -957,6 +957,82 @@ class PlochaTest {
         na { o.finish() }
     }
 
+    private fun listkyV(v: View): List<ListekView> = if (v is ListekView) listOf(v) else if (v is ViewGroup) (0 until v.childCount).flatMap { listkyV(v.getChildAt(it)) } else emptyList()
+
+    /** Fuki 18. 12.: „nastavení vizuál a tam udělat náhled… a v náhledu hned vidět, jak to bude vypadat. Ať nezkouším naslepo.“ */
+    @Test fun vzhledPlochySNahledem() {
+        val v = Volby(c); v.domaZna = true
+        val o = spust(Obrazovka::class.java)
+        fun naRadek(zacatek: String) = naRadek(o, zacatek)
+        fun <T> nahled(f: (List<ListekView>) -> T) = na { f(listkyV(o.nahled)) }
+        val VPRAVO = KeyEvent.KEYCODE_DPAD_RIGHT; val VLEVO = KeyEvent.KEYCODE_DPAD_LEFT
+        assertEquals("mimo stránku vzhledu náhled není", View.GONE, na { o.nahled.visibility })
+        naRadek("Vzhled plochy: natržený a záře"); klavesa(OK)
+        assertEquals(Podoba(), v.podoba)
+        assertEquals(View.VISIBLE, na { o.nahled.visibility })
+        // Tři lístky z plochy, prostřední vybraný a natržený, krajní ztlumené.
+        assertEquals(Spousteni.listky(c).take(3).map { it.jmeno }, nahled { n -> n.map { it.listek.jmeno } })
+        assertEquals(listOf(false, true, false), nahled { n -> n.map { it.vybrany } })
+        assertEquals(listOf(ListekView.TLUMENY, 1f, ListekView.TLUMENY), nahled { n -> n.map { it.alpha } })
+        assertEquals(listOf(1f, 1.06f, 1f), nahled { n -> n.map { it.scaleX } })
+        assertEquals("náhled je poloviční", Vzhled(c).px(276 * Vzhled.NAHLED), nahled { it[0].width })
+        assertTrue("náhled se neovládá", nahled { n -> n.none { it.isFocusable } })
+        snimek("40-vzhled")
+        // Každá změna se hned uloží a náhled ji převezme.
+        naRadek("Vybraný lístek"); assertEquals("Vybraný lístek: natržený a záře", vyber(o)); klavesa(VPRAVO)
+        assertEquals(Podoba.NATRZENY, v.podoba.vyber); assertEquals(Podoba.NATRZENY, nahled { it[1].podoba.vyber })
+        naRadek("Síla záře"); assertEquals("Síla záře: bez záře", vyber(o)); klavesa(VPRAVO)
+        assertEquals("bez záře není co měnit", 50, v.podoba.zare); assertTrue(na { texty(o.window.decorView) }.any { "Záři má jen" in it })
+        snimek("41-vzhled-bez-zare")
+        naRadek("Vybraný lístek"); klavesa(VPRAVO)
+        assertTrue("stará hláška po další změně zmizí", na { texty(o.window.decorView) }.none { "Záři má jen" in it })
+        assertEquals(Podoba.RAMECEK, v.podoba.vyber); assertEquals("rámeček se zvětší víc", 1.09f, nahled { it[1].scaleX }, 0.001f)
+        naRadek("Síla záře: 50 %"); klavesa(VPRAVO); assertEquals(75, v.podoba.zare); repeat(3) { klavesa(VLEVO) }; assertEquals(0, v.podoba.zare)
+        klavesa(VLEVO); assertEquals("dokola", 100, v.podoba.zare); assertEquals(100, nahled { it[1].podoba.zare })
+        snimek("42-vzhled-ramecek")
+        naRadek("Ostatní lístky: ztlumit"); klavesa(OK)
+        assertFalse(v.podoba.tlumit); assertEquals(listOf(1f, 1f, 1f), nahled { n -> n.map { it.alpha } }); assertEquals("Ostatní lístky: nechat svítit", vyber(o))
+        naRadek("Pruh pod lístky: tmavý"); klavesa(VPRAVO); klavesa(VPRAVO); assertEquals(2, v.podoba.pruh); assertEquals("Pruh pod lístky: světlý", vyber(o))
+        naRadek("Velikost lístků: střední"); klavesa(VPRAVO)
+        assertEquals(2, v.podoba.velikost); assertEquals(Vzhled(c).px(316 * Vzhled.NAHLED), nahled { it[0].width })
+        naRadek("Vybraný lístek"); klavesa(VPRAVO); assertEquals(Podoba.NATRZENY_ZARE, v.podoba.vyber)
+        snimek("43-vzhled-svetly-velke")
+        naRadek("Velikost lístků: velké"); klavesa(VLEVO); klavesa(VLEVO); assertEquals(0, v.podoba.velikost); assertEquals(Vzhled(c).px(236 * Vzhled.NAHLED), nahled { it[0].width })
+        naRadek("Vrátit výchozí vzhled"); klavesa(OK)
+        assertEquals(Podoba(), v.podoba); assertEquals(Podoba(), nahled { it[1].podoba }); assertTrue(na { texty(o.window.decorView) }.any { "zase výchozí" in it })
+        // Zpátky v hlavním nastavení náhled zmizí.
+        klavesa(ZPET); assertEquals(View.GONE, na { o.nahled.visibility }); assertEquals("Vzhled plochy: natržený a záře", vyber(o))
+        na { o.finish() }
+    }
+
+    /** Plocha se řídí tím, co je v nastavení vzhledu: velikost lístků, pruh, ztlumení a natržený vybraný lístek. */
+    @Test fun vzhledNaPlose() {
+        videa()
+        val v = Volby(c)
+        var p = otevri()
+        fun <T> l(f: (List<ListekView>) -> T) = na { f(listkyV(p.window.decorView)) }
+        cekej("lístky se nenakreslily") { l { it.size } >= 4 }
+        assertEquals("Plex", vybrane(p))
+        assertEquals(Vzhled(c).px(276) to Vzhled(c).px(155), l { it[0].width to it[0].height })
+        cekej("vybraný lístek se nezvětšil") { l { it[0].scaleX } > 1.05f }
+        assertEquals(1.06f, l { it[0].scaleX }, 0.001f); assertEquals(1f, l { it[0].alpha }, 0.001f)
+        assertEquals("ostatní jsou ztlumené", ListekView.TLUMENY, l { it[1].alpha }, 0.001f)
+        snimek("44-plocha-natrzeny")
+        klavesa(KeyEvent.KEYCODE_DPAD_RIGHT)
+        assertEquals(ListekView.TLUMENY, l { it[0].alpha }, 0.001f); assertEquals(1f, l { it[1].alpha }, 0.001f); assertEquals(1f, l { it[0].scaleX }, 0.001f)
+        snimek("45-plocha-druhy")
+        na { p.finish() }
+        // Jiný vzhled: velké lístky, světlý pruh, rámeček, nic se netlumí.
+        v.podoba = Podoba(Podoba.RAMECEK, 75, false, 2, 2)
+        p = otevri()
+        cekej("lístky se nenakreslily") { l { it.size } >= 4 }
+        assertEquals(Vzhled(c).px(316) to Vzhled(c).px(177), l { it[0].width to it[0].height })
+        cekej("vybraný lístek se nezvětšil") { l { it[0].scaleX } > 1.05f }
+        assertEquals(1.09f, l { it[0].scaleX }, 0.001f); assertEquals(1f, l { it[1].alpha }, 0.001f)
+        snimek("46-plocha-ramecek-velke")
+        na { p.finish() }
+    }
+
     /**
      * Fuki 18. 12.: lístek Xbox měl napevno HDMI 3 a jeho Xbox je na HDMI 1. Vstup jde teď změnit přímo u lístku,
      * šipkami vlevo a vpravo mezi HDMI 1 až 3 (víc jich projektor nemá). Jméno a obrázek lístku zůstávají.

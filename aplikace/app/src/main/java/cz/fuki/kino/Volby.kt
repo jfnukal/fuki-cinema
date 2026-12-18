@@ -59,6 +59,41 @@ data class Listek(val druh: String, val cil: String, val jmeno: String, val obra
     }
 }
 
+/**
+ * Jak vypadají lístky na ploše (Nastavení → Vzhled plochy). Míry jsou v bodech plátna 1920 × 1080.
+ * [vyber]: jak se pozná vybraný lístek, viz [VYBER]. [zare]: síla světla kolem něj v procentech. [tlumit]: ostatní
+ * lístky ztmavnou. [pruh]: sklo pod lístky, viz [PRUH]. [velikost]: viz [VELIKOST].
+ */
+data class Podoba(val vyber: Int = NATRZENY_ZARE, val zare: Int = 50, val tlumit: Boolean = true, val pruh: Int = 0, val velikost: Int = 1) {
+    /** Vybraný lístek má utržený a pootočený útržek. Jinak má jantarový rámeček jako dřív. */
+    val natrzeny get() = vyber != RAMECEK
+    /** Síla záře od 0 do 1. Natržený lístek bez záře ji nemá, ať je nastavená jakkoli. */
+    val sila get() = if (vyber == NATRZENY) 0f else zare / 100f
+    val sirka get() = VELIKOST[velikost].second
+    val vyska get() = sirka * 9 / 16
+    /** Mezera mezi lístky roste s nimi. */
+    val mezera get() = sirka * 26 / 276
+    /** O kolik víc místa je v pruhu vlevo od prvního lístku: utržený útržek vyčnívá doleva a nesmí se o okraj pruhu uříznout. */
+    val vlevo get() = if (natrzeny) 16 else 0
+    /** Kolikrát se vybraný lístek zvětší. Natržený míň, útržek už sám vyčnívá. */
+    val zvetseni get() = if (natrzeny) 1.06f else 1.09f
+
+    companion object {
+        const val RAMECEK = 0
+        const val NATRZENY = 1
+        const val NATRZENY_ZARE = 2
+        val VYBER = listOf(NATRZENY_ZARE to "natržený a záře", NATRZENY to "natržený", RAMECEK to "rámeček a záře")
+        val ZARE = listOf(0, 25, 50, 75, 100)
+        val PRUH = listOf("tmavý", "střední", "světlý", "žádný")
+        val VELIKOST = listOf("malé" to 236, "střední" to 276, "velké" to 316)
+
+        /** Co v paměti projektoru nedává smysl, nahradí výchozí hodnota. */
+        fun platna(vyber: Int, zare: Int, tlumit: Boolean, pruh: Int, velikost: Int) = Podoba().let { v ->
+            Podoba(if (VYBER.any { it.first == vyber }) vyber else v.vyber, zare.coerceIn(0, 100), tlumit, if (pruh in PRUH.indices) pruh else v.pruh, if (velikost in VELIKOST.indices) velikost else v.velikost)
+        }
+    }
+}
+
 /** Jedna řada filmů na ploše. [druh]: rozkoukane, nove, stihnu (viz [Stihnu]), knihovna ([klic] = číslo knihovny v Plexu). */
 data class Rada(val druh: String, val klic: String, val jmeno: String) {
     fun json(): JSONObject = JSONObject().put("druh", druh).put("klic", klic).put("jmeno", jmeno)
@@ -88,6 +123,11 @@ class Volby(c: Context) {
     var listky: List<Listek>
         get() = try { Listek.seznam(JSONArray(p.getString("listky", "[]"))) } catch (e: JSONException) { emptyList() }
         set(v) = p.edit().putString("listky", JSONArray(v.map { it.json() }).toString()).apply()
+
+    /** Vzhled lístků na ploše. */
+    var podoba: Podoba
+        get() = Podoba().let { v -> Podoba.platna(p.getInt("vzhledVyber", v.vyber), p.getInt("vzhledZare", v.zare), p.getBoolean("vzhledTlumit", v.tlumit), p.getInt("vzhledPruh", v.pruh), p.getInt("vzhledVelikost", v.velikost)) }
+        set(v) = p.edit().putInt("vzhledVyber", v.vyber).putInt("vzhledZare", v.zare).putBoolean("vzhledTlumit", v.tlumit).putInt("vzhledPruh", v.pruh).putInt("vzhledVelikost", v.velikost).apply()
 
     /** Které řady z Plexu se ukazují a v jakém pořadí. */
     var rady: List<Rada>

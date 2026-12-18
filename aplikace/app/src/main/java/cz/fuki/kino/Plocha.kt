@@ -69,7 +69,9 @@ class Plocha : Activity() {
     private var strana = 0
     internal var vKlidu = false
         private set
-    private var ukazaneListky: List<Listek>? = null
+    private var ukazaneListky: Pair<List<Listek>, Podoba>? = null
+    /** Sklo pod lístky. Odstín má z Nastavení → Vzhled plochy. */
+    private lateinit var pruh: View
     private var otevrena = 0L
     /** Číslo samočinného otevření po zapnutí, které má plocha potvrdit. 0 = otevřel ji člověk. */
     private var pokus = 0L
@@ -160,6 +162,7 @@ class Plocha : Activity() {
             clipToOutline = true
             addView(listky, WRAP_CONTENT, WRAP_CONTENT)
         }
+        pruh = posuv
         addView(posuv, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.BOTTOM or Gravity.START).apply { leftMargin = v.px(96); rightMargin = v.px(96); bottomMargin = v.px(92) })
         dnes = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE; background = v.sklo(28); setPadding(v.px(32), v.px(24), v.px(36), v.px(26)) }
         addView(dnes, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP or Gravity.START).apply { leftMargin = v.px(96); topMargin = v.px(64) })
@@ -251,14 +254,18 @@ class Plocha : Activity() {
 
     private fun nakresliListky() {
         val nove = Spousteni.listky(this)
-        if (nove == ukazaneListky) return
-        ukazaneListky = nove
+        // Vzhled se mění v nastavení, tedy mimo plochu. Po návratu se lístky nakreslí znovu, jen když se něco změnilo.
+        val podoba = volby.podoba
+        if (nove to podoba == ukazaneListky) return
+        ukazaneListky = nove to podoba
+        pruh.background = v.sklo(pruh = podoba.pruh)
+        listky.setPadding(v.px(34 + podoba.vlevo), v.px(32), v.px(34), v.px(32))
         listky.removeAllViews()
         for ((i, l) in nove.withIndex()) {
             val ikona = if (l.druh == "app") try { packageManager.getApplicationIcon(l.cil) } catch (e: android.content.pm.PackageManager.NameNotFoundException) { null } else null
-            listky.addView(ListekView(this, l, ikona).apply {
+            listky.addView(ListekView(this, l, ikona, podoba).apply {
                 setOnClickListener { spust(l) }
-            }, LinearLayout.LayoutParams(v.px(276), v.px(155)).apply { if (i < nove.size - 1) rightMargin = v.px(26) })
+            }, LinearLayout.LayoutParams(v.px(podoba.sirka), v.px(podoba.vyska)).apply { if (i < nove.size - 1) rightMargin = v.px(podoba.mezera) })
         }
         listky.getChildAt(0)?.requestFocusFromTouch()
     }
