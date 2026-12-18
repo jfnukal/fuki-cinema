@@ -1,0 +1,69 @@
+
+cz.fuki.kino.PlochaTest:
+Error in poPosunuZustaneVyberNaVideuIKdyzSeSeznamZmenil(cz.fuki.kino.PlochaTest):
+org.junit.ComparisonFailure: expected:<[Dest]: hraje> but was:<[Kinosal]: hraje>
+	at org.junit.Assert.assertEquals(Assert.java:117)
+	at org.junit.Assert.assertEquals(Assert.java:146)
+	at cz.fuki.kino.PlochaTest.poPosunuZustaneVyberNaVideuIKdyzSeSeznamZmenil(PlochaTest.kt:1538)
+
+Error in sedesatVideiNedrziVsechnySnimky(cz.fuki.kino.PlochaTest):
+java.lang.AssertionError: na začátku se čte jen to, co je vidět, ne všech 60: 60
+	at org.junit.Assert.fail(Assert.java:89)
+	at org.junit.Assert.assertTrue(Assert.java:42)
+	at cz.fuki.kino.PlochaTest.sedesatVideiNedrziVsechnySnimky(PlochaTest.kt:1424)
+
+Error in vymenaVideaBehemCteniHoZPlochyNevyradi(cz.fuki.kino.PlochaTest):
+java.lang.AssertionError: video při výměně nevypadne expected:<[More]> but was:<[]>
+	at org.junit.Assert.fail(Assert.java:89)
+	at org.junit.Assert.failNotEquals(Assert.java:835)
+	at org.junit.Assert.assertEquals(Assert.java:120)
+	at cz.fuki.kino.PlochaTest.vymenaVideaBehemCteniHoZPlochyNevyradi(PlochaTest.kt:1517)
+
+Error in mimoNastaveniSeSnimkyNectou(cz.fuki.kino.PlochaTest):
+java.lang.AssertionError: nastavení se nezastavilo
+	at org.junit.Assert.fail(Assert.java:89)
+	at org.junit.Assert.assertTrue(Assert.java:42)
+	at cz.fuki.kino.PlochaTest.cekej(PlochaTest.kt:96)
+	at cz.fuki.kino.PlochaTest.mimoNastaveniSeSnimkyNectou(PlochaTest.kt:1453)
+
+Error in snimekPatriPresneTomuVideu(cz.fuki.kino.PlochaTest):
+org.junit.ComparisonFailure: expected:<[modr]á> but was:<[červen]á>
+	at org.junit.Assert.assertEquals(Assert.java:117)
+	at org.junit.Assert.assertEquals(Assert.java:146)
+	at cz.fuki.kino.PlochaTest.snimekPatriPresneTomuVideu(PlochaTest.kt:1477)
+
+
+Time: 29.712
+There were 5 failures:
+1) poPosunuZustaneVyberNaVideuIKdyzSeSeznamZmenil(cz.fuki.kino.PlochaTest)
+org.junit.ComparisonFailure: expected:<[Dest]: hraje> but was:<[Kinosal]: hraje>
+	at org.junit.Assert.assertEquals(Assert.java:117)
+	at org.junit.Assert.assertEquals(Assert.java:146)
+	at cz.fuki.kino.PlochaTest.poPosunuZustaneVyberNaVideuIKdyzSeSeznamZmenil(PlochaTest.kt:1538)
+2) sedesatVideiNedrziVsechnySnimky(cz.fuki.kino.PlochaTest)
+java.lang.AssertionError: na začátku se čte jen to, co je vidět, ne všech 60: 60
+	at org.junit.Assert.fail(Assert.java:89)
+	at org.junit.Assert.assertTrue(Assert.java:42)
+	at cz.fuki.kino.PlochaTest.sedesatVideiNedrziVsechnySnimky(PlochaTest.kt:1424)
+3) vymenaVideaBehemCteniHoZPlochyNevyradi(cz.fuki.kino.PlochaTest)
+java.lang.AssertionError: video při výměně nevypadne expected:<[More]> but was:<[]>
+	at org.junit.Assert.fail(Assert.java:89)
+	at org.junit.Assert.failNotEquals(Assert.java:835)
+	at org.junit.Assert.assertEquals(Assert.java:120)
+	at cz.fuki.kino.PlochaTest.vymenaVideaBehemCteniHoZPlochyNevyradi(PlochaTest.kt:1517)
+4) mimoNastaveniSeSnimkyNectou(cz.fuki.kino.PlochaTest)
+java.lang.AssertionError: nastavení se nezastavilo
+	at org.junit.Assert.fail(Assert.java:89)
+	at org.junit.Assert.assertTrue(Assert.java:42)
+	at cz.fuki.kino.PlochaTest.cekej(PlochaTest.kt:96)
+	at cz.fuki.kino.PlochaTest.mimoNastaveniSeSnimkyNectou(PlochaTest.kt:1453)
+5) snimekPatriPresneTomuVideu(cz.fuki.kino.PlochaTest)
+org.junit.ComparisonFailure: expected:<[modr]á> but was:<[červen]á>
+	at org.junit.Assert.assertEquals(Assert.java:117)
+	at org.junit.Assert.assertEquals(Assert.java:146)
+	at cz.fuki.kino.PlochaTest.snimekPatriPresneTomuVideu(PlochaTest.kt:1477)
+
+FAILURES!!!
+Tests run: 5,  Failures: 5
+
+

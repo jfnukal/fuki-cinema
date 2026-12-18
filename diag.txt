@@ -1,0 +1,8 @@
+-rw-rw-rw- root     root      2562573 2026-12-18 22:05 Dest.mp4
+-rw-rw-rw- root     root        10324 2026-12-18 22:05 Kinosal.mp4
+-rw-rw-rw- root     root      1662117 2026-12-18 22:05 More.mp4
+-rw-rw-rw- root     root        13402 2026-12-18 22:05 Tunel.mp4
+-rw-rw-rw- root     root         8374 2026-12-18 22:05 Vesmir.mp4
+-rw-rw-rw- root     root        16918 2026-12-18 22:05 Zima.mp4
+files/videa: No such file or directory
+W/FukiKino( 2694): snímek z videa: RuntimeException setDataSource failed: status = 0x80000000
