@@ -1115,6 +1115,8 @@ class PlochaTest {
         v.listky = dvanact
         v.podoba = Podoba(velikost = 2)
         assertEquals(2, v.podoba.velkych(12)); assertFalse(v.podoba.vejdouSe(12))
+        // Čerstvý emulátor je v dotykovém režimu a první lístek by v něm o výběr hned přišel. Projektor dotyk nemá.
+        i.setInTouchMode(false)
         val p = otevri()
         fun <T> l(f: (List<ListekView>) -> T) = na { f(listkyV(p.window.decorView)) }
         val velky = Vzhled(c).px(316)
