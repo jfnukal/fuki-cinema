@@ -137,11 +137,33 @@ class TvTest {
 
     @Test fun kteraStaniceTedNevysila() {
         val art = Tv.VSECHNY.first { it.id == "CH_6" }
-        val sport = Tv.Radek(Tv.STANICE[0], Tv.Porad("Lyžování", 0, 0), null)
+        val decko = Tv.VSECHNY.first { it.id == "CH_5" }
+        fun program(vararg id: String) = id.associateWith { Tv.Radek(Tv.VSECHNY.first { s -> s.id == it }, Tv.Porad("Pořad", 0, 0), null) }
+        val cely = program("CH_4", "CH_2", "CH_1", "CH_24", "CH_5")
+        assertTrue("celý program a ČT art v něm chybí", Tv.nevysila(cely, art)); assertFalse(Tv.nevysila(cely, decko))
+        assertTrue("v noci obráceně", Tv.nevysila(program("CH_4", "CH_2", "CH_1", "CH_24", "CH_6"), decko))
         assertFalse("bez programu se netvrdí nic", Tv.nevysila(emptyMap(), art))
-        assertTrue(Tv.nevysila(mapOf("CH_4" to sport), art)); assertFalse(Tv.nevysila(mapOf("CH_4" to sport), Tv.STANICE[0]))
-        assertFalse("přenos, který skončil naladěný, se takhle neoznačuje", Tv.nevysila(mapOf("CH_4" to sport), Tv.Stanice("CH_29", "ČT sport Plus", true)))
+        // Nález GPT k #36: neúplný program není pauza ve vysílání. Chybí v něm i stanice, které vysílají pořád.
+        assertFalse(Tv.nevysila(program("CH_2"), art)); assertFalse(Tv.nevysila(program("CH_4", "CH_2", "CH_1"), art))
+        for (s in Tv.VSECHNY.filter { !it.prestavky }) { assertFalse("${s.jmeno} vysílá pořád", Tv.nevysila(program("CH_2"), s)); assertFalse(Tv.nevysila(cely - s.id, s)) }
+        assertFalse("přenos, který skončil naladěný, se takhle neoznačuje", Tv.nevysila(cely, Tv.Stanice("CH_29", "ČT sport Plus", true)))
+        assertFalse("stanice odjinud, o které program ČT nic neví", Tv.nevysila(cely, Tv.Stanice("JINA", "Jiná stanice")))
         assertEquals(listOf("CH_4" to "ČT sport", "CH_2" to "ČT2", "CH_1" to "ČT1", "CH_24" to "ČT24", "CH_5" to "ČT :D", "CH_6" to "ČT art"), Tv.VSECHNY.map { it.id to it.jmeno })
+        assertEquals("přestávky mívají jen tyhle dvě", listOf("CH_5", "CH_6"), Tv.VSECHNY.filter { it.prestavky }.map { it.id })
         assertEquals("naposledy sledovaná se najde i mezi novými", 5, Tv.kolikata("CH_6"))
+    }
+
+    @Test fun sousedniStanice() {
+        val v = Tv.VSECHNY
+        assertEquals("CH_2", Tv.vedle(v, "CH_4", 1).id); assertEquals("za poslední je první", "CH_4", Tv.vedle(v, "CH_6", 1).id); assertEquals("CH_6", Tv.vedle(v, "CH_4", -1).id)
+        assertEquals("neznámá se bere jako první", "CH_2", Tv.vedle(v, "CH_99", 1).id)
+        val bezArt = { s: Tv.Stanice -> s.id == "CH_6" }
+        assertEquals("CH_4", Tv.vedle(v, "CH_5", 1, bezArt).id); assertEquals("CH_5", Tv.vedle(v, "CH_4", -1, bezArt).id); assertEquals("CH_2", Tv.vedle(v, "CH_4", 1, bezArt).id)
+        // Nález GPT k #36: ↓ a ↑ se vrátí tam, odkud se vyšlo, ať je program jakýkoli.
+        for (mlci in listOf<(Tv.Stanice) -> Boolean>({ false }, bezArt, { it.prestavky })) for (s in v.filter { !mlci(it) })
+            assertEquals(s.id, Tv.vedle(v, Tv.vedle(v, s.id, 1, mlci).id, -1, mlci).id)
+        // Není kam přepnout: vrátí se stejná stanice a obrazovka pak vysílání nepřerušuje.
+        assertEquals("CH_2", Tv.vedle(v, "CH_2", 1) { it.id != "CH_2" }.id); assertEquals("CH_2", Tv.vedle(v, "CH_2", -1) { true }.id)
+        assertEquals("CH_4", Tv.vedle(listOf(v[0]), "CH_4", 1).id)
     }
 }

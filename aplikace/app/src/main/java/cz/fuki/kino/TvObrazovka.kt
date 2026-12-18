@@ -54,6 +54,8 @@ class TvObrazovka : Activity() {
         internal var opravaMs = 60_000L
         /** Jak často se program načítá znovu. */
         internal var programMs = 60_000L
+        /** Jak dlouho se programu věří. Starší program už o žádné stanici neříká, že nevysílá. */
+        internal var programPlatiMs = 5 * 60_000L
         /** Jak často se překreslují hodiny a průběh pořadu. */
         internal var tikMs = 10_000L
         /** Zkoušky tudy sledují, kdy přehrávač vznikl a kdy se uvolnil. */
@@ -95,6 +97,8 @@ class TvObrazovka : Activity() {
     /** Program podle označení stanice. Prázdný = neví se. */
     private var program: Map<String, Tv.Radek> = emptyMap()
     private var programKdy = 0L
+    /** Kdy se program naposledy opravdu načetl. */
+    private var programMam = 0L
     private var programBezi = false
     private var relace = 0
     /** Pro zkoušky: kolik přehrávačů vzniklo a kolik se jich zase uvolnilo. */
@@ -223,7 +227,7 @@ class TvObrazovka : Activity() {
         if (ok && e.repeatCount > 0) return true
         when {
             seznamOtevreny -> when {
-                krok != 0 -> { vybrana = vedle(vybrana, krok, vsechny = true).id; kresli() }
+                krok != 0 -> { vybrana = Tv.vedle(stanice, vybrana, krok).id; kresli() }
                 // OK na stanici, která už hraje, seznam jen schová. Vysílání se kvůli tomu nepřerušuje.
                 ok -> { seznamOtevreny = false; val s = stanice.firstOrNull { it.id == vybrana } ?: naladena; if (s.id != naladena.id || nejde != null) pust(s, hned = true) else pripomen() }
                 else -> return super.onKeyDown(k, e)
@@ -233,7 +237,8 @@ class TvObrazovka : Activity() {
                 ok -> if (volba == 0) pust(naladena, hned = true) else otevriSeznam()
                 else -> return super.onKeyDown(k, e)
             }
-            krok != 0 -> pust(vedle(naladena.id, krok))
+            // Při sledování se přeskakují stanice, které teď nevysílají. Když není kam přepnout, vysílání se nepřerušuje.
+            krok != 0 -> Tv.vedle(stanice, naladena.id, krok, ::mlci).let { if (it.id == naladena.id) pripomen() else pust(it) }
             ok -> otevriSeznam()
             // Doleva a doprava jen připomenou, co hraje a kolik je hodin.
             k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT -> pripomen()
@@ -242,18 +247,8 @@ class TvObrazovka : Activity() {
         return true
     }
 
-    /**
-     * Sousední stanice v seznamu, za poslední zase první. Stanice, která ze seznamu zmizela, se bere jako první.
-     * Při sledování se přeskakují stanice, které teď nevysílají. V seznamu ([vsechny]) se dá dojít na každou.
-     */
-    private fun vedle(id: String, krok: Int, vsechny: Boolean = false): Tv.Stanice {
-        var i = stanice.indexOfFirst { it.id == id }.coerceAtLeast(0)
-        repeat(stanice.size) {
-            i = (i + krok + stanice.size) % stanice.size
-            if (vsechny || !Tv.nevysila(program, stanice[i])) return stanice[i]
-        }
-        return stanice[i]
-    }
+    /** Stanice teď nevysílá a ví se to jistě: program je celý a čerstvý. */
+    private fun mlci(s: Tv.Stanice) = programMam != 0L && SystemClock.elapsedRealtime() - programMam < programPlatiMs && Tv.nevysila(program, s)
 
     /** Zpět schová nejdřív seznam, teprve potom se vrací na plochu. */
     override fun onBackPressed() {
@@ -295,7 +290,7 @@ class TvObrazovka : Activity() {
                 if (dotaz === d) dotaz = null
                 if (ceka) { ceka = false; hodiny.removeCallbacks(nacteni); if (videt) nacti() }
                 // Stanice, která teď nevysílá, odpoví ČT všelijak. Důvod z programu je srozumitelnější než její chyba.
-                else if (moje == cislo) { if (v is Tv.Vysilani) hraj(v, moje) else chyba(if (Tv.nevysila(program, s)) "${s.jmeno} teď podle programu nevysílá" else Tv.proc(v as Exception)) }
+                else if (moje == cislo) { if (v is Tv.Vysilani) hraj(v, moje) else chyba(if (mlci(s)) "${s.jmeno} teď podle programu nevysílá" else Tv.proc(v as Exception)) }
             }
         }
     }
@@ -378,6 +373,7 @@ class TvObrazovka : Activity() {
                 // Odpověď z minulé návštěvy obrazovky se zahodí a zeptá se znovu hned, ne až za minutu.
                 if (moje != relace) { programKdy = 0; return@runOnUiThread }
                 if (p == null) return@runOnUiThread
+                programMam = SystemClock.elapsedRealtime()
                 program = p.associateBy { it.stanice.id }
                 stanice = Tv.nabidka(p, naladena)
                 if (stanice.none { it.id == vybrana }) vybrana = naladena.id
@@ -396,8 +392,8 @@ class TvObrazovka : Activity() {
             val (prvni, druhy) = Tv.popis(r, ted)
             val stav = when { s.id != naladena.id -> ""; nejde != null -> "nejde naladit"; hraje -> "právě hraje"; else -> "ladí se" }
             // Naladěná stanice, která hraje, vysílá, ať si program říká cokoli.
-            val mlci = Tv.nevysila(program, s) && !(s.id == naladena.id && hraje)
-            if (mlci) Polozka(s.id, "", s.jmeno, "Teď nevysílá", "", stav, s.id == vybrana, tlumena = true)
+            val ticha = mlci(s) && !(s.id == naladena.id && hraje)
+            if (ticha) Polozka(s.id, "", s.jmeno, "Teď nevysílá", "", stav, s.id == vybrana, tlumena = true)
             else if (s.plus) Polozka(s.id, s.jmeno, Tv.aktualni(r, ted)?.ted?.nazev ?: s.jmeno, Tv.aktualni(r, ted)?.ted?.konec?.takeIf { it > 0 }?.let { "do " + SimpleDateFormat("H:mm", Locale.ROOT).format(Date(it)) }.orEmpty(), "", stav, s.id == vybrana)
             else Polozka(s.id, "", s.jmeno, prvni, druhy, stav, s.id == vybrana)
         }

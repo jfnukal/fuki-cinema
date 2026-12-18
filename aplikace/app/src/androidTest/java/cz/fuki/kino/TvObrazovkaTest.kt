@@ -47,14 +47,14 @@ class TvObrazovkaTest {
         Tv.zdroj = { s -> ptali += s.id; odpoved(s) }
         TvObrazovka.panelMs = 1_500; TvObrazovka.odkladMs = 300; TvObrazovka.opravaMs = 60_000
         // Program se ve zkouškách ptá a překresluje často, ať se nečeká minutu.
-        TvObrazovka.programMs = 300; TvObrazovka.tikMs = 150
+        TvObrazovka.programMs = 300; TvObrazovka.tikMs = 150; TvObrazovka.programPlatiMs = 5 * 60_000
         Domu.spusteno = 0
     }
     @After fun uklid() {
         otevrena?.let { a -> i.runOnMainSync { a.finish() } }
         Tv.zdroj = null; Tv.zdrojProgramu = null; TvObrazovka.hlas = null
         TvObrazovka.panelMs = 3_500; TvObrazovka.odkladMs = 300; TvObrazovka.opravaMs = 60_000
-        TvObrazovka.programMs = 60_000; TvObrazovka.tikMs = 10_000
+        TvObrazovka.programMs = 60_000; TvObrazovka.tikMs = 10_000; TvObrazovka.programPlatiMs = 5 * 60_000
         Domu.spusteno = 0
         cisto()
     }
@@ -386,13 +386,36 @@ class TvObrazovkaTest {
         cekej("pruh zmizel: ${panel(a)}") { panel(a) == "" }
     }
 
+    /** Program, který se dlouho nepodařilo obnovit, už o žádné stanici netvrdí, že nevysílá. Večer by jinak šipky ČT art přeskakovaly dál. */
+    @Test fun staryProgramNicNepreskakuje() {
+        TvObrazovka.programPlatiMs = 1_500
+        var jde = true
+        Tv.zdrojProgramu = { if (jde) listOf(Tv.Radek(SPORT, Tv.Porad("Lyžování", 0, 0), null), Tv.Radek(CT2, Tv.Porad("Film", 0, 0), null)) + OSTATNI else throw java.io.IOException("nejde") }
+        val a = otevri()
+        cekej("hraje") { hraje(a, 0) }
+        klavesa(OK)
+        cekej("ČT art podle programu nevysílá: ${program(a)}") { program(a).endsWith(" / ČT art / Teď nevysílá / ") }
+        klavesa(ZPET)
+        klavesa(NAHORU)
+        cekej("šipka ji přeskočí, nad první je ČT :D") { hraje(a, "CH_5") }
+        klavesa(DOLU)
+        cekej("ČT sport") { hraje(a, 0) }
+        jde = false
+        klavesa(OK)
+        cekej("po chvíli bez programu už se to netvrdí: ${program(a)}") { program(a).endsWith(" / ČT art /  / ") }
+        assertTrue("ostatní řádky starý program ještě ukazují: ${program(a)}", program(a).contains(" / ČT2 / Film / "))
+        klavesa(ZPET)
+        klavesa(NAHORU)
+        cekej("a šipka na ni zase dojde") { hraje(a, "CH_6") }
+    }
+
     /** Vysílání na programu nestojí. Když se program nenačte, hraje se bez něj, a starý program nová chyba nesmaže. */
     @Test fun bezProgramuSeHrajeAPozdniOdpovedNicNezmeni() {
         val pustit = java.util.concurrent.CountDownLatch(1)
         val dotazu = java.util.concurrent.atomic.AtomicInteger()
-        // V programu je jen ČT2. Ostatní podle něj nevysílají, ale ČT sport hraje, a co hraje, to vysílá.
+        // V programu je jen ČT2. Neúplný program o ostatních stanicích nic neříká: netvrdí se, že nevysílají.
         val film = listOf(Tv.Radek(CT2, Tv.Porad("Film", za(-10), za(50)), null))
-        val sFilmem = " / ČT sport /  / \n / ČT2 / Film  ·  do ${v(50)} / \n / ČT1 / Teď nevysílá / \n / ČT24 / Teď nevysílá / \n / ČT :D / Teď nevysílá / \n / ČT art / Teď nevysílá / "
+        val sFilmem = " / ČT sport /  / \n / ČT2 / Film  ·  do ${v(50)} / \n / ČT1 /  / \n / ČT24 /  / \n / ČT :D /  / \n / ČT art /  / "
         var jak = "chyba"
         Tv.zdrojProgramu = {
             dotazu.incrementAndGet()
@@ -415,6 +438,20 @@ class TvObrazovkaTest {
         val pred = dotazu.get()
         cekej("další dotazy selhaly") { dotazu.get() >= pred + 2 }
         assertEquals("starý program zůstal", sFilmem, program(a))
+
+        // Nález GPT k #36: s neúplným programem šipky nic nepřeskakují. Dolů je ČT2, nahoru zase ČT sport.
+        klavesa(ZPET)
+        ptali.clear()
+        klavesa(DOLU)
+        cekej("ČT2") { hraje(a, 1) }
+        klavesa(NAHORU)
+        cekej("zpátky ČT sport: ${panel(a)}") { hraje(a, 0) }
+        klavesa(NAHORU)
+        cekej("nad první je poslední, i když v programu není") { hraje(a, "CH_6") }
+        klavesa(DOLU)
+        cekej("ČT sport") { hraje(a, 0) }
+        assertEquals(listOf("CH_2", "CH_4", "CH_6", "CH_4"), ptali.toList())
+        klavesa(OK)
 
         // Dotaz na program visí, člověk odejde a vrátí se. Odpověď z minulé návštěvy se zahodí.
         jak = "pozde"

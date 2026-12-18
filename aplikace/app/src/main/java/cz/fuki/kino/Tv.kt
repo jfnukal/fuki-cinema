@@ -24,14 +24,17 @@ import java.util.concurrent.atomic.AtomicInteger
  * ČT k němu žádný veřejný návod nevydala, takže může kdykoli přestat platit.
  */
 internal object Tv {
-    /** [plus] = souběžný přenos ČT sport Plus. Ten existuje, jen dokud běží, a pozná se podle pořadu, ne podle jména stanice. */
-    class Stanice(val id: String, val jmeno: String, val plus: Boolean = false)
+    /**
+     * [plus] = souběžný přenos ČT sport Plus. Ten existuje, jen dokud běží, a pozná se podle pořadu, ne podle jména stanice.
+     * [prestavky] = stanice nevysílá celý den a v programu ČT pak chybí.
+     */
+    class Stanice(val id: String, val jmeno: String, val plus: Boolean = false, val prestavky: Boolean = false)
 
     /** Dvě stanice, kvůli kterým Televize vznikla. Jsou v seznamu první a měří je Zkouška TV. */
     val STANICE = listOf(Stanice("CH_4", "ČT sport"), Stanice("CH_2", "ČT2"))
 
     /** Všechno, co Televize nabízí. Označení jsou stejná jako v doplňku iVysílání pro Kodi. ČT :D a ČT art nevysílají celý den. */
-    val VSECHNY = STANICE + listOf(Stanice("CH_1", "ČT1"), Stanice("CH_24", "ČT24"), Stanice("CH_5", "ČT :D"), Stanice("CH_6", "ČT art"))
+    val VSECHNY = STANICE + listOf(Stanice("CH_1", "ČT1"), Stanice("CH_24", "ČT24"), Stanice("CH_5", "ČT :D", prestavky = true), Stanice("CH_6", "ČT art", prestavky = true))
 
     /** Lístek na plochu. Otevírá [TvObrazovka]. Jméno Televize má svůj hotový obrázek, jiné jméno by dostalo lístek bez něj. */
     val LISTEK = Listek("tv", "", "Televize", "televize")
@@ -222,10 +225,25 @@ internal object Tv {
     }
 
     /**
-     * Stanice teď podle programu nevysílá (ČT :D v noci, ČT art přes den). Pozná se tak, že v načteném programu chybí.
-     * Bez programu se neví nic a nic se netvrdí.
+     * Stanice teď nevysílá (ČT :D v noci, ČT art přes den). Tvrdí se to jen o stanici, která přestávky opravdu mívá,
+     * a jen když je program celý: jsou v něm všechny stanice, které vysílají pořád. Chybějící řádek v neúplném
+     * programu není pauza ve vysílání, jen se o stanici nic neví. Jestli program není starý, hlídá ten, kdo se ptá.
      */
-    fun nevysila(program: Map<String, Radek>, s: Stanice) = program.isNotEmpty() && !s.plus && s.id !in program
+    fun nevysila(program: Map<String, Radek>, s: Stanice) = s.prestavky && s.id !in program && VSECHNY.all { it.prestavky || it.id in program }
+
+    /**
+     * Sousední stanice v seznamu, za poslední zase první. Stanice, která v seznamu není, se bere jako první.
+     * [mlci] = které se mají přeskočit. Když by se přeskočily všechny, vrátí se ta, ze které se vyšlo.
+     */
+    fun vedle(stanice: List<Stanice>, id: String, krok: Int, mlci: (Stanice) -> Boolean = { false }): Stanice {
+        val odkud = stanice.indexOfFirst { it.id == id }.coerceAtLeast(0)
+        var i = odkud
+        repeat(stanice.size) {
+            i = (i + krok + stanice.size) % stanice.size
+            if (!mlci(stanice[i])) return stanice[i]
+        }
+        return stanice[odkud]
+    }
 
     fun rozbor(odpoved: String): Vysilani {
         val adresy = try { JSONObject(odpoved).optJSONObject("streamUrls") } catch (e: JSONException) { null }
