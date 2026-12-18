@@ -1128,7 +1128,8 @@ class PlochaTest {
         assertTrue(celyVidet(0))
         for (i in 1..11) { klavesa(KeyEvent.KEYCODE_DPAD_RIGHT); assertEquals(dvanact[i].jmeno, vybrane(p)); cekej("cestou doprava není lístek ${i + 1} celý vidět") { celyVidet(i) } }
         assertTrue("řada se opravdu posunula", na { p.pruh.scrollX } > 0)
-        assertEquals("a je na konci", true, l { x -> x[11].right + Vzhled(c).px(34) == p.pruh.scrollX + p.pruh.width })
+        // Na konci je vidět i okraj pruhu za posledním lístkem. Plynulý posun od šipky ho dřív nechal schovaný.
+        cekej("řada nedojela na konec") { l { x -> x[11].right + Vzhled(c).px(34) == p.pruh.scrollX + p.pruh.width } }
         snimek("52-dvanact-konec")
         for (i in 10 downTo 0) { klavesa(KeyEvent.KEYCODE_DPAD_LEFT); assertEquals(dvanact[i].jmeno, vybrane(p)); cekej("cestou zpátky není lístek ${i + 1} celý vidět") { celyVidet(i) } }
         cekej("řada se nevrátila na začátek") { na { p.pruh.scrollX } == 0 }

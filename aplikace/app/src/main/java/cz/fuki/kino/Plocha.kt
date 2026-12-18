@@ -302,7 +302,9 @@ class Plocha : Activity() {
                 // Okraj pruhu zůstává vidět i vedle vybraného lístku: vyčnívá do něj útržek a záře.
                 val odkud = listek.left - listky.paddingLeft
                 val kam = listek.right + listky.paddingRight
-                pruh.scrollTo(when { odkud < pruh.scrollX -> odkud; kam > pruh.scrollX + pruh.width -> kam - pruh.width; else -> pruh.scrollX }, 0)
+                // Šipka už pruh plynule posouvá podle starých šířek. Tohle ten posun nahradí novým cílem, i když je stejný
+                // jako teď: jinak by starý posun doběhl a vybraný lístek nechal bez okraje nebo napůl schovaný.
+                pruh.smoothScrollTo(when { odkud < pruh.scrollX -> odkud; kam > pruh.scrollX + pruh.width -> kam - pruh.width; else -> pruh.scrollX }, 0)
             }
         })
     }
