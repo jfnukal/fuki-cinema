@@ -156,6 +156,45 @@ class PlochaDataTest {
         assertEquals(emptyList<Plex.Knihovna>(), Plex.prectiKnihovny(JSONObject("""{"MediaContainer":{}}""")))
     }
 
+    /** Kontrola GPT u #39: telefon uměl poslat dva lístky na stejný vstup HDMI, ovladač ho přitom přeskočí. */
+    @Test fun novaDvojiceNaJednomVstupuHdmi() {
+        val xbox = Listek("hdmi", "3", "Xbox", "xbox"); val jedna = Listek("hdmi", "1", "HDMI 1", "hdmi1"); val plex = Listek("app", "com.plexapp.android", "Plex", "plex")
+        assertNull("každý vstup jednou", Listek.novaDvojice(listOf(xbox, jedna), listOf(jedna, xbox, plex)))
+        assertEquals("Xbox přepnutý na obsazenou jedničku", "1", Listek.novaDvojice(listOf(xbox, jedna), listOf(xbox.copy(cil = "1"), jedna)))
+        assertEquals("druhý lístek pro tentýž vstup", "3", Listek.novaDvojice(listOf(xbox), listOf(xbox, Listek("hdmi", "3", "HDMI 3", "hdmi3"))))
+        assertNull("po uvolnění jedničky na ni Xbox smí", Listek.novaDvojice(listOf(xbox, jedna), listOf(xbox.copy(cil = "1"))))
+        // Dvojice, která na ploše už je, se neodmítá: jinak by nešlo uložit nic jiného. Třetí lístek na tentýž vstup už ne.
+        assertNull(Listek.novaDvojice(listOf(jedna, jedna), listOf(jedna, plex, jedna)))
+        assertEquals("1", Listek.novaDvojice(listOf(jedna, jedna), listOf(jedna, jedna, jedna)))
+        assertNull("stejný balíček aplikace dvakrát se netýká vstupů", Listek.novaDvojice(emptyList(), listOf(plex, plex)))
+    }
+
+    /** Kontrola GPT u #39, druhé kolo: projektor má jen HDMI 1 až 3, s obsazenou jedničkou i dvojkou šel Xbox na čtyřku. */
+    @Test fun vstupHdmiSePrepinaJenMeziTremi() {
+        val xbox = Listek("hdmi", "3", "Xbox", "xbox"); val jedna = Listek("hdmi", "1", "HDMI 1", "hdmi1"); val dva = Listek("hdmi", "2", "HDMI 2", "hdmi2"); val plex = Listek("app", "com.plexapp.android", "Plex", "plex")
+        assertEquals(3, Listek.VSTUPU)
+        assertNull("všechny tři vstupy obsazené, vpravo není kam", Listek.dalsiVstup(listOf(xbox, jedna, dva), 0, 1))
+        assertNull("ani vlevo", Listek.dalsiVstup(listOf(xbox, jedna, dva), 0, -1))
+        assertEquals("po uvolnění jedničky z trojky vpravo rovnou na jedničku", "1", Listek.dalsiVstup(listOf(xbox, dva), 0, 1))
+        assertEquals("vlevo taky, dvojka je obsazená", "1", Listek.dalsiVstup(listOf(xbox, dva), 0, -1))
+        assertEquals("sám na ploše: dokola 3 → 1 → 2 → 3", listOf("1", "2", "3"), generateSequence(xbox) { it.copy(cil = Listek.dalsiVstup(listOf(plex, it), 1, 1)!!) }.drop(1).take(3).map { it.cil }.toList())
+        assertEquals("a zpátky 3 → 2 → 1 → 3", listOf("2", "1", "3"), generateSequence(xbox) { it.copy(cil = Listek.dalsiVstup(listOf(plex, it), 1, -1)!!) }.drop(1).take(3).map { it.cil }.toList())
+        // Starý lístek se čtyřkou: vpravo jde od jedničky, vlevo od trojky, obsazené přeskočí. Čtyřku nikdy nevrátí.
+        val ctyri = Listek("hdmi", "4", "HDMI 4")
+        assertEquals("1", Listek.dalsiVstup(listOf(ctyri), 0, 1)); assertEquals("3", Listek.dalsiVstup(listOf(ctyri), 0, -1))
+        assertEquals("2", Listek.dalsiVstup(listOf(ctyri, jedna), 0, 1)); assertEquals("2", Listek.dalsiVstup(listOf(ctyri, xbox), 0, -1))
+        assertNull(Listek.dalsiVstup(listOf(ctyri, jedna, dva, xbox), 0, 1))
+        for (l in listOf(listOf(xbox), listOf(ctyri), listOf(jedna, dva), listOf(ctyri, jedna))) for (o in listOf(-1, 1)) assertTrue("$l $o", Listek.dalsiVstup(l, 0, o) in listOf("1", "2", "3"))
+
+        // Uložení z telefonu: nová čtyřka neprojde, stará zůstat smí a jde opravit.
+        assertEquals("4", Listek.novyNeznamyVstup(listOf(xbox), listOf(xbox.copy(cil = "4"))))
+        assertEquals("4", Listek.novyNeznamyVstup(listOf(xbox, ctyri), listOf(xbox.copy(cil = "4"), ctyri)))
+        assertNull("starý lístek se čtyřkou beze změny", Listek.novyNeznamyVstup(listOf(xbox, ctyri), listOf(ctyri, xbox, plex)))
+        assertNull("a po opravě", Listek.novyNeznamyVstup(listOf(xbox, ctyri), listOf(xbox, ctyri.copy(cil = "2"))))
+        assertNull(Listek.novyNeznamyVstup(emptyList(), listOf(jedna, dva, xbox, plex)))
+        assertEquals("starý lístek se čtyřkou se při čtení neztratí", listOf(ctyri), Listek.seznam(JSONArray("""[{"druh":"hdmi","cil":"4","jmeno":"HDMI 4"}]""")))
+    }
+
     @Test fun nesmyslnyListekSePreskoci() {
         val l = Listek.seznam(JSONArray("""[{"druh":"hdmi","cil":"9","jmeno":"x"},{"druh":"smaz","jmeno":"y"},{"druh":"app","cil":"a.b","jmeno":" "},5,{"druh":"hdmi","cil":"3","jmeno":"Xbox","obrazek":"xbox"}]"""))
         assertEquals(listOf(Listek("hdmi", "3", "Xbox", "xbox")), l)

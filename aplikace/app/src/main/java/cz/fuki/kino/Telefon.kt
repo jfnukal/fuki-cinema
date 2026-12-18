@@ -203,7 +203,14 @@ class Telefon(private val c: Context, private val pocasi: Pocasi, private val ul
             require(o.getJSONArray("listky").length() <= Listek.NEJVYS) { "Na plochu se vejde nejvýš ${Listek.NEJVYS} lístků" }
             val l = Listek.seznam(o.getJSONArray("listky")).also { require(it.isNotEmpty()) { "Aspoň jeden lístek musí zůstat" } }
             // Kdo si Doma přidal sám, tomu už se lístek sám nenabízí.
-            synchronized(Volby.LISTKY) { if (l.any { it.druh == "doma" }) volby.domaZna = true; if (l.any { it.druh == "tv" }) volby.tvZna = true; volby.listky = l }
+            synchronized(Volby.LISTKY) {
+                // Ovladač obsazený vstup přeskočí a čtvrtý nenabídne, telefon je nesmí propašovat. Při odmítnutí zůstane
+                // seznam lístků, jak byl, žádný se potichu neodebere. Pozor: pole zpracovaná výš (kalendář, teploměr,
+                // složka videí, řady, město) už v tu chvíli zapsaná jsou, odmítnutí lístků je nevrací.
+                val bylo = Spousteni.listky(c)
+                Listek.novyNeznamyVstup(bylo, l)?.let { throw IllegalArgumentException("Projektor má jen HDMI 1 až ${Listek.VSTUPU}. Vstup HDMI $it u lístku změň.") }
+                Listek.novaDvojice(bylo, l)?.let { throw IllegalArgumentException("Vstup HDMI $it už má jiný lístek. Vyber jiný vstup, nebo jeden z lístků odeber.") }
+                if (l.any { it.druh == "doma" }) volby.domaZna = true; if (l.any { it.druh == "tv" }) volby.tvZna = true; volby.listky = l }
         }
         if (o.has("stridani")) volby.stridani = o.getInt("stridani")
         if (o.has("klid")) volby.klid = o.getInt("klid")
