@@ -185,8 +185,8 @@ class PlochaDataTest {
             val k = q.velkych(n)
             val sirka = k * q.sirka + (n - k) * q.utrzek + (n - 1) * q.mezera
             assertTrue("$v $n: $k", k in minOf(2, n)..n)
-            if (k > 2) assertTrue("$v $n: $sirka", sirka <= Podoba.MISTO - 68 - q.vlevo)
-            if (k < n) assertTrue("$v $n: o jeden velký víc už se nevejde", sirka + q.sirka - q.utrzek > Podoba.MISTO - 68 - q.vlevo)
+            if (k > 2) assertTrue("$v $n: $sirka", sirka <= Podoba.MISTO - 68)
+            if (k < n) assertTrue("$v $n: o jeden velký víc už se nevejde", sirka + q.sirka - q.utrzek > Podoba.MISTO - 68)
         }
         assertEquals("malých lístků se vejde víc celých", 6, p.copy(velikost = 0).velkych(6))
         assertEquals("bez útržků jsou velké všechny", 12, p.copy(utrzky = false).velkych(12))

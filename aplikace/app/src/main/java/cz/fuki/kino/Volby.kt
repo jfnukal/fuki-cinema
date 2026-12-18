@@ -80,13 +80,13 @@ data class Podoba(val vyber: Int = NATRZENY_ZARE, val zare: Int = 50, val tlumit
     val utrzek get() = sirka * 30 / 100
 
     /**
-     * Kolik z [pocet] lístků zůstane velkých, aby se všechny vešly vedle sebe do pruhu ([MISTO] bez okrajů pruhu).
+     * Kolik z [pocet] lístků zůstane velkých, aby se všechny vešly vedle sebe do pruhu ([MISTO] bez vnitřních okrajů pruhu).
      * Nejmíň dva, ať je vedle vybraného vidět aspoň jeden celý; pak se pruh zase posouvá. Bez útržků jsou velké všechny.
      */
     fun velkych(pocet: Int): Int {
         if (!utrzky) return pocet
         fun vsechny(k: Int) = k * sirka + (pocet - k) * utrzek + (pocet - 1) * mezera
-        return (pocet downTo 2).firstOrNull { vsechny(it) <= MISTO - 68 - vlevo } ?: minOf(2, pocet)
+        return (pocet downTo 2).firstOrNull { vsechny(it) <= MISTO - 68 } ?: minOf(2, pocet)
     }
 
     /** Kolikrát se vybraný lístek zvětší. Natržený míň, útržek už sám vyčnívá. */
