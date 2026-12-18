@@ -50,9 +50,14 @@ object Kino {
     fun predejKarte(c: Context, video: Uri): Uri? = video.lastPathSegment?.let { Seznam(slozka(c)).predejKarte(it) }?.let(Uri::fromFile)
 
     /** Pro vlastní plochu a k zobrazení. Plocha drží soubor otevřený, smazání přehrávání nepřeruší. Projectivy ale patří [predej]. */
-    fun videa(c: Context): List<Uri> = try {
-        Seznam(slozka(c)).hraje().map(Uri::fromFile)
-    } catch (e: IOException) { emptyList() }
+    fun videa(c: Context): List<Uri> {
+        val v = try { Seznam(slozka(c)).hraje().map(Uri::fromFile) } catch (e: IOException) { emptyList() }
+        poCteni?.invoke()
+        return v
+    }
+
+    /** Zkoušky si tím mezi dvě čtení seznamu vloží výměnu videa, jakou za běhu dělá kontrola GitHubu. */
+    internal var poCteni: (() -> Unit)? = null
 
     /** Jedno video v projektoru: z GitHubu, nebo vlastní ze složky. [klic] viz [Polozka]. */
     private class Kus(val klic: String, val video: Uri, val zGitHubu: Boolean)
@@ -69,12 +74,19 @@ object Kino {
     internal fun <T> serad(vse: List<T>, poradi: List<String>, klic: (T) -> String): List<T> =
         if (poradi.isEmpty()) vse else vse.sortedBy { poradi.indexOf(klic(it)).let { i -> if (i < 0) Int.MAX_VALUE else i } }
 
-    /** Všechno, co se střídá na ploše Kino, i s vlastními videi z projektoru. Bez těch, která Fuki vypnul nebo nemají období. */
-    fun naPlochu(c: Context): List<Uri> {
+    /**
+     * Která z [kusy] se teď smějí střídat: bez těch, která Fuki vypnul nebo nemají období. Počítá se z jednoho přečtení
+     * seznamu. Kontrola GitHubu ho může kdykoli vyměnit, a nová verzi videa má jiné jméno souboru: dvě čtení
+     * by se pak neshodla a video by na chvíli vypadlo.
+     */
+    private fun hrajici(c: Context, kusy: List<Kus>): Set<Uri> {
         val vypnuta = Volby(c).videaVypnuta
-        val smi = vSezone(c, videa(c)).toSet()
-        return vsechna(c).filter { if (it.zGitHubu) it.video in smi else it.klic !in vypnuta }.map { it.video }
+        val smi = vSezone(c, kusy.filter { it.zGitHubu }.map { it.video }).toSet()
+        return kusy.filter { if (it.zGitHubu) it.video in smi else it.klic !in vypnuta }.map { it.video }.toSet()
     }
+
+    /** Všechno, co se střídá na ploše Kino, i s vlastními videi z projektoru. Bez těch, která Fuki vypnul nebo nemají období. */
+    fun naPlochu(c: Context): List<Uri> = vsechna(c).let { kusy -> hrajici(c, kusy).let { h -> kusy.map { it.video }.filter { it in h } } }
 
     /**
      * Jedno video v přehledu Nastavení → Pozadí → Videa. [klic] se ukládá do [Volby.videaVypnuta], [Volby.videaSmazana]
@@ -89,11 +101,12 @@ object Kino {
     fun prehled(c: Context): List<Polozka> {
         val v = Volby(c)
         val vypnuta = v.videaVypnuta
-        // „Hraje“ je to, co plocha opravdu střídá ([naPlochu]), ne odhad. Video lístku se na ploše Kino střídá taky,
-        // navíc ho pustí jeho lístek; jen Projectivy ho ze střídání vynechává.
-        val hraje = naPlochu(c).toSet()
+        val kusy = vsechna(c)
+        // „Hraje“ je to, co plocha opravdu střídá (stejný výpočet jako [naPlochu]), ne odhad. Video lístku se na ploše
+        // Kino střídá taky, navíc ho pustí jeho lístek; jen Projectivy ho ze střídání vynechává.
+        val hraje = hrajici(c, kusy)
         val scen = if (v.podleKarty) karty(c).values.toSet() else emptySet()
-        return vsechna(c).map { k ->
+        return kusy.map { k ->
             Polozka(k.klic, if (k.zGitHubu) k.klic else k.klic.substringBeforeLast('.'), k.video, k.zGitHubu,
                 when { k.klic in vypnuta -> VYPNUTE; k.video !in hraje -> "mimo období"; k.zGitHubu && k.klic in scen -> "hraje i u lístku"; else -> "hraje" }, k.video in hraje)
         }

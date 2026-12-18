@@ -1409,6 +1409,136 @@ class PlochaTest {
         } finally { Vzhled.ctecka = null }
     }
 
+    /** Kontrola GPT u #44: mřížka držela snímky všech videí, i těch dávno odrolovaných. Se 60 videi to bylo přes 50 MB. */
+    @Test fun sedesatVideiNedrziVsechnySnimky() {
+        videa(*(1..60).map { "V%02d".format(it) }.toTypedArray())
+        i.setInTouchMode(false)
+        val cteno = java.util.concurrent.atomic.AtomicInteger()
+        Vzhled.ctecka = { cteno.incrementAndGet(); Bitmap.createBitmap(16, 9, Bitmap.Config.ARGB_8888) }
+        try {
+            val o = spust(Obrazovka::class.java)
+            naRadek(o, "Pozadí"); klavesa(OK); naRadek(o, "Videa: hraje 60 z 60"); klavesa(OK)
+            var nejvic = 0
+            fun krok(k: Int) { i.sendKeyDownUpSync(k); SystemClock.sleep(200); nejvic = maxOf(nejvic, na { o.drzenychSnimku() }) }
+            SystemClock.sleep(800)
+            assertTrue("na začátku se čte jen to, co je vidět, ne všech 60: ${cteno.get()}", cteno.get() in 1..20)
+            // Až na konec a zpátky.
+            repeat(20) { krok(DOLU) }
+            assertEquals("V58: hraje", vyber(o))
+            cekej("poslední řada nemá náhled") { na { texty(o.nahled) }.contains("Náhled") }
+            repeat(20) { krok(NAHORU) }
+            assertEquals("Pořadí: popořadě", vyber(o))
+            SystemClock.sleep(800)
+            nejvic = maxOf(nejvic, na { o.drzenychSnimku() })
+            assertTrue("cestou se četla většina z 60 videí, bylo jich ${cteno.get()}", cteno.get() >= 45)
+            assertTrue("drží se jen snímky kolem obrazovky a pár posledních v paměti, bylo jich až $nejvic", nejvic in 1..31)
+            na { o.finish() }
+        } finally { Vzhled.ctecka = null }
+    }
+
+    /** Kontrola GPT u #44: po stisku Domů se četla další videa dál, i když už běžela plocha. */
+    @Test fun mimoNastaveniSeSnimkyNectou() {
+        videa("More", "Kinosal", "Dest", "Zima", "Tunel", "Vesmir")
+        i.setInTouchMode(false)
+        val pust = java.util.concurrent.CountDownLatch(1)
+        val cteno = java.util.Collections.synchronizedList(ArrayList<String>())
+        Vzhled.ctecka = { cesta -> cteno += Video.popis(File(cesta!!).name); pust.await(30, java.util.concurrent.TimeUnit.SECONDS); Bitmap.createBitmap(16, 9, Bitmap.Config.ARGB_8888) }
+        try {
+            val o = spust(Obrazovka::class.java)
+            naRadek(o, "Pozadí"); klavesa(OK); naRadek(o, "Videa"); klavesa(OK)
+            cekej("první snímek se nezačal číst") { cteno.size == 1 }
+            // Přes nastavení přijde plocha, jako po stisku Domů. Nastavení zůstává naživu, jen není vidět.
+            nahradni { it.u.pripraveno(); it.u.videt() }
+            val p = otevri()
+            cekej("nastavení se nezastavilo") { na { o.zastaveno } }
+            assertFalse("nastavení má zůstat naživu, jinak zkouška nic neříká", na { o.isDestroyed })
+            pust.countDown()
+            SystemClock.sleep(2_000)
+            assertEquals("rozečtený snímek doběhl, další se nezačal", listOf("More"), cteno.toList())
+            // Po návratu se dočte zbytek.
+            na { p.finish() }
+            cekej("po návratu se zbytek nedočetl, četlo se $cteno") { cteno.size == 6 }
+            assertEquals("More se nečetlo podruhé", 1, cteno.count { it == "More" })
+            na { o.finish() }
+        } finally { Vzhled.ctecka = null; VideoPozadi.tovarna = null; pust.countDown() }
+    }
+
+    /** Kontrola GPT u #44: stejně pojmenované video v jiné složce nebo přepsaný soubor dostal cizí snímek. */
+    @Test fun snimekPatriPresneTomuVideu() {
+        fun barva(b: Bitmap?) = b!!.getPixel(b.width / 2, b.height / 2).let { if (Color.red(it) > Color.blue(it)) "červená" else "modrá" }
+        fun obrazek(barva: Int) = Bitmap.createBitmap(64, 36, Bitmap.Config.ARGB_8888).apply { eraseColor(barva) }
+        val nahledy = File(c.cacheDir, "nahledy")
+        val a = File(c.cacheDir, "zk-a/film.mp4"); val b = File(c.cacheDir, "zk-b/film.mp4")
+        try {
+            for (f in listOf(a, b)) { f.parentFile!!.mkdirs(); f.writeBytes(ByteArray(100)); assertTrue(f.setLastModified(1_700_000_000_000)) }
+            assertEquals(a.length(), b.length()); assertEquals(a.lastModified(), b.lastModified())
+            var cteni = 0
+            Vzhled.ctecka = { cesta -> cteni++; obrazek(if ("zk-a" in cesta!!) Color.RED else Color.BLUE) }
+            assertEquals("červená", barva(Vzhled.nahledVidea(nahledy, a))); assertEquals("modrá", barva(Vzhled.nahledVidea(nahledy, b)))
+            // Podruhé ze souboru, a pořád každé svůj.
+            assertEquals("červená", barva(Vzhled.nahledVidea(nahledy, a))); assertEquals("modrá", barva(Vzhled.nahledVidea(nahledy, b)))
+            assertEquals(2, cteni)
+            // Přepsaný soubor (jiná délka) je jiné video: starý snímek se nepoužije.
+            Vzhled.ctecka = { cteni++; obrazek(Color.BLUE) }
+            a.writeBytes(ByteArray(250))
+            assertEquals("modrá", barva(Vzhled.nahledVidea(nahledy, a))); assertEquals(3, cteni)
+            // Totéž v mřížce: snímek v paměti se po přepsání videa nepoužije.
+            videa("More", "Kinosal")
+            i.setInTouchMode(false)
+            val cteno = java.util.Collections.synchronizedList(ArrayList<String>())
+            Vzhled.ctecka = { cesta -> cteno += Video.popis(File(cesta!!).name); obrazek(Color.RED) }
+            val o = spust(Obrazovka::class.java)
+            naRadek(o, "Pozadí"); klavesa(OK); naRadek(o, "Videa"); klavesa(OK)
+            cekej("mřížka se nenačetla: $cteno") { cteno.size == 2 }
+            klavesa(ZPET)
+            File(Kino.slozka(c), "More.000000000000.mp4").appendBytes(ByteArray(50))
+            klavesa(OK)
+            cekej("přepsané video nedostalo nový snímek: $cteno") { cteno.size == 3 }
+            SystemClock.sleep(800)
+            assertEquals(3, cteno.size); assertEquals(setOf("More", "Kinosal"), cteno.take(2).toSet()); assertEquals("znovu se četlo jen přepsané video", "More", cteno[2])
+            na { o.finish() }
+        } finally { Vzhled.ctecka = null; a.parentFile!!.deleteRecursively(); b.parentFile!!.deleteRecursively() }
+    }
+
+    /** Kontrola GPT u #44: kontrola GitHubu vymění video mezi dvěma čteními seznamu a z plochy na chvíli zmizí i jediné povolené. */
+    @Test fun vymenaVideaBehemCteniHoZPlochyNevyradi() {
+        videa("More")
+        var vymen = true
+        // Po prvním přečtení seznamu přijde nová verze téhož videa: jiné jméno souboru, v seznamu je už jen ta.
+        Kino.poCteni = {
+            if (vymen) {
+                vymen = false
+                val s = Kino.slozka(c)
+                File(s, "More.111111111111.mp4").writeBytes("More".toByteArray())
+                Seznam(s).uloz(listOf("More.111111111111.mp4"))
+            }
+        }
+        try {
+            assertEquals("video při výměně nevypadne", listOf("More"), Kino.naPlochu(c).map { Video.popis(it.lastPathSegment!!) })
+            vymen = true
+            Seznam(Kino.slozka(c)).uloz(listOf("More.000000000000.mp4"))
+            assertEquals("a přehled ho nevydává za video mimo období", listOf("More" to "hraje"), Kino.prehled(c).map { it.jmeno to it.stav })
+        } finally { Kino.poCteni = null }
+    }
+
+    /** Kontrola GPT u #44: seznam se změnil, zatímco byl otevřený detail videa, a po posunu skočil výběr na jiné video. */
+    @Test fun poPosunuZustaneVyberNaVideuIKdyzSeSeznamZmenil() {
+        videa("More", "Kinosal", "Dest", "Zima")
+        i.setInTouchMode(false)
+        val o = spust(Obrazovka::class.java)
+        naRadek(o, "Pozadí"); klavesa(OK); naRadek(o, "Videa"); klavesa(OK)
+        naVideo(o, "Dest"); klavesa(OK); assertEquals("Přehrát na ploše", vyber(o))
+        // Mezitím přibylo video na začátek seznamu.
+        videa("Aaa", "More", "Kinosal", "Dest", "Zima")
+        naRadek(o, "Posunout dřív"); klavesa(OK)
+        assertEquals(listOf("Aaa", "More", "Dest", "Kinosal", "Zima"), Kino.naPlochu(c).map { Video.popis(it.lastPathSegment!!) })
+        klavesa(ZPET); assertEquals("výběr zůstal na posunutém videu", "Dest: hraje", vyber(o))
+        // I bez posunu: seznam se změní, výběr drží video, ne místo.
+        klavesa(OK); videa("More", "Kinosal", "Zima", "Dest"); klavesa(ZPET)
+        assertEquals("Dest: hraje", vyber(o))
+        na { o.finish() }
+    }
+
     /** Fuki 18. 12.: „Proč není přehled pozadí ve formě mřížky? To se bude debilně vybírat.“ Mřížka se snímky a vlastní pořadí. */
     @Test fun mrizkaVideiAPoradi() {
         val vsechna = listOf("More", "Kinosal", "Dest", "Zima", "Tunel")

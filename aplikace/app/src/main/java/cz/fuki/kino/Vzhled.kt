@@ -108,11 +108,18 @@ class Vzhled(private val c: Context) {
         private val SKLO = listOf(0xCC090C11.toInt() to 0x1CFFFFFF, 0x80090C11.toInt() to 0x1FFFFFFF, 0x4296A2B4 to 0x38FFFFFF, 0 to 0)
 
         /**
-         * Snímek z videa pro nastavení. Z videa se vytáhne jednou a uloží do [slozka], příště se jen načte ze souboru:
-         * u 4K videa trvá to první vteřiny. Jméno nese velikost a čas videa, nová verze videa má nový snímek.
+         * Podle čeho se pozná snímek z videa v paměti i na disku: celá cesta, velikost a čas změny. Stejně pojmenované
+         * video v jiné složce nebo přepsaný soubor tak dostane vlastní snímek.
          */
-        fun nahledVidea(slozka: java.io.File, video: java.io.File): Bitmap? {
-            val s = souborNahledu(slozka, video)
+        fun klicNahledu(video: java.io.File): String =
+            java.security.MessageDigest.getInstance("SHA-1").digest("${video.absolutePath}|${video.length()}|${video.lastModified()}".toByteArray()).joinToString("") { "%02x".format(it) }.take(24)
+
+        /**
+         * Snímek z videa pro nastavení. Z videa se vytáhne jednou a uloží do [slozka], příště se jen načte ze souboru:
+         * u 4K videa trvá to první vteřiny.
+         */
+        fun nahledVidea(slozka: java.io.File, video: java.io.File, klic: String = klicNahledu(video)): Bitmap? {
+            val s = java.io.File(slozka, "$klic.jpg")
             if (s.isFile) BitmapFactory.decodeFile(s.path)?.let { return it }
             val b = snimekVidea(video.path) ?: return null
             try {
@@ -123,11 +130,10 @@ class Vzhled(private val c: Context) {
             } catch (e: java.io.IOException) { android.util.Log.w("FukiKino", "snímek z videa se neuložil: ${e.message}") }
             return b
         }
-        private fun souborNahledu(slozka: java.io.File, video: java.io.File) = java.io.File(slozka, "${video.name}.${video.length()}.${video.lastModified()}.jpg")
 
-        /** Smaže uložené snímky videí, která už v projektoru nejsou. */
+        /** Smaže uložené snímky videí, která už v projektoru nejsou nebo se změnila. */
         fun uklidNahledu(slozka: java.io.File, videa: List<java.io.File>) {
-            val platne = videa.map { souborNahledu(slozka, it).name }.toSet()
+            val platne = videa.map { klicNahledu(it) + ".jpg" }.toSet()
             slozka.listFiles()?.forEach { if (it.name !in platne) it.delete() }
         }
 

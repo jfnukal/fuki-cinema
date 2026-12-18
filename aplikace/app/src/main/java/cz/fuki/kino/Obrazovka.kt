@@ -26,13 +26,18 @@ class Obrazovka : Activity() {
     /**
      * [zmen] dostane −1 nebo +1 od šipek. [dal] = řádek otevírá další obrazovku. [video] = stojí-li na řádku ovladač, vlevo je snímek z tohohle videa.
      * [dlazdice] = místo řádku je to dlaždice se snímkem videa, dlaždice jdou vedle sebe do mřížky. [znacka] je číslo v jejím rohu, [tlumene] = video teď nehraje.
+     * [klic] = podle čeho se položka najde, když se seznam mezitím změnil nebo přerovnal.
      */
     private class Radek(val popis: String, val hodnota: () -> String = { "" }, val podpis: String = "", val zmen: ((Int) -> Unit)? = null, val dal: Boolean = false, val video: Uri? = null,
-        val dlazdice: Boolean = false, val znacka: String = "", val tlumene: Boolean = false, val ok: () -> Unit = {})
+        val dlazdice: Boolean = false, val znacka: String = "", val tlumene: Boolean = false, val klic: String = "", val ok: () -> Unit = {})
     /** Řádek nebo dlaždice na obrazovce. */
     private interface Polozka { val r: Radek; fun obnov() }
     /** [nahled] = vlevo pod popisem je zmenšený kus plochy, který ukazuje vzhled lístků. */
-    private class Stranka(var nadpis: String, var co: String, val nahled: Boolean = false, val radky: () -> List<Radek>) { var misto = 0 }
+    private class Stranka(var nadpis: String, var co: String, val nahled: Boolean = false, val radky: () -> List<Radek>) {
+        var misto = 0
+        /** [Radek.klic] položky, na které ovladač stojí. Má přednost před [misto]: to po změně seznamu ukazuje jinam. */
+        var vybrane: String? = null
+    }
 
     private lateinit var v: Vzhled
     private lateinit var volby: Volby
@@ -47,47 +52,90 @@ class Obrazovka : Activity() {
     private var ukazanyNahled: Any? = null
     /**
      * Posledních pár snímků z videí v paměti, ať se při každém překreslení nečtou znovu. Null = snímek se získat nepovedlo.
-     * Čtou se jeden po druhém: dekódovat několik 4K videí najednou by projektor zahltilo. Na řadě je nejdřív video,
-     * na kterém stojí ovladač. Všechno tohle se děje na hlavním vlákně, kromě čtení samého.
+     * Klíč je [Vzhled.klicNahledu], stejný jako na disku. Čtou se jeden po druhém: dekódovat několik 4K videí
+     * najednou by projektor zahltilo. Na řadě je nejdřív video, na kterém stojí ovladač. Snímek chtějí jen dlaždice,
+     * které jsou vidět nebo těsně vedle ([snimkyVDohledu]), ostatní ho pouštějí: s desítkami videí by jinak paměť
+     * rostla bez konce. Všechno tohle se děje na hlavním vlákně, kromě čtení samého.
      */
-    private val snimky = object : LinkedHashMap<Uri, android.graphics.Bitmap?>(16, 0.75f, true) {
-        override fun removeEldestEntry(nejstarsi: MutableMap.MutableEntry<Uri, android.graphics.Bitmap?>?) = size > SNIMKU
+    private val snimky = object : LinkedHashMap<String, android.graphics.Bitmap?>(16, 0.75f, true) {
+        override fun removeEldestEntry(nejstarsi: MutableMap.MutableEntry<String, android.graphics.Bitmap?>?) = size > SNIMKU
     }
-    /** Videa, jejichž snímek někdo na obrazovce chce a ještě není. První je na řadě. */
-    private val fronta = ArrayList<Uri>()
+    /** Klíče snímků, které někdo na obrazovce chce a ještě nejsou. První je na řadě. */
+    private val fronta = ArrayList<String>()
+    private val soubory = HashMap<String, java.io.File>()
     /** Kdo chce snímek ukázat, až bude. */
-    private val zajemci = HashMap<Uri, ArrayList<(android.graphics.Bitmap?) -> Unit>>()
-    private var snimekSeCte: Uri? = null
+    private val zajemci = HashMap<String, ArrayList<(android.graphics.Bitmap?) -> Unit>>()
+    private var snimekSeCte: String? = null
+    /** Nastavení není vidět (Domů, jiná aplikace): další snímky se nečtou, dokud se Fuki nevrátí. */
+    internal var zastaveno = false
+        private set
+    /** Klíč a obrázek velkého náhledu vlevo. */
+    private var nahledKlic: String? = null
+    private var nahledObrazek: android.widget.ImageView? = null
+
+    private fun klicSnimku(u: Uri): String? = u.path?.let { Vzhled.klicNahledu(java.io.File(it)) }
 
     /** [ukaz] dostane snímek hned, když už je, jinak až se přečte. [hned] = na řadu jde jako první. */
-    private fun chciSnimek(u: Uri, hned: Boolean = false, ukaz: (android.graphics.Bitmap?) -> Unit) {
-        if (u in snimky) return ukaz(snimky[u])
-        zajemci.getOrPut(u) { ArrayList() } += ukaz
+    private fun chciSnimek(u: Uri, k: String, hned: Boolean = false, ukaz: (android.graphics.Bitmap?) -> Unit) {
+        if (k in snimky) return ukaz(snimky[k])
+        zajemci.getOrPut(k) { ArrayList() } += ukaz
+        soubory[k] = java.io.File(u.path ?: return)
         // Už se čte: nespouští se podruhé.
-        if (u == snimekSeCte) return
-        if (hned) { fronta.remove(u); fronta.add(0, u) } else if (u !in fronta) fronta += u
+        if (k == snimekSeCte) return
+        if (hned) { fronta.remove(k); fronta.add(0, k) } else if (k !in fronta) fronta += k
         if (snimekSeCte == null) ctiDalsiSnimek()
     }
 
     private fun ctiDalsiSnimek() {
-        if (fronta.isEmpty()) return
-        val u = fronta.removeAt(0)
-        snimekSeCte = u
+        if (zastaveno || fronta.isEmpty()) return
+        val k = fronta.removeAt(0)
+        val video = soubory[k] ?: return ctiDalsiSnimek()
+        snimekSeCte = k
         val slozka = java.io.File(cacheDir, "nahledy")
         Thread {
-            val b = try { u.path?.let { Vzhled.nahledVidea(slozka, java.io.File(it)) } } catch (e: Exception) { null }
+            val b = try { Vzhled.nahledVidea(slozka, video, k) } catch (e: Exception) { null }
             runOnUiThread {
                 snimekSeCte = null
                 if (isDestroyed) return@runOnUiThread
-                snimky[u] = b
-                zajemci.remove(u)?.forEach { it(b) }
+                snimky[k] = b
+                zajemci.remove(k)?.forEach { it(b) }
                 ctiDalsiSnimek()
             }
         }.start()
     }
 
     /** Obrazovka se staví znovu: snímky pro to, co na ní bylo, už nikdo neuvidí. Rozečtený doběhne a uloží se. */
-    private fun zapomenSnimky() { fronta.clear(); zajemci.clear(); ukazanyNahled = ZADNY }
+    private fun zapomenSnimky() { fronta.clear(); zajemci.clear(); soubory.clear(); ukazanyNahled = ZADNY; nahledKlic = null; nahledObrazek = null }
+
+    private val obdelnik = android.graphics.Rect()
+
+    /**
+     * Snímek dostanou jen dlaždice, které jsou vidět nebo kousek za okrajem. Ostatní ho pustí a z fronty vypadnou.
+     * Volá se po každém rozložení a posunu seznamu.
+     */
+    private fun snimkyVDohledu() {
+        if (posuv.height == 0) return
+        val od = posuv.scrollY - v.px(REZERVA)
+        val po = posuv.scrollY + posuv.height + v.px(REZERVA)
+        val chtene = HashSet<String>()
+        for (p in polozky) if (p is DlazdiceView) {
+            p.getDrawingRect(obdelnik)
+            posuv.offsetDescendantRectToMyCoords(p, obdelnik)
+            p.snimek(obdelnik.bottom >= od && obdelnik.top <= po)?.let { chtene += it }
+        }
+        nahledKlic?.let { chtene += it }
+        fronta.retainAll(chtene)
+        zajemci.keys.retainAll(chtene)
+    }
+
+    /** Pro zkoušky: kolik různých snímků z videí nastavení právě drží, ať v paměti, v dlaždicích nebo v náhledu. */
+    internal fun drzenychSnimku(): Int {
+        val ruzne = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<android.graphics.Bitmap, Boolean>())
+        snimky.values.filterNotNullTo(ruzne)
+        for (p in polozky) if (p is DlazdiceView) p.drzi()?.let { ruzne += it }
+        (nahledObrazek?.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap?.let { ruzne += it }
+        return ruzne.size
+    }
 
     private lateinit var posuv: ScrollView
     /** Řádky a dlaždice právě otevřené stránky, jak jdou za sebou. [Stranka.misto] ukazuje sem. */
@@ -111,9 +159,14 @@ class Obrazovka : Activity() {
     override fun onResume() { super.onResume(); kresli(); obnova.run() }
     override fun onPause() { stav.removeCallbacks(obnova); super.onPause() }
 
+    override fun onStart() { super.onStart(); zastaveno = false }
+
     /** Návrat na plochu: Projectivy potřebuje chvilku, než začne upozornění poslouchat. */
     override fun onStop() {
         super.onStop()
+        // Rozečtený snímek doběhne, další se nezačnou. Po návratu si o ně obrazovka řekne znovu ([onResume] ji staví celou).
+        zastaveno = true
+        fronta.clear()
         val c = applicationContext
         Handler(Looper.getMainLooper()).postDelayed({ Kino.pripomen(c) }, 3_000)
     }
@@ -129,6 +182,11 @@ class Obrazovka : Activity() {
         nahled = android.widget.FrameLayout(this).apply { visibility = View.GONE; clipChildren = false }
         seznam = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, v.px(70), 0, v.px(70)) }
         posuv = ScrollView(this).apply { isVerticalScrollBarEnabled = false; isFocusable = false; isFillViewport = true; addView(LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL; addView(seznam, MATCH_PARENT, WRAP_CONTENT) }) }
+        // Až po rozložení, ne během něj: nasazení obrázku by si jinak řeklo o další rozložení uprostřed toho běžícího.
+        val dohled = Runnable { snimkyVDohledu() }
+        fun prepocitej() { posuv.removeCallbacks(dohled); posuv.post(dohled) }
+        posuv.setOnScrollChangeListener { _, _, _, _, _ -> prepocitej() }
+        seznam.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> prepocitej() }
         setContentView(LinearLayout(this).apply {
             setPadding(v.px(110), 0, v.px(96), 0)
             setBackgroundResource(R.drawable.nahradni)
@@ -274,7 +332,7 @@ class Obrazovka : Activity() {
     private fun videa() = Stranka("Videa na pozadí", "Šipkami vyber video, OK otevře, co s ním jde udělat. Číslo je pořadí, ve kterém se střídají.") {
         val smazana = volby.videaSmazana
         listOf(vyber("Pořadí", listOf(false to "popořadě", true to "náhodně"), { "" }, { volby.videaNahodne }, "Jak se videa na ploše střídají") { volby.videaNahodne = it }) +
-            Kino.prehled(this).mapIndexed { i, x -> Radek(x.jmeno, { if (x.zGitHubu) x.stav else "${x.stav}, vlastní" }, video = x.video, dlazdice = true, znacka = "${i + 1}", tlumene = !x.hraje) { otevri(video(x)) } }
+            Kino.prehled(this).mapIndexed { i, x -> Radek(x.jmeno, { if (x.zGitHubu) x.stav else "${x.stav}, vlastní" }, video = x.video, dlazdice = true, znacka = "${i + 1}", tlumene = !x.hraje, klic = x.klic) { otevri(video(x)) } }
                 .ifEmpty { listOf(Radek("V projektoru zatím žádné video není")) } +
             listOfNotNull(if (smazana.isEmpty()) null else Radek("Vrátit smazaná videa", { smazana.sorted().joinToString() }, "Stáhnou se znovu při příští kontrole") {
                 // Čeká na rozdělanou kontrolu videí stejně jako mazání, proto bokem.
@@ -302,7 +360,6 @@ class Obrazovka : Activity() {
                 Thread {
                     val chyba = try { Kino.smaz(applicationContext, x.klic); null } catch (e: Exception) { e.message ?: e.javaClass.simpleName }
                     runOnUiThread { if (!isDestroyed) {
-                        snimky.remove(x.video)
                         if (chyba == null && tady.nadpis == x.jmeno) zpet()
                         rekni(if (chyba == null) "${x.jmeno}: smazáno" else "Smazat se nepovedlo: $chyba")
                     } }
@@ -313,9 +370,8 @@ class Obrazovka : Activity() {
 
     /** Zůstává na stránce videa: posunout jde několikrát za sebou. */
     private fun posunVideo(x: Kino.Polozka, o: Int) {
+        // Mřížka pod touhle stránkou si pamatuje video, ne místo: po návratu stojí ovladač zase na něm, kamkoli se posunulo.
         val misto = Kino.posun(applicationContext, x.klic, o)
-        // V mřížce pod touhle stránkou se dlaždice posunula taky. Po návratu má ovladač stát zase na ní.
-        if (misto != 0) cesta.getOrNull(cesta.size - 2)?.let { it.misto += o }
         rekni(if (misto == 0) "${x.jmeno} je už ${if (o < 0) "první" else "poslední"}" else "${x.jmeno}: teď $misto. v pořadí")
     }
 
@@ -492,7 +548,7 @@ class Obrazovka : Activity() {
             contentDescription = listOf(r.popis, h.trim('‹', '›', ' ')).filter { it.isNotEmpty() }.joinToString(": ")
         }
 
-        override fun onFocusChanged(g: Boolean, d: Int, o: android.graphics.Rect?) { super.onFocusChanged(g, d, o); if (g) { tady.misto = kolikaty; kresliNahled() } }
+        override fun onFocusChanged(g: Boolean, d: Int, o: android.graphics.Rect?) { super.onFocusChanged(g, d, o); if (g) { tady.misto = kolikaty; tady.vybrane = r.klic.ifEmpty { null }; kresliNahled() } }
 
         override fun onKeyDown(k: Int, e: KeyEvent): Boolean {
             // Z řádku do mřížky se vchází na začátek řady dlaždic, ne doprostřed, kam by to vzal Android.
@@ -536,9 +592,24 @@ class Obrazovka : Activity() {
             // Video, které teď nehraje, je v mřížce ztlumené.
             obrazek.alpha = if (r.tlumene) 0.35f else 1f
             setOnClickListener { r.ok(); obnovHodnoty() }
-            r.video?.let { u -> chciSnimek(u) { b -> obrazek.setImageBitmap(b) } }
             obnov()
         }
+
+        private val klic = r.video?.let(::klicSnimku)
+        private var chce = false
+
+        /** [videt] = dlaždice je na obrazovce nebo těsně vedle. Jinak snímek pustí. Vrací klíč snímku, o který stojí. */
+        fun snimek(videt: Boolean): String? {
+            val u = r.video
+            if (u == null || klic == null) return null
+            if (videt != chce) {
+                chce = videt
+                if (videt) chciSnimek(u, klic) { b -> if (chce) obrazek.setImageBitmap(b) } else obrazek.setImageBitmap(null)
+            }
+            return klic.takeIf { videt }
+        }
+
+        fun drzi() = (obrazek.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
 
         override fun obnov() {
             val h = r.hodnota()
@@ -546,7 +617,7 @@ class Obrazovka : Activity() {
             contentDescription = listOf(r.popis, h).filter { it.isNotEmpty() }.joinToString(": ")
         }
 
-        override fun onFocusChanged(g: Boolean, d: Int, o: android.graphics.Rect?) { super.onFocusChanged(g, d, o); if (g) { tady.misto = kolikaty; kresliNahled() } }
+        override fun onFocusChanged(g: Boolean, d: Int, o: android.graphics.Rect?) { super.onFocusChanged(g, d, o); if (g) { tady.misto = kolikaty; tady.vybrane = r.klic.ifEmpty { null }; kresliNahled() } }
 
         override fun onKeyDown(k: Int, e: KeyEvent): Boolean {
             val o = if (k == KeyEvent.KEYCODE_DPAD_LEFT) -1 else if (k == KeyEvent.KEYCODE_DPAD_RIGHT) 1 else return super.onKeyDown(k, e)
@@ -560,7 +631,9 @@ class Obrazovka : Activity() {
         nadpis.text = s.nadpis
         co.text = s.co
         napisStav()
-        val misto = s.misto
+        val radky = s.radky()
+        // Seznam se mohl změnit nebo přerovnat: položka se hledá podle klíče, místo je až záloha.
+        val misto = s.vybrane?.let { k -> radky.indexOfFirst { it.klic == k }.takeIf { it >= 0 } } ?: s.misto
         seznam.removeAllViews()
         polozky.clear()
         zapomenSnimky()
@@ -568,7 +641,7 @@ class Obrazovka : Activity() {
         var rada: LinearLayout? = null
         // Neúplná řada se doplní prázdnými místy, ať dlaždice nejsou roztažené.
         fun dopln() { rada?.let { x -> while (x.childCount < SLOUPCU) x.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f).apply { leftMargin = v.px(MEZERA) }) }; rada = null }
-        for ((i, r) in s.radky().withIndex()) {
+        for ((i, r) in radky.withIndex()) {
             if (!r.dlazdice) {
                 dopln()
                 seznam.addView(RadekView(r, i).also { polozky += it }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = v.px(12) })
@@ -598,6 +671,8 @@ class Obrazovka : Activity() {
         nahled.removeAllViews()
         // Video má poměr stran plátna, kus plochy je nižší.
         nahled.layoutParams = nahled.layoutParams.apply { height = v.px(if (p is Uri) 338 else 250) }
+        nahledKlic = null
+        nahledObrazek = null
         when (p) {
             is Uri -> nahled.addView(snimekVidea(p))
             is Pair<*, *> -> nahled.addView(v.nahled(p.first as Podoba, Spousteni.listky(this)) { l -> if (l.druh == "app") try { packageManager.getApplicationIcon(l.cil) } catch (e: android.content.pm.PackageManager.NameNotFoundException) { null } else null })
@@ -612,11 +687,13 @@ class Obrazovka : Activity() {
         val popisek = v.text(20, Vzhled.TLUMENA, co = "Načítám náhled…")
         addView(obrazek, MATCH_PARENT, MATCH_PARENT)
         addView(popisek, android.widget.FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP or Gravity.START).apply { leftMargin = v.px(22); topMargin = v.px(16) })
+        nahledObrazek = obrazek
+        nahledKlic = klicSnimku(u)
         // Ovladač na tom videu stojí: jeho snímek jde na řadu před ostatní dlaždice.
-        chciSnimek(u, hned = true) { b -> obrazek.setImageBitmap(b); popisek.text = if (b == null) "Náhled se nepovedlo načíst" else "Náhled" }
+        nahledKlic?.let { k -> chciSnimek(u, k, hned = true) { b -> obrazek.setImageBitmap(b); popisek.text = if (b == null) "Náhled se nepovedlo načíst" else "Náhled" } }
     }
 
-    private fun otevri(s: Stranka) { s.misto = 0; cesta += s; rekni(""); kresli() }
+    private fun otevri(s: Stranka) { s.misto = 0; s.vybrane = null; cesta += s; rekni(""); kresli() }
     private fun zpet() { if (cesta.size > 1) { cesta.removeAt(cesta.size - 1); rekni(""); kresli() } }
 
     @Deprecated("Android 6 jiný způsob nemá")
@@ -682,7 +759,9 @@ class Obrazovka : Activity() {
 
     private companion object {
         /** Kolik snímků z videí si nastavení drží v paměti. Jeden má necelý megabajt, ostatní se berou ze souboru. */
-        const val SNIMKU = 16
+        const val SNIMKU = 12
+        /** Jak daleko za okrajem obrazovky má dlaždice ještě snímek: asi půl řady. */
+        const val REZERVA = 150
         /** Mřížka videí: kolik vedle sebe, mezera mezi nimi a výška snímku v dlaždici. */
         const val SLOUPCU = 3
         const val MEZERA = 16
