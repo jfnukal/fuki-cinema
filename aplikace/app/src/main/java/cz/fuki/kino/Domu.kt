@@ -26,7 +26,10 @@ class Domu : AccessibilityService() {
      * spuštěné z plochy Kino ukáže domovská obrazovka Projectivy, plocha se jednou vrátí navrch.
      */
     override fun onAccessibilityEvent(e: AccessibilityEvent) {
-        if (e.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || e.className != DOMOV_PROJECTIVY || !Volby(this).domu) return
+        if (e.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || e.className != DOMOV_PROJECTIVY) return
+        // Projektor právě nastartoval a ukázal svou plochu. Kdo to chce, dostane místo ní Kino.
+        if (PoZapnuti.poStartu(this)) return naPlochu()
+        if (!Volby(this).domu) return
         if (!vratit(SystemClock.uptimeMillis(), stisk, spusteno)) return
         stisk = 0
         spusteno = 0
@@ -36,6 +39,10 @@ class Domu : AccessibilityService() {
     private fun naPlochu() = startActivity(Intent(this, Plocha::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 
     override fun onInterrupt() = Unit
+
+    private val spanek = PoZapnuti.Spanek()
+    override fun onServiceConnected() { super.onServiceConnected(); spanek.prihlas(this) }
+    override fun onDestroy() { spanek.odhlas(this); super.onDestroy() }
 
     companion object {
         private const val DOMOV_PROJECTIVY = "com.spocky.projengmenu.ui.home.MainActivity"

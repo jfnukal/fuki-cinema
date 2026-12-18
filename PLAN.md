@@ -30,6 +30,7 @@ Stav 17. 12. 2026, aplikace Fuki Kino 0.42. Rozhoduje Fuki. Kdo něco dokončí 
   - 🟡 Etapa 0: **Zkouška TV** v Nastavení → Připojení a systém. Pustí obě stanice a napíše obraz, zvuk, plynulost, ochranu přenosu a co umí plátno. Na projektoru zatím nevyzkoušeno.
   - ⬜ Etapa 1: lístek TV, dvě stanice, přepínání, návrat. Až podle výsledku zkoušky.
   - ⬜ Etapa 2: program a ČT sport Plus.
+- 🟡 **Kino samo po zapnutí projektoru** (Nastavení → Připojení a systém, výchozí vypnuto). Po startu i po probuzení ze spánku, každé zapnutí jednou. Hlavní plochou Androidu zůstává Projectivy. Když se plocha dvakrát za sebou nerozběhne, volba se sama vypne. Nouzový návrat ji vypíná taky. Na projektoru nevyzkoušeno: nevíme, jestli Xiaomi zprávu o startu aplikaci pošle a jestli se při spánku plátno opravdu „zhasíná“.
 - ✅ **Zvuk videí na pozadí** (verze 0.56, Nastavení → Pozadí). V klidu a u filmů je ticho. Na projektoru nepotvrzeno.
 - ✅ **Zhasnutí obrazu** po 10 až 120 minutách bez ovladače (verze 0.56): černo, tlumené hodiny, video stojí. Na projektoru nepotvrzeno.
 - ✅ **Opakování videí bez zaseknutí** (verze 0.56). Nový přehrávač, ten z Androidu zůstává jako záloha. Na projektoru nepotvrzeno.
@@ -42,7 +43,7 @@ Stav 17. 12. 2026, aplikace Fuki Kino 0.42. Rozhoduje Fuki. Kdo něco dokončí 
 
 ## Později
 
-- ⬜ **Kino jako hlavní plocha hned po zapnutí projektoru.** Až tahle verze pár dní poběží bez potíží. Napřed ověřit, že HDMI a návrat fungují i bez Projectivy, a nechat cestu zpátky.
+- ⬜ **Kino jako skutečná hlavní plocha Androidu** místo Projectivy. Zatím ne: plocha se po zapnutí umí otevřít sama (viz výš) a Projectivy zůstává jako cesta zpátky.
 - ⬜ **Kinosál:** paprsek jako opravdový kužel. **Moře:** výraznější krátery na měsíci (issue #16).
 
 ## Nápady bez rozhodnutí
