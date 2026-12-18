@@ -55,7 +55,8 @@ class PlochaTest {
     private lateinit var domov: Domov
 
     @Before fun cisto() {
-        for (p in listOf("volby", "pojistka", "kino")) c.getSharedPreferences(p, Context.MODE_PRIVATE).edit().clear().commit()
+        for (p in listOf("volby", "pojistka", "kino", "pozapnuti")) c.getSharedPreferences(p, Context.MODE_PRIVATE).edit().clear().commit()
+        Plocha.drziMs = 8_000; PoZapnuti.odStartu = { SystemClock.elapsedRealtime() }; PoZapnuti.beh = PoZapnuti::znackaBehu; Domu.spusteno = 0
         File(c.filesDir, "kalendar.ics").delete()
         // Ostatní zkoušky nesmějí záležet na tom, jestli je prosinec a jestli se projektor právě zapnul.
         Volby(c).vanoce = false
@@ -147,8 +148,8 @@ class PlochaTest {
         klavesa(KeyEvent.KEYCODE_BACK)
         assertEquals("Zpět vede na lístky", "Plex", vybrane(p))
         assertFalse(na { p.isFinishing })
-        assertTrue("klíč musí jít v hlavičce", domov.klice.all { it == "serverovy-klic" } && domov.klice.isNotEmpty())
-        assertTrue("klíč nesmí být v adrese", domov.cesty.none { "klic" in it })
+        assertTrue("klíč musí jít v hlavičce", domov.klice.toList().all { it == "serverovy-klic" } && domov.klice.isNotEmpty())
+        assertTrue("klíč nesmí být v adrese", domov.cesty.toList().none { "klic" in it })
         na { p.finish() }
     }
 
@@ -166,7 +167,7 @@ class PlochaTest {
         assertEquals("pořadí podle Fukiho, rozbitá chybí", listOf("Pohádky", "Rozkoukané", "Dokumenty", "Nově přidané"), na { texty(p.window.decorView) }.filter { it in nadpisy })
         assertTrue(na { texty(p.window.decorView) }.contains("3,4 °C venku"))
         assertEquals("klíč teploměru jde v hlavičce", "Bearer klic-cidla", domov.opravneni)
-        assertTrue(domov.cesty.none { "klic-cidla" in it })
+        assertTrue(domov.cesty.toList().none { "klic-cidla" in it })
         fun videtCela() = na { val r = android.graphics.Rect(); val w = p.currentFocus!!; w.getGlobalVisibleRect(r) && r.height() >= w.height && r.top > p.window.decorView.height / 4 }
         /** Fuki: do popisu filmu byl vepsaný nadpis „4K Filmy“. */
         fun popisNekoliduje() = na {
@@ -233,7 +234,7 @@ class PlochaTest {
         cekej("vánoční řada") { na { texty(p.window.decorView) }.contains("Vánoční filmy") }
         val t = na { texty(p.window.decorView) }
         assertTrue("$t", t.containsAll(listOf("Do Štědrého dne zbývá 7 dní", "Svátek má Daniel", "Zítra", "17:00  Besídka", "23:50  Rodinné kino")))
-        assertTrue("klíč kalendáře nejde v adrese", domov.cesty.none { "klic-panelu" in it })
+        assertTrue("klíč kalendáře nejde v adrese", domov.cesty.toList().none { "klic-panelu" in it })
         val filmy = Plex(Kino.sit(c), v).rada(Rada("vanoce", "", "Vánoční filmy")).map { it.nazev }
         assertEquals(setOf("Láska nebeská", "Sám doma", "Vánoční koleda"), filmy.toSet())
         snimek("8-vanoce")
@@ -245,6 +246,29 @@ class PlochaTest {
         snimek("10-klid-vanoce")
         na { p.klid(false); p.finish() }
         v.vanoce = false; assertEquals(listOf("More"), scen())
+    }
+
+    /** Plocha potvrzuje právě ten pokus, kterým se po zapnutí sama otevřela. Ruční otevření cizí nezdar nesmaže. */
+    @Test fun potvrzujeSeJenSamocinnePusteni() {
+        videa()
+        val pamet = c.getSharedPreferences("pozapnuti", Context.MODE_PRIVATE)
+        Plocha.drziMs = 500
+        PoZapnuti.odStartu = { 60_000 }; PoZapnuti.beh = { "prvni" }
+        PoZapnuti.nastav(c, true)
+        // Samočinné otevření, které se nerozběhlo: hlídač plochu nepustí, takže ji nikdo nepotvrdí.
+        val hlidac = i.addMonitor(Plocha::class.java.name, null, true)
+        try { assertTrue(PoZapnuti.poStartu(c)); i.waitForIdleSync(); assertEquals(1, hlidac.hits) } finally { i.removeMonitor(hlidac) }
+        assertTrue(pamet.getBoolean("ceka", false))
+        val p = otevri()
+        SystemClock.sleep(2_000)
+        assertTrue("člověk plochu otevřel sám a drží, nezdar automatiky ale platí dál", pamet.getBoolean("ceka", false))
+        // Plocha je vidět dávno po svém potvrzení. Další samočinný pokus k ní dorazí jen jako nový záměr.
+        PoZapnuti.beh = { "druhy" }
+        assertTrue(PoZapnuti.poStartu(c))
+        assertEquals("než se potvrdí, je to druhý pokus za sebou", 1, pamet.getInt("nezdaru", -1))
+        cekej("pokus se potvrdí i bez nového startu plochy") { !pamet.getBoolean("ceka", true) }
+        assertEquals(0, pamet.getInt("nezdaru", -1)); assertTrue(Volby(c).poZapnuti)
+        na { p.finish() }
     }
 
     @Test fun uvodJednouZaZapnuti() {

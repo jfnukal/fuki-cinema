@@ -28,8 +28,12 @@ class Domu : AccessibilityService() {
     override fun onAccessibilityEvent(e: AccessibilityEvent) {
         if (e.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || e.className != DOMOV_PROJECTIVY) return
         // Projektor právě nastartoval a ukázal svou plochu. Kdo to chce, dostane místo ní Kino.
-        if (PoZapnuti.poStartu(this)) return naPlochu()
-        if (!Volby(this).domu) return
+        if (PoZapnuti.poStartu(this)) return
+        if (!Volby(this).domu) {
+            // Kdo z puštěné aplikace odešel na Projectivy, už v ní není. Hned po spuštění ne, to Projectivy jen problikne.
+            if (odesel(SystemClock.uptimeMillis(), spusteno)) spusteno = 0
+            return
+        }
         if (!vratit(SystemClock.uptimeMillis(), stisk, spusteno)) return
         stisk = 0
         spusteno = 0
@@ -56,7 +60,10 @@ class Domu : AccessibilityService() {
         /** Má se plocha Kino vrátit přes Projectivy, která se právě ukázala? Nula = nic takového nebylo. */
         internal fun vratit(ted: Long, stisk: Long, spusteno: Long): Boolean =
             // Hned po spuštění ne: zkratka na HDMI patří Projectivy a její obrazovka může problesknout.
-            (stisk != 0L && ted - stisk < 2_500) || (spusteno != 0L && ted - spusteno > 4_000)
+            (stisk != 0L && ted - stisk < 2_500) || odesel(ted, spusteno)
+
+        /** Z plochy se něco pustilo a teď je vidět Projectivy: člověk z toho odešel. Hned po spuštění ne, to Projectivy jen problikne. */
+        internal fun odesel(ted: Long, spusteno: Long): Boolean = spusteno != 0L && ted - spusteno > 4_000
 
         /** Zapnout ji může jen člověk v nastavení projektoru. */
         fun povolena(c: Context): Boolean = Settings.Secure.getString(c.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()

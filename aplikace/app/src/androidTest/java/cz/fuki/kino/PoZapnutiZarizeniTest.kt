@@ -27,17 +27,24 @@ class PoZapnutiZarizeniTest {
     @Before fun cisto() {
         for (p in listOf("volby", "pozapnuti")) c.getSharedPreferences(p, Context.MODE_PRIVATE).edit().clear().commit()
         PoZapnuti.odStartu = { 60_000 }
+        zapnuti = 0; PoZapnuti.beh = { "beh$zapnuti" }
+        Domu.spusteno = 0
         plocha = i.addMonitor(Plocha::class.java.name, null, true)
     }
     @After fun uklid() {
         i.removeMonitor(plocha)
         PoZapnuti.odStartu = { SystemClock.elapsedRealtime() }
+        PoZapnuti.beh = PoZapnuti::znackaBehu
+        Domu.spusteno = 0
         for (p in listOf("volby", "pozapnuti")) c.getSharedPreferences(p, Context.MODE_PRIVATE).edit().clear().commit()
     }
 
     private fun start() { PoStartu().onReceive(c, Intent(Intent.ACTION_BOOT_COMPLETED)); i.waitForIdleSync(); SystemClock.sleep(300) }
-    /** Další zapnutí: start, na který se reagovalo, je o hodinu starší. */
-    private fun dalsiZapnuti() = pamet().edit().putLong("start", pamet().getLong("start", 0) - 3_600_000).commit()
+    /** Další zapnutí: Android běží znovu, takže má jinou značku běhu. */
+    @Volatile private var zapnuti = 0
+    private fun dalsiZapnuti() { zapnuti++ }
+    /** Plocha se rozběhla a potvrdila pokus, kterým byla otevřena. */
+    private fun potvrd() = PoZapnuti.povedloSe(c, pamet().getLong("cislo", 0))
 
     @Test fun vypnutoNicNeotevira() {
         assertFalse("výchozí je vypnuto", Volby(c).poZapnuti)
@@ -52,11 +59,11 @@ class PoZapnutiZarizeniTest {
         start()
         assertFalse("služba Domů už na tentýž start nereaguje", PoZapnuti.poStartu(c))
         assertEquals(1, plocha.hits)
-        PoZapnuti.povedloSe(c)
+        potvrd()
         dalsiZapnuti()
         assertTrue("při dalším zapnutí zase, tentokrát přes službu Domů", PoZapnuti.poStartu(c))
         start()
-        assertEquals("a zpráva o startu už podruhé neotevírá", 1, plocha.hits)
+        assertEquals("a zpráva o startu už podruhé neotevírá", 2, plocha.hits)
     }
 
     @Test fun jinaZpravaNeboPozdePoStartuNeotevre() {
@@ -84,7 +91,7 @@ class PoZapnutiZarizeniTest {
 
     @Test fun potvrzenaPlochaPojistkuNespusti() {
         PoZapnuti.nastav(c, true)
-        repeat(5) { start(); PoZapnuti.povedloSe(c); dalsiZapnuti() }
+        repeat(5) { start(); potvrd(); dalsiZapnuti() }
         assertEquals(5, plocha.hits); assertTrue(Volby(c).poZapnuti); assertFalse(PoZapnuti.vypnulaPojistka(c))
     }
 
@@ -96,7 +103,58 @@ class PoZapnutiZarizeniTest {
         val s = PoZapnuti.Spanek()
         i.runOnMainSync { s.onReceive(c, Intent(Intent.ACTION_SCREEN_OFF)); s.onReceive(c, Intent(Intent.ACTION_SCREEN_ON)) }
         SystemClock.sleep(2_200)
-        assertEquals(0, plocha.hits)
+        assertEquals("jen to jedno delší", 1, plocha.hits)
+    }
+
+    @Test fun dvaRestartyKratcePoSobeJsouDvaStarty() {
+        PoZapnuti.nastav(c, true)
+        start(); potvrd()
+        // Restart po třech minutách: hodiny ukazují skoro totéž, značka běhu je jiná.
+        dalsiZapnuti(); pamet().edit().putLong("start", pamet().getLong("start", 0) - 3 * 60_000).commit()
+        start()
+        assertEquals(2, plocha.hits)
+    }
+
+    @Test fun posunHodinNovyStartNevyrobi() {
+        PoZapnuti.nastav(c, true)
+        start(); potvrd()
+        // Hodiny se během téhož běhu srovnaly o čtvrt hodiny. Druhá zpráva dorazí o minutu později.
+        pamet().edit().putLong("start", pamet().getLong("start", 0) - 15 * 60_000).commit()
+        PoZapnuti.odStartu = { 120_000 }
+        start()
+        assertFalse(PoZapnuti.poStartu(c))
+        assertEquals("pořád jedno zapnutí, jedno otevření", 1, plocha.hits)
+    }
+
+    /** Tma 40 s, probuzení otevře plochu. Hned nato dorazí Projectivy a opožděná zpráva o startu. */
+    @Test fun soubezneSignalySdilejiJedenPokus() {
+        PoZapnuti.nastav(c, true)
+        assertTrue(PoZapnuti.poProbuzeni(c, 40_000))
+        PoZapnuti.odStartu = { 63_000 }
+        assertFalse("služba Domů u Projectivy", PoZapnuti.poStartu(c))
+        start()
+        assertFalse("druhé rozsvícení", PoZapnuti.poProbuzeni(c, 40_000))
+        i.waitForIdleSync()
+        assertEquals("jedno otevření", 1, plocha.hits); assertEquals("a žádný nezdar navíc", 0, pamet().getInt("nezdaru", -1)); assertTrue(Volby(c).poZapnuti)
+        // O půl minuty později je to už nový pokus. Ten první nikdo nepotvrdil, takže se počítá jako nezdar.
+        PoZapnuti.odStartu = { 100_000 }
+        assertTrue(PoZapnuti.poProbuzeni(c, 40_000)); assertEquals(1, pamet().getInt("nezdaru", -1))
+    }
+
+    @Test fun probuzeniNeprekryjeCoSiClovekPustilZPlochy() {
+        PoZapnuti.nastav(c, true)
+        Domu.spusteno = SystemClock.uptimeMillis()
+        assertFalse(PoZapnuti.poProbuzeni(c, 60_000))
+        i.waitForIdleSync()
+        assertEquals(0, plocha.hits); assertFalse("a nepočítá se to ani jako pokus", pamet().getBoolean("ceka", false))
+        Domu.spusteno = 0
+        assertTrue("z plochy nebo z Projectivy se otevře", PoZapnuti.poProbuzeni(c, 60_000))
+    }
+
+    /** Podle téhle značky se pozná restart. Emulátor Androidu 6 ji vydá; jestli i projektor, ukáže až projektor. */
+    @Test fun znackaBehuSeNaAndroidu6Precte() {
+        val z = PoZapnuti.znackaBehu()
+        assertNotNull(z); assertEquals("během jednoho běhu se nemění", z, PoZapnuti.znackaBehu())
     }
 
     @Test fun nouzovyNavratVypneDomuIOtevirani() {
