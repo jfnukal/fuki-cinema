@@ -37,4 +37,76 @@ class TvTest {
     }
 
     @Test fun zkouskaZnaObeStanice() = assertEquals(listOf("CH_4" to "ČT sport", "CH_2" to "ČT2"), Tv.STANICE.map { it.id to it.jmeno })
+
+    // ---- program ----
+
+    private fun cas(h: Int, m: Int) = java.util.GregorianCalendar(java.util.TimeZone.getTimeZone("UTC")).apply { clear(); set(2026, 11, 18, h, m, 0) }.timeInMillis
+    private fun iso(h: Int, m: Int) = String.format(java.util.Locale.ROOT, "2026-12-18T%02d:%02d:00.000Z", h, m)
+    private fun porad(kanal: String, jmeno: String, nazev: String, od: String, konec: String, plus: Boolean = false, hrat: Boolean = true) =
+        """{"encoder":"$kanal","channelSettings":{"channelName":"$jmeno"},"title":"$nazev","startsAt":"$od","endsAt":"$konec","isExtra":$plus,"isPlayable":$hrat}"""
+    private fun program(vararg radky: String) = """{"data":{"liveBroadcastFind":[${radky.joinToString(",")}]}}"""
+    private fun vPraze(co: () -> Unit) { val puvodni = java.util.TimeZone.getDefault(); java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("Europe/Prague")); try { co() } finally { java.util.TimeZone.setDefault(puvodni) } }
+
+    @Test fun programStanicAPrenosuPlus() {
+        val p = Tv.rozborProgramu(program(
+            """{"current":${porad("CH_1", "ČT1", "Koncert", iso(9, 29), iso(10, 30), hrat = false)},"next":${porad("CH_1", "ČT1", "AZ-kvíz", iso(10, 30), iso(10, 55))}}""",
+            """{"current":${porad("CH_4", "cokoli", "  SP v alpském   lyžování ", iso(9, 27), iso(10, 37))},"next":${porad("CH_4", "ČT sport", "Studio ČT sport", iso(10, 40), iso(11, 0))}}""",
+            """{"current":${porad("CH_29", "ČT sport Plus", "Super G žen", iso(9, 24), iso(11, 44), plus = true)},"next":null}""",
+            """{"current":${porad("CH_27", "", "Skikros", iso(9, 24), iso(10, 59), plus = true)}}""",
+            // Tomuhle aplikace nerozumí a přeskočí to: cizí označení, pořad beze jména, stanice bez pořadu, podruhé totéž.
+            """{"current":${porad("../../jinam", "X", "Podvrh", iso(9, 0), iso(10, 0))}}""", """{"current":${porad("CH_5", "ČT :D", "", iso(9, 0), iso(10, 0))}}""",
+            """{"current":null,"next":${porad("CH_2", "ČT2", "Později", iso(12, 0), iso(13, 0))}}""", """{"current":${porad("CH_29", "ČT sport Plus", "Dvojník", iso(9, 0), iso(10, 0), plus = true)}}""", "7"))
+        assertEquals(listOf("CH_1", "CH_4", "CH_29", "CH_27"), p.map { it.stanice.id })
+        val sport = p[1]
+        assertEquals("jméno pevné stanice je naše, ne z odpovědi", "ČT sport", sport.stanice.jmeno); assertFalse(sport.stanice.plus)
+        assertEquals("SP v alpském lyžování", sport.ted.nazev); assertEquals(cas(9, 27), sport.ted.od); assertEquals(cas(10, 37), sport.ted.konec)
+        assertEquals("Studio ČT sport", sport.pak!!.nazev); assertEquals(cas(10, 40), sport.pak!!.od)
+        assertFalse("jen v televizním vysílání", p[0].ted.hratelny); assertTrue(p[0].pak!!.hratelny)
+        assertTrue(p[2].stanice.plus); assertNull(p[2].pak); assertEquals("přenos beze jména stanice", "ČT sport Plus", p[3].stanice.jmeno)
+        assertEquals("dlouhý název se zkrátí", 90, Tv.rozborProgramu(program("""{"current":${porad("CH_2", "ČT2", "x".repeat(300), iso(9, 0), iso(10, 0))}}"""))[0].ted.nazev.length)
+    }
+
+    @Test fun vadnyProgramNeniPrazdnyProgram() {
+        for (o in listOf("", "[]", "{}", """{"data":null}""", """{"data":{"liveBroadcastFind":null}}""", """{"errors":[{"message":"chyba"}]}""", "<html>503</html>"))
+            try { Tv.rozborProgramu(o); fail("prošlo: $o") } catch (e: org.json.JSONException) { /* správně */ }
+        assertEquals("prázdný seznam je platná odpověď", 0, Tv.rozborProgramu(program()).size)
+    }
+
+    @Test fun casKteryNedavaSmyslSeNeukazuje() {
+        assertEquals(cas(9, 27), Tv.cas("2026-12-18T09:27:00.000Z")); assertEquals(cas(9, 27), Tv.cas("2026-12-18T09:27:00Z"))
+        for (s in listOf("", "zítra", "2026-12-18T09:27:00", "2026-13-45T99:99:99.000Z", "2026-12-18 09:27:00.000Z")) assertEquals(s, 0L, Tv.cas(s))
+        // Konec před začátkem nebo jen půlka údaje: pořad zůstane, časy ne.
+        for ((od, konec) in listOf(iso(10, 0) to iso(9, 0), iso(10, 0) to "", "" to iso(9, 0), iso(10, 0) to iso(10, 0))) {
+            val r = Tv.rozborProgramu(program("""{"current":${porad("CH_2", "ČT2", "Film", od, konec)}}"""))[0]
+            assertEquals(0L, r.ted.od); assertEquals(0L, r.ted.konec)
+            vPraze { assertEquals("Film" to "", Tv.popis(r, cas(9, 30))); assertNull(Tv.prubeh(r, cas(9, 30))) }
+        }
+    }
+
+    @Test fun popisAProbehPoradu() = vPraze {
+        val s = Tv.STANICE[0]
+        val r = Tv.Radek(s, Tv.Porad("Lyžování", cas(9, 27), cas(10, 37)), Tv.Porad("Studio", cas(10, 40), cas(11, 0)))
+        assertEquals("v Praze je o hodinu víc", "Lyžování  ·  do 11:37" to "Pak 11:40  Studio", Tv.popis(r, cas(10, 0)))
+        assertEquals(0.5f, Tv.prubeh(Tv.Radek(s, Tv.Porad("A", cas(9, 0), cas(10, 0)), null), cas(9, 30))!!, 0.001f)
+        // Program zestárl: co skončilo, se neukazuje. Mezi pořady se neví nic, další nastoupí, až začne.
+        assertEquals("" to "", Tv.popis(r, cas(10, 38))); assertNull(Tv.prubeh(r, cas(10, 38)))
+        assertEquals("Studio  ·  do 12:00" to "", Tv.popis(r, cas(10, 45)))
+        assertEquals("" to "", Tv.popis(r, cas(11, 30))); assertEquals("" to "", Tv.popis(null, cas(10, 0)))
+        // Pořad, který ČT na internetu nevysílá.
+        val jenTv = Tv.Radek(s, Tv.Porad("Koncert", cas(9, 29), cas(10, 30), hratelny = false), Tv.Porad("AZ-kvíz", cas(10, 30), cas(10, 55)))
+        assertEquals("Koncert  ·  do 11:30" to "Tenhle pořad ČT na internetu nevysílá. Pak 11:30  AZ-kvíz", Tv.popis(jenTv, cas(10, 0)))
+        assertEquals("AZ-kvíz  ·  do 11:55" to "", Tv.popis(jenTv, cas(10, 31)))
+        // Přes půlnoc.
+        val noc = Tv.Radek(s, Tv.Porad("Noční film", cas(22, 30), cas(23, 40)), null)
+        assertEquals("Noční film  ·  do 0:40" to "", Tv.popis(noc, cas(23, 0)))
+    }
+
+    @Test fun nabidkaStanic() {
+        fun plus(id: String) = Tv.Radek(Tv.Stanice(id, "ČT sport Plus", true), Tv.Porad("Přenos $id", 0, 0), null)
+        val sport = Tv.Radek(Tv.STANICE[0], Tv.Porad("Lyžování", 0, 0), null)
+        assertEquals("bez programu jen pevné stanice", listOf("CH_4", "CH_2"), Tv.nabidka(emptyList(), null).map { it.id })
+        assertEquals(listOf("CH_4", "CH_2", "CH_29", "CH_27"), Tv.nabidka(listOf(plus("CH_29"), sport, plus("CH_27")), null).map { it.id })
+        assertEquals("naladěný přenos zůstane, i když z programu zmizel", listOf("CH_4", "CH_2", "CH_27", "CH_29"), Tv.nabidka(listOf(plus("CH_27")), Tv.Stanice("CH_29", "ČT sport Plus", true)).map { it.id })
+        assertEquals("pevná stanice se nezdvojí, ani kdyby ji ČT označila za přenos Plus", listOf("CH_4", "CH_2"), Tv.nabidka(listOf(plus("CH_4")), Tv.STANICE[1]).map { it.id })
+    }
 }

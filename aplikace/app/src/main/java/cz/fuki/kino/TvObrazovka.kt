@@ -54,6 +54,8 @@ class TvObrazovka : Activity() {
         internal var opravaMs = 60_000L
         /** Jak často se program načítá znovu. */
         internal var programMs = 60_000L
+        /** Jak často se překreslují hodiny a průběh pořadu. */
+        internal var tikMs = 10_000L
         /** Zkoušky tudy sledují, kdy přehrávač vznikl a kdy se uvolnil. */
         @Volatile internal var hlas: ((String) -> Unit)? = null
 
@@ -117,7 +119,7 @@ class TvObrazovka : Activity() {
     private var nakresleno = ""
 
     private val nacteni = Runnable { nacti() }
-    private val tik = object : Runnable { override fun run() { nactiProgram(); kresli(); hodiny.postDelayed(this, 10_000) } }
+    private val tik = object : Runnable { override fun run() { nactiProgram(); kresli(); hodiny.postDelayed(this, tikMs) } }
     private val schovej = Runnable { kresli() }
 
     // Co je na plátně, pro zkoušky.
@@ -363,7 +365,9 @@ class TvObrazovka : Activity() {
             val p: List<Tv.Radek>? = try { Tv.program(c) } catch (e: Exception) { android.util.Log.w("FukiKino", "program TV: ${e.javaClass.simpleName}"); null }
             runOnUiThread {
                 programBezi = false
-                if (moje != relace || p == null) return@runOnUiThread
+                // Odpověď z minulé návštěvy obrazovky se zahodí a zeptá se znovu hned, ne až za minutu.
+                if (moje != relace) { programKdy = 0; return@runOnUiThread }
+                if (p == null) return@runOnUiThread
                 program = p.associateBy { it.stanice.id }
                 stanice = Tv.nabidka(p, naladena)
                 if (stanice.none { it.id == vybrana }) vybrana = naladena.id
