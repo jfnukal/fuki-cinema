@@ -1180,11 +1180,13 @@ class PlochaTest {
         // Přehrát na ploše pustí i vypnuté video, hned a jednou.
         v.videaVypnuta = setOf("More")
         naRadek("More"); klavesa(OK); assertEquals("Přehrát na ploše", vyber(o))
+        // Zkušební soubory nejsou videa: skutečný přehrávač by ukázku hned vzdal. Tady jde o to, že se pustí.
+        nahradni { it.u.pripraveno(); it.u.videt() }
         val hlidac = i.addMonitor(Plocha::class.java.name, null, false)
         klavesa(OK)
         val p = hlidac.waitForActivityWithTimeout(10_000) as Plocha
         i.removeMonitor(hlidac)
-        cekej("vypnuté video se na požádání nepustilo") { na { p.video.ukazka }?.lastPathSegment?.let(Video::popis) == "More" }
+        cekej("vypnuté video se na požádání nepustilo") { hraje(p) == "More" && na { p.video.ukazka }?.lastPathSegment?.let(Video::popis) == "More" }
         assertNull("jen jednou", Plocha.ukazat); assertEquals("ve střídání vypnuté video není", listOf("Kinosal"), naPlose())
         // Lístek ho svým videem nepřebije, dokud Fuki nesáhne na ovladač.
         SystemClock.sleep(1_500)
@@ -1217,6 +1219,20 @@ class PlochaTest {
         SystemClock.sleep(1_200)
         assertEquals(potom, hraje(p)); assertEquals("More hrálo jednou", 1, vse.count { it.video == "More" })
         if (potom != null) assertEquals("jediné povolené video se opakuje, se dvěma se čeká na konec", povolenych == 1, na { (p.video.prehravac as Nahradni).opakuj })
+        na { p.finish() }
+    }
+
+    /** Ukázka, kterou projektor přehrát neumí, se nezkouší dokola: plocha se vrátí k povoleným videím. */
+    @Test fun ukazkaKteraNejdePrehratSeVzda() {
+        videa("More", "Kinosal", "Dest")
+        Volby(c).videaVypnuta = setOf("More")
+        val vse = nahradni { if (it.video == "More") it.u.chyba(false) else { it.u.pripraveno(); it.u.videt() } }
+        Plocha.ukazat = Kino.videa(c).first { Video.popis(it.lastPathSegment!!) == "More" }
+        val p = otevri()
+        cekej("po vadné ukázce má hrát Kinosal, zkoušelo se ${vse.map { it.video }}") { hraje(p) == "Kinosal" && na { p.video.ukazka } == null }
+        SystemClock.sleep(1_200)
+        assertEquals("ukázka se zkusila v obou přehrávačích a dost", listOf("More" to true, "More" to false), vse.filter { it.video == "More" }.map { it.video to it.plynuly })
+        assertEquals("Kinosal", hraje(p))
         na { p.finish() }
     }
 
