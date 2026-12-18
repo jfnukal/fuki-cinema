@@ -1014,8 +1014,9 @@ class PlochaTest {
         cekej("lístky se nenakreslily") { l { it.size } >= 4 }
         assertEquals("Plex", vybrane(p))
         assertEquals(Vzhled(c).px(276) to Vzhled(c).px(155), l { it[0].width to it[0].height })
-        fun vlevo() = l { x -> IntArray(2).also { x[0].getLocationOnScreen(it) }[0] }
-        assertEquals("první lístek je tam, kde býval: šipka dolů z něj musí dál vést na první plakát", Vzhled(c).px(96 + 34), vlevo())
+        // Měří se druhý lístek: vybraný první je zvětšený, jeho okraj je proto o kousek jinde.
+        fun vlevo() = l { x -> IntArray(2).also { x[1].getLocationOnScreen(it) }[0] }
+        assertEquals("lístky jsou tam, kde bývaly: šipka dolů z prvního musí dál vést na první plakát", Vzhled(c).px(96 + 34 + 276 + 26), vlevo())
         cekej("vybraný lístek se nezvětšil") { l { it[0].scaleX } > 1.05f }
         assertEquals(1.06f, l { it[0].scaleX }, 0.001f); assertEquals(1f, l { it[0].alpha }, 0.001f)
         assertEquals("ostatní jsou ztlumené", ListekView.TLUMENY, l { it[1].alpha }, 0.001f)
@@ -1029,7 +1030,7 @@ class PlochaTest {
         p = otevri()
         cekej("lístky se nenakreslily") { l { it.size } >= 4 }
         assertEquals(Vzhled(c).px(316) to Vzhled(c).px(177), l { it[0].width to it[0].height })
-        assertEquals("i s rámečkem", Vzhled(c).px(96 + 34), vlevo())
+        assertEquals("i s rámečkem a velkými lístky", Vzhled(c).px(96 + 34 + 316 + 29), vlevo())
         cekej("vybraný lístek se nezvětšil") { l { it[0].scaleX } > 1.05f }
         assertEquals(1.09f, l { it[0].scaleX }, 0.001f); assertEquals(1f, l { it[1].alpha }, 0.001f)
         snimek("46-plocha-ramecek-velke")
