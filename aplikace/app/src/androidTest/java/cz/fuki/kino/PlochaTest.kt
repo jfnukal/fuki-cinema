@@ -1236,6 +1236,49 @@ class PlochaTest {
         na { p.finish() }
     }
 
+    /** Druhá kontrola GPT u #42: obnova seznamu videí na pozadí (plocha ji dělá sama) ukázku utnula. */
+    @Test fun novySeznamVideiUkazkuNeprerusi() {
+        videa("More", "Kinosal", "Dest")
+        val v = Volby(c)
+        v.stridani = 0
+        v.videaVypnuta = setOf("More", "Dest")
+        val vse = nahradni { it.u.pripraveno(); it.u.videt() }
+        Plocha.ukazat = Kino.videa(c).first { Video.popis(it.lastPathSegment!!) == "More" }
+        val p = otevri()
+        cekej("ukázka nehraje, hraje ${hraje(p)}") { hraje(p) == "More" && na { p.video.ukazka } != null }
+        val ukazka = na { p.video.prehravac as Nahradni }
+        // Přibylo povolené video. Ukázka hraje dál, tentýž přehrávač.
+        val otevreno = vse.size
+        v.videaVypnuta = setOf("More")
+        na { p.video.nastav(Kino.naPlochu(c)) }
+        SystemClock.sleep(1_200)
+        assertSame("ukázka hraje dál", ukazka, na { p.video.prehravac }); assertFalse(ukazka.zavreny)
+        assertEquals("nic dalšího se neotevřelo", otevreno, vse.size); assertEquals("More", hraje(p)); assertNotNull(na { p.video.ukazka })
+        // Až po jejím konci přijde na řadu nový seznam, od prvního videa.
+        na { ukazka.u.dohralo() }
+        cekej("po ukázce má hrát Kinosal, hrálo ${vse.map { it.video }}") { hraje(p) == "Kinosal" && na { p.video.ukazka } == null }
+        assertFalse("se dvěma videi se neopakuje, nový seznam platí", na { (p.video.prehravac as Nahradni).opakuj })
+        na { (p.video.prehravac as Nahradni).u.dohralo() }
+        cekej("střídá se podle nového seznamu, hrálo ${vse.map { it.video }}") { hraje(p) == "Dest" }
+        na { p.finish() }
+    }
+
+    /** Druhá kontrola GPT u #42: sezónní video přiřazené lístku hrálo i mimo období. */
+    @Test fun listekNepustiVideoMimoObdobi() {
+        videa("More", "Zima")
+        karty("complexappandroid" to "Zima")
+        c.getSharedPreferences("kino", Context.MODE_PRIVATE).edit().putString("obdobi", JSONObject(mapOf("Zima" to "01-01/12-31")).toString()).commit()
+        fun jmeno(u: android.net.Uri?) = u?.lastPathSegment?.let(Video::popis)
+        val v = Volby(c)
+        assertFalse(v.vanoce)
+        assertNull("vypnuté Vánoce: sezónní video nepustí ani lístek", Kino.scena(c, "com.plexapp.android", "Plex"))
+        assertEquals(listOf("More"), Kino.naPlochu(c).map { jmeno(it) })
+        v.vanoce = true
+        assertEquals("v období ho lístek pustí", "Zima", jmeno(Kino.scena(c, "com.plexapp.android", "Plex")))
+        v.videaVypnuta = setOf("Zima")
+        assertNull("vypnuté video lístek nepustí", Kino.scena(c, "com.plexapp.android", "Plex"))
+    }
+
     /** Kontrola GPT u #42: nastavení intervalu střídání přestalo platit za běhu (jeho setter se omylem přilepil k jiné volbě). */
     @Test fun zmenaStridaniPlatiHnedBezNovehoPrehravace() {
         videa("More", "Dest")
@@ -1301,7 +1344,7 @@ class PlochaTest {
 
     /** Kontrola GPT u #42: rychlé listování videi pouštělo pro každý řádek vlastní čtení snímku, i dvakrát pro totéž video. */
     @Test fun nahledyVideiSeCtouJedenPoDruhem() {
-        videa("More", "Kinosal", "Dest")
+        videa("More", "Kinosal", "Dest", "Zima", "Tunel", "Vesmir")
         i.setInTouchMode(false)
         val zamek = Any(); var bezi = 0; var nejvic = 0
         val cteno = java.util.Collections.synchronizedList(ArrayList<String>())
@@ -1329,6 +1372,26 @@ class PlochaTest {
             klavesa(DOLU); cekej("druhý snímek") { cteno.size == 2 && hotovo() }
             klavesa(NAHORU); SystemClock.sleep(600)
             assertEquals(listOf("More", "Kinosal"), cteno.toList()); assertTrue(na { texty(o.nahled) }.contains("Náhled"))
+            assertEquals(1, synchronized(zamek) { nejvic })
+            // Druhá kontrola GPT: návrat na hotový náhled. Rychle na Tunel: čte se Dest, pak rovnou Tunel (Zima se přeskočí).
+            for (k in listOf(DOLU, DOLU, DOLU, DOLU)) i.sendKeyDownUpSync(k)
+            assertEquals("Tunel: hraje", vyber(o))
+            cekej("Tunel se nezačal číst, četlo se $cteno") { cteno.toList() == listOf("More", "Kinosal", "Dest", "Tunel") }
+            // Zatímco se čte Tunel: přes Zimu (ta by čekala) zpátky na Dest, který už hotový je.
+            i.sendKeyDownUpSync(NAHORU); i.sendKeyDownUpSync(NAHORU)
+            assertEquals("Dest: hraje", vyber(o)); assertTrue("hotový náhled je vidět hned", na { texty(o.nahled) }.contains("Náhled"))
+            cekej("čtení nedoběhlo") { synchronized(zamek) { bezi } == 0 }
+            SystemClock.sleep(800)
+            assertEquals("opuštěná Zima se nečetla", listOf("More", "Kinosal", "Dest", "Tunel"), cteno.toList())
+            // Odchod ze seznamu: čte se Zima, čeká Vesmir, a Fuki jde o stránku zpět.
+            i.sendKeyDownUpSync(DOLU)
+            cekej("Zima se nezačala číst, četlo se $cteno") { cteno.size == 5 }
+            i.sendKeyDownUpSync(DOLU); i.sendKeyDownUpSync(DOLU)
+            assertEquals("Vesmir: hraje", vyber(o))
+            i.sendKeyDownUpSync(ZPET)
+            cekej("čtení nedoběhlo") { synchronized(zamek) { bezi } == 0 }
+            SystemClock.sleep(800)
+            assertEquals("po odchodu se Vesmir nečetl", listOf("More", "Kinosal", "Dest", "Tunel", "Zima"), cteno.toList())
             assertEquals(1, synchronized(zamek) { nejvic })
             na { o.finish() }
         } finally { Vzhled.ctecka = null }

@@ -105,12 +105,14 @@ object Kino {
         JSONObject(pamet(c).getString(klic, "{}")!!).let { o -> o.keys().asSequence().associateWith { o.getString(it) } }
     } catch (e: JSONException) { emptyMap() }
 
-    /** Video k vybrané kartě podle prvního jména, které nastaveni.json zná. Null = žádné vlastní nemá. */
+    /**
+     * Video k vybrané kartě podle prvního jména, které nastaveni.json zná. Null = žádné vlastní nemá, nebo ho teď
+     * hrát nemá: Fuki ho vypnul, není jeho období nebo jsou vypnuté Vánoce. Lístek pak nechá hrát, co hraje.
+     */
     fun scena(c: Context, vararg jmena: String?): Uri? {
         val k = karty(c)
         val video = jmena.firstNotNullOfOrNull { j -> j?.let { k[Vyber.klic(it)] } } ?: return null
-        if (video in Volby(c).videaVypnuta) return null
-        return videa(c).firstOrNull { Video.popis(it.lastPathSegment!!) == video }
+        return vSezone(c, videa(c)).firstOrNull { Video.popis(it.lastPathSegment!!) == video }
     }
 
     /** Bez videí, která mají období a teď není, a bez těch, která Fuki vypnul jednotlivě. */
