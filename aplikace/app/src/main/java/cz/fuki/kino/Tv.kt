@@ -24,7 +24,8 @@ import java.util.concurrent.atomic.AtomicInteger
  * ČT k němu žádný veřejný návod nevydala, takže může kdykoli přestat platit.
  */
 internal object Tv {
-    class Stanice(val id: String, val jmeno: String)
+    /** [plus] = souběžný přenos ČT sport Plus. Ten existuje, jen dokud běží, a pozná se podle pořadu, ne podle jména stanice. */
+    class Stanice(val id: String, val jmeno: String, val plus: Boolean = false)
 
     val STANICE = listOf(Stanice("CH_4", "ČT sport"), Stanice("CH_2", "ČT2"))
 
@@ -132,6 +133,83 @@ internal object Tv {
     @OptIn(UnstableApi::class)
     fun meric(c: Context): androidx.media3.exoplayer.upstream.DefaultBandwidthMeter =
         androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.Builder(c).setInitialBitrateEstimate(ODHAD_RYCHLOSTI).build()
+
+    // ---- program: co stanice právě vysílá a co bude následovat ----
+
+    /** [konec] 0 = čas není znám. [hratelny] false = ČT ten pořad na internetu nevysílá, na stanici je místo něj jen cedule. */
+    class Porad(val nazev: String, val od: Long, val konec: Long, val hratelny: Boolean = true)
+    class Radek(val stanice: Stanice, val ted: Porad, val pak: Porad?)
+
+    private const val PROGRAM = "https://api.ceskatelevize.cz/graphql/?client=iVysilaniWeb&version=1.131.1&query="
+    private const val DOTAZ = "{ liveBroadcastFind { current { encoder channelSettings { channelName } title startsAt endsAt isExtra isPlayable } " +
+        "next { encoder title startsAt endsAt isPlayable } } }"
+
+    /** Zkoušky dosazují vlastní program. */
+    @Volatile internal var zdrojProgramu: (() -> List<Radek>)? = null
+
+    /**
+     * Co ČT právě vysílá, i s přenosy ČT sport Plus. Ptá se po síti, nevolat z hlavního vlákna.
+     * Stejný dotaz používá doplněk iVysílání pro Kodi. Když se zkouškám dosadí vysílání a program ne, je program prázdný:
+     * zkouška na internet nesahá.
+     */
+    fun program(c: Context): List<Radek> = zdrojProgramu?.invoke() ?: if (zdroj != null) emptyList() else try {
+        rozborProgramu(String(Kino.sit(c).data(PROGRAM + java.net.URLEncoder.encode(DOTAZ, "UTF-8"), cekej = 10_000, nejvys = 400_000), Charsets.UTF_8))
+    } catch (e: JSONException) { throw IOException("ČT poslala program jinak, než aplikace čeká") }
+
+    private val OZNACENI = Regex("CH_[A-Za-z0-9]{1,12}")
+
+    /** Řádky, kterým aplikace nerozumí, přeskočí. Vadná odpověď jako celek vyhodí JSONException. */
+    fun rozborProgramu(odpoved: String): List<Radek> {
+        val vse = JSONObject(odpoved).getJSONObject("data").getJSONArray("liveBroadcastFind")
+        fun porad(o: JSONObject?): Porad? {
+            val nazev = o?.optString("title").orEmpty().replace(Regex("\\s+"), " ").trim().take(90)
+            if (o == null || nazev.isEmpty()) return null
+            val od = cas(o.optString("startsAt"))
+            val konec = cas(o.optString("endsAt"))
+            // Čas, který nedává smysl, se neukazuje vůbec. Vymyšlený čas je horší než žádný.
+            return Porad(nazev, if (od > 0 && konec > od) od else 0, if (od > 0 && konec > od) konec else 0, o.optBoolean("isPlayable", true))
+        }
+        return (0 until vse.length()).mapNotNull { i ->
+            val o = vse.optJSONObject(i) ?: return@mapNotNull null
+            val ted = o.optJSONObject("current") ?: return@mapNotNull null
+            val id = ted.optString("encoder").takeIf { OZNACENI.matches(it) } ?: return@mapNotNull null
+            val plus = ted.optBoolean("isExtra")
+            val jmeno = STANICE.firstOrNull { it.id == id }?.jmeno ?: ted.optJSONObject("channelSettings")?.optString("channelName").orEmpty().trim().take(24).ifEmpty { if (plus) "ČT sport Plus" else return@mapNotNull null }
+            Radek(Stanice(id, jmeno, plus), porad(ted) ?: return@mapNotNull null, porad(o.optJSONObject("next")))
+        }.distinctBy { it.stanice.id }
+    }
+
+    /** „2026-12-18T09:27:00.000Z“ na milisekundy, 0 = nejde přečíst. */
+    internal fun cas(s: String): Long = try {
+        if (s.length < 19 || !s.endsWith("Z")) 0 else java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.ROOT).apply { timeZone = java.util.TimeZone.getTimeZone("UTC"); isLenient = false }.parse(s.take(19))?.time ?: 0
+    } catch (e: java.text.ParseException) { 0 }
+
+    /** Program stárne. Co v [ted] už skončilo, se neukazuje: nastoupí další pořad, pokud už začal, jinak nic. */
+    fun aktualni(r: Radek?, ted: Long): Radek? = when {
+        r == null -> null
+        r.ted.konec == 0L || ted < r.ted.konec -> r
+        r.pak != null && (r.pak.konec == 0L || ted < r.pak.konec) && ted >= r.pak.od -> Radek(r.stanice, r.pak, null)
+        else -> null
+    }
+
+    private fun hodina(t: Long) = java.text.SimpleDateFormat("H:mm", java.util.Locale.ROOT).format(java.util.Date(t))
+
+    /** Dva řádky pod jméno stanice: co běží a do kdy, a co bude potom. Prázdné = neví se. */
+    fun popis(r: Radek?, ted: Long): Pair<String, String> {
+        val a = aktualni(r, ted) ?: return "" to ""
+        val prvni = a.ted.nazev + if (a.ted.konec > 0) "  ·  do ${hodina(a.ted.konec)}" else ""
+        val potom = a.pak?.let { "Pak " + (if (it.od > 0) hodina(it.od) + "  " else "") + it.nazev }.orEmpty()
+        return prvni to if (a.ted.hratelny) potom else "Tenhle pořad ČT na internetu nevysílá" + if (potom.isEmpty()) "" else ". $potom"
+    }
+
+    /** Kolik z běžícího pořadu už uběhlo, 0 až 1. Null = neví se. */
+    fun prubeh(r: Radek?, ted: Long): Float? = aktualni(r, ted)?.ted?.takeIf { it.konec > it.od && it.od > 0 }?.let { ((ted - it.od).toFloat() / (it.konec - it.od)).coerceIn(0f, 1f) }
+
+    /** Co jde naladit: pevné stanice a za nimi přenosy ČT sport Plus, které právě běží. [drz] v seznamu zůstane, i kdyby z programu zmizela. */
+    fun nabidka(program: List<Radek>, drz: Stanice?): List<Stanice> {
+        val plus = program.filter { it.stanice.plus && STANICE.none { s -> s.id == it.stanice.id } }.map { it.stanice }
+        return (STANICE + plus).let { v -> if (drz == null || v.any { it.id == drz.id }) v else v + drz }
+    }
 
     fun rozbor(odpoved: String): Vysilani {
         val adresy = try { JSONObject(odpoved).optJSONObject("streamUrls") } catch (e: JSONException) { null }
