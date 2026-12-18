@@ -101,6 +101,27 @@ class TvTest {
         assertEquals("Noční film  ·  do 0:40" to "", Tv.popis(noc, cas(23, 0)))
     }
 
+    /** Nález GPT k #34: další pořad bez časů se po skončení prvního nesmí vydávat za právě běžící. */
+    @Test fun dalsiPoradBezCasuNenastoupi() = vPraze {
+        val s = Tv.STANICE[0]
+        fun radek(pak: Tv.Porad) = Tv.Radek(s, Tv.Porad("První", cas(9, 0), cas(10, 0)), pak)
+        for (pak in listOf(Tv.Porad("Bez časů", 0, 0), Tv.Porad("Bez konce", cas(10, 0), 0), Tv.Porad("Bez začátku", 0, cas(11, 0)), Tv.Porad("Pozpátku", cas(11, 0), cas(10, 0)),
+            Tv.Porad("Jen pro televizi", 0, 0, hratelny = false))) {
+            assertEquals("dokud běží první, je další vidět jako další", pak.nazev, Tv.aktualni(radek(pak), cas(9, 30))!!.pak!!.nazev)
+            for (ted in listOf(cas(10, 0), cas(10, 30), cas(11, 30), Long.MAX_VALUE / 2)) {
+                assertNull("${pak.nazev} v $ted", Tv.aktualni(radek(pak), ted))
+                assertEquals("" to "", Tv.popis(radek(pak), ted)); assertNull(Tv.prubeh(radek(pak), ted))
+            }
+        }
+        // Z odpovědi ČT: vadné časy dalšího pořadu rozbor vynuluje, takže po konci prvního se neukáže nic.
+        val r = Tv.rozborProgramu(program("""{"current":${porad("CH_4", "ČT sport", "První", iso(9, 0), iso(10, 0))},"next":${porad("CH_4", "ČT sport", "Druhý", "nesmysl", "", hrat = false)}}"""))[0]
+        assertEquals("Druhý", r.pak!!.nazev); assertNull(Tv.aktualni(r, cas(10, 5)))
+        // Pořad, který ČT sama označila za právě běžící, platí i bez časů. A další s platnými časy nastoupí jako dřív.
+        assertEquals("Teď", Tv.aktualni(Tv.Radek(s, Tv.Porad("Teď", 0, 0), null), Long.MAX_VALUE / 2)!!.ted.nazev)
+        assertEquals("Druhý", Tv.aktualni(radek(Tv.Porad("Druhý", cas(10, 0), cas(11, 0))), cas(10, 30))!!.ted.nazev)
+        assertNull("mezi pořady se neví nic", Tv.aktualni(radek(Tv.Porad("Druhý", cas(10, 10), cas(11, 0))), cas(10, 5)))
+    }
+
     @Test fun nabidkaStanic() {
         fun plus(id: String) = Tv.Radek(Tv.Stanice(id, "ČT sport Plus", true), Tv.Porad("Přenos $id", 0, 0), null)
         val sport = Tv.Radek(Tv.STANICE[0], Tv.Porad("Lyžování", 0, 0), null)

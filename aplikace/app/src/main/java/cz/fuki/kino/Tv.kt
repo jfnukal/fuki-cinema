@@ -184,11 +184,14 @@ internal object Tv {
         if (s.length < 19 || !s.endsWith("Z")) 0 else java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.ROOT).apply { timeZone = java.util.TimeZone.getTimeZone("UTC"); isLenient = false }.parse(s.take(19))?.time ?: 0
     } catch (e: java.text.ParseException) { 0 }
 
-    /** Program stárne. Co v [ted] už skončilo, se neukazuje: nastoupí další pořad, pokud už začal, jinak nic. */
+    /**
+     * Program stárne. Co v [ted] už skončilo, se neukazuje. Další pořad nastoupí jen tehdy, když má známý začátek
+     * i konec a [ted] do nich patří. Pořad, který ČT sama označila za právě běžící, platí i bez časů.
+     */
     fun aktualni(r: Radek?, ted: Long): Radek? = when {
         r == null -> null
         r.ted.konec == 0L || ted < r.ted.konec -> r
-        r.pak != null && (r.pak.konec == 0L || ted < r.pak.konec) && ted >= r.pak.od -> Radek(r.stanice, r.pak, null)
+        r.pak != null && r.pak.od > 0 && r.pak.konec > r.pak.od && ted >= r.pak.od && ted < r.pak.konec -> Radek(r.stanice, r.pak, null)
         else -> null
     }
 
