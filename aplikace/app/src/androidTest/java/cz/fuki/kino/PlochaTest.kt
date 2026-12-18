@@ -1074,7 +1074,7 @@ class PlochaTest {
         fun mali() = l { x -> x.map { it.maly } }
         fun jen(od: Int) = (0 until 9).map { it !in od until od + 3 }
         cekej("lístky se nenakreslily") { l { it.size } == 9 }
-        assertEquals("Plex", vybrane(p))
+        cekej("první lístek není vybraný") { vybrane(p) == "Plex" }
         assertEquals("tři velké, šest útržků", jen(0), mali())
         assertEquals(l { x -> x.map { it.maly } }.map { if (it) maly else velky }, l { x -> x.map { it.width } })
         // Všech devět je vidět najednou, nic není za okrajem.
@@ -1119,7 +1119,7 @@ class PlochaTest {
         fun <T> l(f: (List<ListekView>) -> T) = na { f(listkyV(p.window.decorView)) }
         val velky = Vzhled(c).px(316)
         cekej("lístky se nenakreslily") { l { it.size } == 12 }
-        assertEquals("Plex", vybrane(p))
+        cekej("první lístek není vybraný") { vybrane(p) == "Plex" }
         assertEquals("na začátku je konec řady za okrajem pruhu", true, l { x -> x[11].right > p.pruh.scrollX + p.pruh.width })
         // Celý vidět = velký, se dvěma celými v řadě a mezi skutečnými okraji posuvného pruhu.
         fun celyVidet(i: Int) = l { x -> !x[i].maly && x[i].width == velky && x.count { !it.maly } == 2 && x[i].left >= p.pruh.scrollX && x[i].right <= p.pruh.scrollX + p.pruh.width }
