@@ -60,6 +60,8 @@ class PlochaTest {
         File(c.filesDir, "kalendar.ics").delete()
         // Ostatní zkoušky nesmějí záležet na tom, jestli je prosinec a jestli se projektor právě zapnul.
         Volby(c).vanoce = false
+        // Lístek TV přidává plocha sama. Ostatní zkoušky počítají s lístky, jaké byly před ním.
+        Volby(c).tvZna = true
         Volby(c).rady = Rada.VYCHOZI
         Plex.zapomen()
         Vanoce.dnes = { Calendar.getInstance() }
@@ -287,6 +289,72 @@ class PlochaTest {
         assertTrue("starý časovač doběhl a nový pokus pořád čeká: kdyby plocha teď spadla, pojistka to započítá", pamet.getBoolean("ceka", false))
         cekej("vlastní časovač pokusu ho potvrdí") { !pamet.getBoolean("ceka", true) }
         na { p.finish() }
+    }
+
+    /**
+     * Z plochy s videem do televize a zpátky. Android 6 má na video jeden dekodér: pozadí se musí zavřít dřív, než začne
+     * hrát televize, a televize dřív, než se pozadí vrátí. Nikdy nesmějí hrát oba.
+     */
+    @Test fun plochaATelevizeSiPredajiPrehravac() {
+        videa("More")
+        Volby(c).tvZna = false
+        val klip = File(c.cacheDir, "zkouska-tv-30.mp4").also { if (!it.exists()) Klip.vyrob(it, 30) }
+        val denik = java.util.Collections.synchronizedList(ArrayList<String>())
+        val hlavni = android.os.Handler(android.os.Looper.getMainLooper())
+        VideoPozadi.tovarna = { _, _, u ->
+            denik += "pozadí+"
+            object : Prehravac {
+                var zavreny = false
+                override val hraje get() = !zavreny
+                override val delka = 0L
+                override var opakuj = false
+                override var hlasitost = 0f
+                override fun konec() { if (!zavreny) { zavreny = true; denik += "pozadí-" } }
+            }.also { n -> hlavni.post { if (!n.zavreny) { u.pripraveno(); u.videt() } } }
+        }
+        Tv.zdroj = { Tv.Vysilani(Uri.fromFile(klip).toString(), chranene = false, hls = false) }
+        TvObrazovka.hlas = { denik += it }
+        val hlidac = i.addMonitor(TvObrazovka::class.java.name, null, false)
+        try {
+            /** Kolik přehrávačů žilo po každé události. */
+            fun zivych(d: List<String>) = d.indices.map { n -> d.take(n + 1).sumOf { e -> (if (e.endsWith("+")) 1 else -1).toInt() } }
+            val p = otevri()
+            cekej("pozadí hraje: $denik") { denik.toList().let { it.lastOrNull() == "pozadí+" && zivych(it).last() == 1 } }
+            SystemClock.sleep(500)
+            val pred = denik.size
+            repeat(8) { if (vybrane(p) != "Televize") klavesa(VPRAVO) }
+            assertEquals("lístek Televize je na ploše", "Televize", vybrane(p))
+            klavesa(OK)
+            val tv = hlidac.waitForActivityWithTimeout(10_000) as TvObrazovka
+            cekej("televize hraje: $denik") { na { tv.p?.isPlaying } == true }
+            assertEquals("pozadí se zavřelo dřív, než televize začala", listOf("pozadí-", "tv+"), denik.toList().drop(pred))
+            SystemClock.sleep(1_500)
+            assertEquals("a nevrátilo se, dokud televize hraje", listOf("pozadí-", "tv+"), denik.toList().drop(pred))
+            klavesa(ZPET)
+            cekej("po návratu hraje zase pozadí: $denik") { denik.toList().lastOrNull() == "pozadí+" }
+            SystemClock.sleep(1_000)
+            val cele = denik.toList()
+            assertEquals("televize se zavřela dřív, než se pozadí vrátilo: $cele", listOf("pozadí-", "tv+", "tv-", "pozadí+"), cele.drop(pred))
+            assertTrue("nikdy nehrály dva přehrávače naráz: $cele", zivych(cele).all { it in 0..1 })
+            assertEquals("výběr zůstal na lístku, ze kterého se odešlo", "Televize", vybrane(p))
+            assertNotNull("pozadí opravdu hraje", na { p.video.hraje })
+            na { p.finish() }
+        } finally { i.removeMonitor(hlidac); Tv.zdroj = null; TvObrazovka.hlas = null; VideoPozadi.tovarna = null }
+    }
+
+    /** Po aktualizaci přibude lístek TV sám, jakmile se plocha otevře. Podruhé už ne. */
+    @Test fun listekTvPribudeSPlochou() {
+        videa()
+        Volby(c).tvZna = false
+        val p = otevri()
+        cekej("lístek TV je na ploše") { Spousteni.listky(c).count { it.druh == "tv" } == 1 }
+        assertEquals(listOf("Plex", "Xbox", "Televize", "Aplikace", "Nastavení"), Spousteni.listky(c).map { it.jmeno }.filter { it != "YouTube" })
+        na { p.finish() }
+        Volby(c).listky = Spousteni.listky(c).filter { it.druh != "tv" }
+        val d = otevri()
+        SystemClock.sleep(500)
+        assertTrue("odebraný se nevrátil", Spousteni.listky(c).none { it.druh == "tv" })
+        na { d.finish() }
     }
 
     @Test fun uvodJednouZaZapnuti() {

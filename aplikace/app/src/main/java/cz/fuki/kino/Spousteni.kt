@@ -50,6 +50,8 @@ object Spousteni {
         "hdmi" -> hdmi(c, l.cil.toInt())
         "vse" -> otevri(c, Intent(c, VsechnyAplikace::class.java))
         "doma" -> otevri(c, Intent(c, DomaObrazovka::class.java))
+        // Kdo se dívá na televizi, ten si z plochy něco pustil: probuzení projektoru mu ji plochou nepřekryje.
+        "tv" -> otevri(c, Intent(c, TvObrazovka::class.java)).also { if (it == null) odchod() }
         else -> otevri(c, Intent(c, Obrazovka::class.java))
     }
 

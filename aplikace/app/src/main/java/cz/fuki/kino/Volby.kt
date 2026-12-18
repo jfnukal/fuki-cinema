@@ -11,7 +11,7 @@ data class Listek(val druh: String, val cil: String, val jmeno: String, val obra
     fun json(): JSONObject = JSONObject().put("druh", druh).put("cil", cil).put("jmeno", jmeno).put("obrazek", obrazek)
 
     companion object {
-        private val DRUHY = setOf("app", "hdmi", "vse", "nastaveni", "doma")
+        private val DRUHY = setOf("app", "hdmi", "vse", "nastaveni", "doma", "tv")
         const val NEJVYS = 12
 
         /** Nesmyslný lístek se přeskočí, ostatní zůstanou. */
@@ -86,6 +86,16 @@ class Volby(c: Context) {
     var domaZna: Boolean
         get() = p.getBoolean("domaZna", false)
         set(v) = p.edit().putBoolean("domaZna", v).apply()
+
+    /** Lístek TV už se jednou nabídl, viz [Tv.nabidni]. */
+    var tvZna: Boolean
+        get() = p.getBoolean("tvZna", false)
+        set(v) = p.edit().putBoolean("tvZna", v).apply()
+
+    /** Označení stanice, která v TV hrála naposledy. Prázdné = ještě žádná. */
+    var tvStanice: String
+        get() = p.getString("tvStanice", "").orEmpty()
+        set(v) = p.edit().putString("tvStanice", v).apply()
     var mesto: String by Text("mesto")
     /** „49.19,16.61“ */
     var poloha: String by Text("poloha")

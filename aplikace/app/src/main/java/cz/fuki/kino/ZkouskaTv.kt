@@ -24,17 +24,11 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
-import java.io.IOException
-import java.net.ConnectException
-import java.net.SocketTimeoutException
-import java.net.UnknownHostException
 import java.util.Locale
-import javax.net.ssl.SSLException
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -169,7 +163,7 @@ class ZkouskaTv : Activity() {
             runOnUiThread {
                 if (dotaz === d) dotaz = null
                 if (ceka) { ceka = false; hodiny.removeCallbacks(nacteni); if (videt) nacti() }
-                else if (moje == cislo) { if (v is Tv.Vysilani) hraj(v, moje) else chyba(proc(v as Exception)) }
+                else if (moje == cislo) { if (v is Tv.Vysilani) hraj(v, moje) else chyba(Tv.proc(v as Exception)) }
             }
         }
     }
@@ -197,7 +191,7 @@ class ZkouskaTv : Activity() {
                 stav = when (s) { Player.STATE_READY -> "Hraje"; Player.STATE_BUFFERING -> if (prvniObraz < 0) "Načítám vysílání…" else "Dočítá se"; Player.STATE_ENDED -> "Přenos skončil"; else -> stav }
                 kresli()
             }
-            override fun onPlayerError(e: PlaybackException) { if (moje == cislo) chyba(proc(e)) }
+            override fun onPlayerError(e: PlaybackException) { if (moje == cislo) chyba(Tv.proc(e)) }
         })
         exo.addAnalyticsListener(object : AnalyticsListener {
             override fun onVideoDecoderInitialized(t: AnalyticsListener.EventTime, jmeno: String, kdy: Long, trvalo: Long) { if (moje == cislo) dekoder = jmeno }
@@ -213,24 +207,6 @@ class ZkouskaTv : Activity() {
     private fun chyba(proc: String) { zavri(); nejde = true; stav = "Nejde: $proc"; kresli() }
 
     private fun zavri() { p?.let { it.release(); uvolneno++ }; p = null }
-
-    /** Na obrazovku jen bezpečný popis. Zpráva výjimky může obsahovat adresu vysílání, proto se nevypisuje. */
-    private fun proc(e: Exception): String {
-        val retez = generateSequence<Throwable>(e) { it.cause }.take(8).toList()
-        retez.firstOrNull { it is Tv.NejdeException }?.let { return it.message!! }
-        retez.filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()?.let { return "server vysílání odpověděl ${it.responseCode}" }
-        return when {
-            retez.any { it is SSLException } -> "projektor nevěří certifikátu serveru"
-            retez.any { it is UnknownHostException || it is ConnectException || it is SocketTimeoutException } -> "projektor je bez internetu nebo server neodpovídá"
-            e is PlaybackException -> when (e.errorCode) {
-                PlaybackException.ERROR_CODE_DECODER_INIT_FAILED, PlaybackException.ERROR_CODE_DECODING_FAILED, PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES,
-                PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED -> "projektor tenhle obraz nebo zvuk neumí dekódovat (${e.errorCodeName})"
-                else -> "přehrávač hlásí ${e.errorCodeName}"
-            }
-            e is IOException && e.message?.startsWith("Server odpověděl") == true -> "ČT: ${e.message}"
-            else -> e.javaClass.simpleName
-        }
-    }
 
     // ---- plátno ----
 

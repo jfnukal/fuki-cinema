@@ -130,7 +130,7 @@ class Obrazovka : Activity() {
     }
 
     private val listky = Poradi("Lístky na ploše", "Jméno lístku změníš v telefonu.", { Spousteni.listky(this) }, { f -> synchronized(Volby.LISTKY) { f(Spousteni.listky(this))?.let { volby.listky = it; true } ?: false } }, { it.jmeno }, {
-        when (it.druh) { "hdmi" -> "vstup HDMI ${it.cil}"; "vse" -> "všechny aplikace"; "nastaveni" -> "tohle nastavení"; "doma" -> "vzkazy, nákup a myčka"; else -> if (aplikace.any { a -> a.balicek == it.cil }) "aplikace" else "v projektoru není" }
+        when (it.druh) { "hdmi" -> "vstup HDMI ${it.cil}"; "vse" -> "všechny aplikace"; "nastaveni" -> "tohle nastavení"; "doma" -> "vzkazy, nákup a myčka"; "tv" -> "živě ČT sport a ČT2"; else -> if (aplikace.any { a -> a.balicek == it.cil }) "aplikace" else "v projektoru není" }
     }, { if (it.druh == "nastaveni") "Nastavení pak otevřeš jen z Projectivy jako aplikaci Fuki Kino." else "" }) { listOfNotNull(
         if (Spousteni.listky(this).size < Listek.NEJVYS) Radek("Přidat lístek", dal = true) { otevri(dalsiListek()) } else null,
         Radek("Vrátit výchozí lístky", dal = true) { otevri(potvrd("Výchozí lístky", "Vrátí se Plex, YouTube, Xbox, Aplikace a Nastavení. Tvoje pořadí a jména se zahodí.", "Vrátit") { synchronized(Volby.LISTKY) { volby.listky = emptyList() }; zpet() }) })
@@ -145,15 +145,15 @@ class Obrazovka : Activity() {
         when {
             ted.any { it.druh == l.druh && it.cil == l.cil } -> "${l.jmeno} už na ploše je"
             ted.size >= Listek.NEJVYS -> "Plocha je plná, víc než ${Listek.NEJVYS} lístků se na ni nevejde"
-            else -> { if (l.druh == "doma") volby.domaZna = true; volby.listky = ted + l; "" }
+            else -> { if (l.druh == "doma") volby.domaZna = true; if (l.druh == "tv") volby.tvZna = true; volby.listky = ted + l; "" }
         }
     }
 
     private fun dalsiListek() = Stranka("Přidat lístek", "Přidá se na konec, pořadí pak změníš.") {
         val je = Spousteni.listky(this).map { it.druh to it.cil }
-        ((1..4).map { Spousteni.novy(this, "hdmi", "$it", "HDMI $it") } + Spousteni.novy(this, "vse", "", "Aplikace") + Spousteni.novy(this, "nastaveni", "", "Nastavení") + listOfNotNull(Doma.LISTEK.takeIf { Doma.pripojeno(this) }) + aplikace.map { Spousteni.novy(this, "app", it.balicek, it.jmeno) })
+        ((1..4).map { Spousteni.novy(this, "hdmi", "$it", "HDMI $it") } + Spousteni.novy(this, "vse", "", "Aplikace") + Spousteni.novy(this, "nastaveni", "", "Nastavení") + Tv.LISTEK + listOfNotNull(Doma.LISTEK.takeIf { Doma.pripojeno(this) }) + aplikace.map { Spousteni.novy(this, "app", it.balicek, it.jmeno) })
             .filter { it.druh to it.cil !in je && it.jmeno.isNotEmpty() }
-            .map { l -> Radek(l.jmeno, { when (l.druh) { "hdmi" -> "vstup"; "vse" -> "všechny aplikace"; "nastaveni" -> "tohle nastavení"; "doma" -> "vzkazy, nákup a myčka z domácího panelu"; else -> "" } }) { pridejListek(l).let { proc -> zpet(); rekni(proc) } } }
+            .map { l -> Radek(l.jmeno, { when (l.druh) { "hdmi" -> "vstup"; "vse" -> "všechny aplikace"; "nastaveni" -> "tohle nastavení"; "doma" -> "vzkazy, nákup a myčka z domácího panelu"; "tv" -> "živě ČT sport a ČT2"; else -> "" } }) { pridejListek(l).let { proc -> zpet(); rekni(proc) } } }
             .ifEmpty { listOf(Radek("Všechno už na ploše je") { zpet() }) }
     }
 

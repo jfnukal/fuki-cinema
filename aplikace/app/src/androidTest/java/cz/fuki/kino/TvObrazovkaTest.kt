@@ -1,0 +1,285 @@
+package cz.fuki.kino
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.SystemClock
+import android.view.KeyEvent
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import java.net.UnknownHostException
+import java.util.Collections
+
+/**
+ * Lístek TV na Androidu 6. Místo vysílání ČT hraje krátké video vyrobené v zařízení, na internet se nesahá.
+ * Jestli projektor přehraje skutečné vysílání, tahle zkouška neříká.
+ */
+@RunWith(AndroidJUnit4::class)
+class TvObrazovkaTest {
+    private val i = InstrumentationRegistry.getInstrumentation()
+    private val c: Context = i.targetContext
+    private val klip = File(c.cacheDir, "zkouska-tv-30.mp4")
+    private val ptali = Collections.synchronizedList(ArrayList<String>())
+    private var otevrena: TvObrazovka? = null
+    @Volatile private var odpoved: (Tv.Stanice) -> Tv.Vysilani = { hrat() }
+
+    private val OK = KeyEvent.KEYCODE_DPAD_CENTER
+    private val DOLU = KeyEvent.KEYCODE_DPAD_DOWN
+    private val NAHORU = KeyEvent.KEYCODE_DPAD_UP
+    private val ZPET = KeyEvent.KEYCODE_BACK
+    private val NAPOVED = "OK stanice      ▲ ▼ přepnout"
+
+    private fun hrat() = Tv.Vysilani(Uri.fromFile(klip).toString(), chranene = false, hls = false)
+    private fun cisto() = c.getSharedPreferences("volby", Context.MODE_PRIVATE).edit().clear().commit()
+
+    @Before fun priprav() {
+        cisto()
+        if (!klip.exists()) Klip.vyrob(klip, 30)
+        odpoved = { hrat() }
+        Tv.zdroj = { s -> ptali += s.id; odpoved(s) }
+        TvObrazovka.panelMs = 1_500; TvObrazovka.odkladMs = 300; TvObrazovka.opravaMs = 60_000
+        Domu.spusteno = 0
+    }
+    @After fun uklid() {
+        otevrena?.let { a -> i.runOnMainSync { a.finish() } }
+        Tv.zdroj = null; TvObrazovka.hlas = null
+        TvObrazovka.panelMs = 3_500; TvObrazovka.odkladMs = 300; TvObrazovka.opravaMs = 60_000
+        Domu.spusteno = 0
+        cisto()
+    }
+
+    private fun otevri() = (i.startActivitySync(Intent(c, TvObrazovka::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as TvObrazovka).also { otevrena = it; i.waitForIdleSync() }
+    private fun <T> na(co: () -> T): T { var v: T? = null; i.runOnMainSync { v = co() }; @Suppress("UNCHECKED_CAST") return v as T }
+    private fun cekej(co: String, kdy: () -> Boolean) { val k = SystemClock.uptimeMillis() + 20_000; while (!kdy()) { assertTrue(co, SystemClock.uptimeMillis() < k); SystemClock.sleep(100) } }
+    private fun klavesa(k: Int) { i.sendKeyDownUpSync(k); SystemClock.sleep(400) }
+    private fun hraje(a: TvObrazovka, kolikata: Int) = na { a.p?.isPlaying == true && a.kolikata == kolikata }
+    private fun panel(a: TvObrazovka) = na { a.naPanelu }
+    private fun seznam(a: TvObrazovka) = na { a.vSeznamu }
+    private fun karta(a: TvObrazovka) = na { a.naKarte }
+
+    @Test fun pustiRovnouPosledniStaniciASipkyPrepinaji() {
+        val a = otevri()
+        cekej("první je ČT sport a hraje: ${panel(a)}") { hraje(a, 0) }
+        cekej("dole je jméno stanice: ${panel(a)}") { panel(a) == "ČT sport|$NAPOVED" }
+        assertEquals("", seznam(a)); assertEquals("", karta(a))
+        cekej("a samo zmizí, na plátně nic nezůstane") { panel(a) == "" }
+        assertEquals("CH_4", Volby(c).tvStanice); assertEquals(listOf("CH_4"), ptali.toList())
+        val prvni = na { a.p }
+        klavesa(DOLU)
+        assertTrue("hned je vidět, kam se ladí: ${panel(a)}", panel(a).startsWith("ČT2|"))
+        cekej("ČT2 hraje") { hraje(a, 1) }
+        assertNotSame(prvni, na { a.p }); assertEquals("hraje jen jeden", 1, na { a.vzniklo - a.uvolneno })
+        cekej("zapamatuje se") { Volby(c).tvStanice == "CH_2" }
+        klavesa(KeyEvent.KEYCODE_DPAD_LEFT)
+        assertEquals("doleva jen připomene, co hraje", "ČT2|$NAPOVED", panel(a)); assertTrue(hraje(a, 1))
+        klavesa(ZPET)
+        cekej("Zpět zavře") { a.isDestroyed }
+        assertNull("a nic nehraje", na { a.p }); assertEquals(na { a.vzniklo }, na { a.uvolneno })
+
+        // Příště se pustí rovnou ČT2, na ČT sport se nikdo neptá.
+        ptali.clear()
+        val b = otevri()
+        cekej("naposledy sledovaná") { hraje(b, 1) }
+        assertEquals(listOf("CH_2"), ptali.toList())
+        klavesa(NAHORU)
+        cekej("nahoru je zase ČT sport") { hraje(b, 0) }
+    }
+
+    @Test fun seznamStanicPresObraz() {
+        val a = otevri()
+        cekej("hraje") { hraje(a, 0) }
+        val prehravac = na { a.p }
+        klavesa(OK)
+        assertEquals("▶ ČT sport (právě hraje)|ČT2", seznam(a)); assertEquals("pruh dole se přes seznam nekreslí", "", panel(a))
+        assertTrue("vysílání pod seznamem běží dál", hraje(a, 0)); assertSame(prehravac, na { a.p })
+        klavesa(DOLU)
+        assertEquals("ČT sport (právě hraje)|▶ ČT2", seznam(a)); assertTrue("výběr v seznamu ještě nic nepřepíná", hraje(a, 0))
+        klavesa(OK)
+        assertEquals("OK přepne a seznam schová", "", seznam(a))
+        cekej("ČT2 hraje") { hraje(a, 1) }
+        klavesa(OK)
+        assertEquals("ČT sport|▶ ČT2 (právě hraje)", seznam(a))
+        val druhy = na { a.p }
+        val dotazu = ptali.size
+        klavesa(OK)
+        assertEquals("", seznam(a)); assertSame("OK na hrající stanici vysílání nepřeruší", druhy, na { a.p }); assertEquals(dotazu, ptali.size); assertTrue(hraje(a, 1))
+        klavesa(OK); klavesa(NAHORU)
+        assertEquals("▶ ČT sport|ČT2 (právě hraje)", seznam(a))
+        klavesa(ZPET)
+        assertEquals("Zpět schová jen seznam", "", seznam(a)); assertFalse(a.isFinishing); assertTrue(hraje(a, 1))
+        klavesa(ZPET)
+        cekej("druhé Zpět vrátí na plochu") { a.isDestroyed }
+    }
+
+    @Test fun kdyzToNejdeReknePrcABezAdresy() {
+        odpoved = { throw UnknownHostException("https://tajne.priklad.test/vysilani?token=abc") }
+        val a = otevri()
+        cekej("karta s důvodem: ${karta(a)}") { karta(a) == "ČT sport|Projektor je bez internetu nebo server neodpovídá|▶ Zkusit znovu" }
+        assertEquals("", panel(a)); assertNull(na { a.p })
+        assertEquals("stanice, která nikdy nehrála, se nepamatuje", "", Volby(c).tvStanice)
+        // Zkusit znovu, když už to jde.
+        odpoved = { hrat() }
+        klavesa(OK)
+        cekej("hraje") { hraje(a, 0) }
+        assertEquals("", karta(a))
+
+        // Druhá možnost vede do seznamu a z něj na jinou stanici.
+        odpoved = { s -> if (s.id == "CH_4") throw Tv.NejdeException("ČT tenhle přenos na tomhle připojení nepouští") else hrat() }
+        klavesa(NAHORU); klavesa(NAHORU)
+        cekej("ČT sport nejde: ${karta(a)}") { karta(a) == "ČT sport|ČT tenhle přenos na tomhle připojení nepouští|▶ Zkusit znovu" }
+        klavesa(DOLU)
+        assertEquals("ČT sport|ČT tenhle přenos na tomhle připojení nepouští|▶ Jiná stanice", karta(a))
+        klavesa(OK)
+        assertEquals("▶ ČT sport (nejde naladit)|ČT2", seznam(a)); assertEquals("karta se přes seznam nekreslí", "", karta(a))
+        klavesa(DOLU); klavesa(OK)
+        cekej("ČT2 hraje") { hraje(a, 1) }
+
+        // Chráněný přenos se nepouští a řekne se to.
+        odpoved = { Tv.Vysilani(Uri.fromFile(klip).toString(), chranene = true, hls = false) }
+        klavesa(DOLU)
+        cekej("chráněný: ${karta(a)}") { karta(a).startsWith("ČT sport|ČT tenhle přenos pouští jen chráněně") }
+        assertNull("nic nehraje", na { a.p })
+        klavesa(ZPET)
+        cekej("Zpět z karty vrátí na plochu") { a.isDestroyed }
+    }
+
+    /** Přehrávač spadne: jednou se zeptá ČT znovu sám, podruhé hned po sobě už ne. */
+    @Test fun poPaduPrehravaceSeJednouZkusiSamo() {
+        odpoved = { Tv.Vysilani(Uri.fromFile(File(c.cacheDir, "tohle-neexistuje.mp4")).toString(), chranene = false, hls = false) }
+        val a = otevri()
+        cekej("po dvou pokusech karta: ${karta(a)}") { karta(a).startsWith("ČT sport|Přehrávač hlásí") }
+        assertEquals("původní dotaz a jeden samočinný", listOf("CH_4", "CH_4"), ptali.toList())
+        assertFalse("adresa ani jméno souboru na plátně nejsou: ${karta(a)}", karta(a).contains("file:") || karta(a).contains("neexistuje"))
+        assertNull(na { a.p }); assertEquals(na { a.vzniklo }, na { a.uvolneno })
+        SystemClock.sleep(1_500)
+        assertEquals("a dál už se samo netočí", 2, ptali.size)
+        odpoved = { hrat() }
+        klavesa(OK)
+        cekej("ručně to jde") { hraje(a, 0) }
+
+        // Po delší době se smí zkusit znovu samo: vysílání se zadrhlo, nová adresa ho spraví.
+        TvObrazovka.opravaMs = 0
+        ptali.clear()
+        na { a.p!!.stop(); a.p!!.setMediaItem(androidx.media3.common.MediaItem.fromUri(Uri.fromFile(File(c.cacheDir, "tohle-neexistuje.mp4")))); a.p!!.prepare() }
+        cekej("samo naladí znovu") { ptali.size == 1 && hraje(a, 0) }
+        assertEquals("", karta(a)); assertEquals(1, na { a.vzniklo - a.uvolneno })
+    }
+
+    /** Držení šipky: ČT se zeptá jen na stanici, na které se zastaví, a hraje jediný přehrávač. */
+    @Test fun rychlePrepinaniNevyrobiDvaPrehravace() {
+        val a = otevri()
+        cekej("hraje") { hraje(a, 0) }
+        ptali.clear()
+        // Delší odklad, ať zkouška nestojí na rychlosti emulátoru.
+        TvObrazovka.odkladMs = 1_500
+        for (k in listOf(DOLU, NAHORU, DOLU, NAHORU, DOLU)) i.sendKeyDownUpSync(k)
+        cekej("skončí na ČT2") { hraje(a, 1) }
+        SystemClock.sleep(1_200)
+        assertEquals("zeptalo se jen na poslední volbu", listOf("CH_2"), ptali.toList())
+        assertEquals(1, na { a.vzniklo - a.uvolneno }); assertEquals(0, Tv.aktivnich.get())
+    }
+
+    /** Dotaz na ČT2 už běží, člověk se mezitím vrátí na ČT sport a ČT2 odpoví pozdě chybou. Platí poslední volba. */
+    @Test fun opozdenaOdpovedJineStaniceNicNeprepise() {
+        val pustit = java.util.concurrent.CountDownLatch(1)
+        odpoved = { s ->
+            if (s.id == "CH_2") {
+                // Dotaz, který se nenechá zrušit: odpoví, až když ho zkouška pustí.
+                while (true) try { pustit.await(); break } catch (e: InterruptedException) { /* čeká dál */ }
+                throw Tv.NejdeException("ČT tenhle přenos na tomhle připojení nepouští")
+            } else hrat()
+        }
+        val a = otevri()
+        cekej("ČT sport hraje") { hraje(a, 0) }
+        ptali.clear()
+        klavesa(DOLU)
+        cekej("dotaz na ČT2 běží") { ptali.toList() == listOf("CH_2") }
+        klavesa(NAHORU)
+        SystemClock.sleep(600)
+        assertEquals("dokud starý dotaz neskončí, druhý se neptá", listOf("CH_2"), ptali.toList()); assertEquals(1, Tv.aktivnich.get())
+        pustit.countDown()
+        cekej("hraje ČT sport: ${panel(a)} ${karta(a)}") { hraje(a, 0) }
+        SystemClock.sleep(600)
+        assertEquals("chyba ČT2 se nikde neukázala", "", karta(a)); assertEquals(listOf("CH_2", "CH_4"), ptali.toList())
+        assertEquals(1, na { a.vzniklo - a.uvolneno }); assertEquals("CH_4", Volby(c).tvStanice)
+    }
+
+    /** Přidržené OK je jeden stisk: seznam otevře, ale nic v něm nepotvrdí ani nezopakuje. Šipky se opakují dál. */
+    @Test fun pridrzeneOkNicNezopakuje() {
+        odpoved = { s -> if (s.id == "CH_4") throw Tv.NejdeException("ČT tenhle přenos na tomhle připojení nepouští") else hrat() }
+        val a = otevri()
+        fun drz(k: Int) { for (n in 0..2) na { a.onKeyDown(k, KeyEvent(0L, 0L, KeyEvent.ACTION_DOWN, k, n)) } }
+        cekej("karta: ${karta(a)}") { karta(a).endsWith("▶ Zkusit znovu") }
+        klavesa(DOLU)
+        val dotazu = ptali.size
+        drz(OK)
+        assertEquals("seznam zůstal otevřený na nefunkční stanici", "▶ ČT sport (nejde naladit)|ČT2", seznam(a))
+        SystemClock.sleep(600)
+        assertEquals("a na ČT se nikdo znovu neptal", dotazu, ptali.size)
+        drz(DOLU)
+        assertEquals("šipka se při držení opakuje: tři kroky ze dvou stanic", "ČT sport (nejde naladit)|▶ ČT2", seznam(a))
+        klavesa(OK)
+        cekej("ČT2 hraje") { hraje(a, 1) }
+        val prehravac = na { a.p }
+        drz(OK)
+        assertEquals("při sledování totéž: otevře a nezavře", "ČT sport|▶ ČT2 (právě hraje)", seznam(a)); assertSame(prehravac, na { a.p })
+    }
+
+    /** Tlačítko Domů: po odchodu nehraje zvuk a nic neběží, po návratu pokračuje stejná stanice. */
+    @Test fun poOdchoduNehrajeAPoNavratuZase() {
+        val a = otevri()
+        cekej("hraje") { hraje(a, 0) }
+        klavesa(DOLU)
+        cekej("ČT2") { hraje(a, 1) }
+        klavesa(OK)
+        na { i.callActivityOnPause(a) }
+        assertNull(na { a.p }); assertEquals(na { a.vzniklo }, na { a.uvolneno })
+        SystemClock.sleep(800)
+        assertEquals(0, Tv.aktivnich.get())
+        na { i.callActivityOnResume(a) }
+        cekej("po návratu hraje ČT2") { hraje(a, 1) }
+        assertEquals("seznam po návratu nezůstal otevřený", "", seznam(a))
+    }
+
+    @Test fun listekTvSePridaJednouAOtevreTelevizi() {
+        val volby = Volby(c)
+        fun tv() = Spousteni.listky(c).count { it.druh == "tv" }
+        Tv.nabidni(c)
+        val l = Spousteni.listky(c)
+        assertEquals(1, tv()); assertTrue(volby.tvZna)
+        assertTrue("před Aplikace a Nastavení: ${l.map { it.jmeno }}", l.indexOfFirst { it.druh == "tv" } < l.indexOfFirst { it.druh == "vse" || it.druh == "nastaveni" })
+        assertEquals("ostatní lístky zůstaly ve svém pořadí", Spousteni.vychozi(Spousteni.aplikace(c)), l.filter { it.druh != "tv" })
+        Tv.nabidni(c); assertEquals(1, tv())
+        // Kdo lístek odebere, tomu se nevrátí.
+        volby.listky = l.filter { it.druh != "tv" }
+        Tv.nabidni(c); assertEquals(0, tv())
+
+        // Vlastní pořadí a jména zůstanou, TV jde před Doma.
+        val moje = listOf(Listek("hdmi", "3", "Hraní", "xbox"), Doma.LISTEK, Listek("nastaveni", "", "Kolečko", "nastaveni"))
+        volby.listky = moje; volby.tvZna = false
+        Tv.nabidni(c)
+        assertEquals(listOf("Hraní", "Televize", "Doma", "Kolečko"), Spousteni.listky(c).map { it.jmeno })
+
+        // Plná plocha: nepřidá se a zkusí se to příště.
+        volby.listky = (1..Listek.NEJVYS).map { Listek("app", "cz.priklad.a$it", "A$it") }; volby.tvZna = false
+        Tv.nabidni(c)
+        assertEquals(0, tv()); assertFalse(volby.tvZna); assertEquals(Listek.NEJVYS, Spousteni.listky(c).size)
+        volby.listky = Spousteni.listky(c).drop(1)
+        Tv.nabidni(c)
+        assertEquals(1, tv()); assertTrue(volby.tvZna)
+
+        assertEquals("lístek přežije uložení", listOf(Tv.LISTEK), Listek.seznam(org.json.JSONArray().put(Tv.LISTEK.json())))
+        val hlidac = i.addMonitor(TvObrazovka::class.java.name, null, true)
+        try {
+            assertNull(Spousteni.spust(c, Tv.LISTEK))
+            assertEquals(1, hlidac.hits)
+            assertTrue("kdo se dívá na TV, tomu ji probuzení projektoru plochou nepřekryje", Domu.spusteno != 0L)
+        } finally { i.removeMonitor(hlidac) }
+    }
+}

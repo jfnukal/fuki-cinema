@@ -189,6 +189,8 @@ class Plocha : Activity() {
         if (isFinishing) return
         otevrena = android.os.SystemClock.uptimeMillis()
         Domu.spusteno = 0
+        // Lístek TV přibude po aktualizaci sám, jednou.
+        Tv.nabidni(this)
         nakresliListky()
         if (strana == 0) ukazOdlozene()
         video.stoji = false
@@ -204,6 +206,21 @@ class Plocha : Activity() {
         // Číslo pokusu platné teď. Kdyby ho časovač četl až při doběhnutí, potvrdil by i pokus, který přišel později.
         val cislo = pokus
         casovac.postDelayed({ Pojistka.vporadku(this); PoZapnuti.povedloSe(this, cislo) }, drziMs)
+    }
+
+    private fun spust(l: Listek) {
+        // Televize potřebuje dekodér hned. Pozadí se proto zavře před jejím otevřením, ne až plocha zmizí z plátna.
+        if (l.druh == "tv") video.stoji = true
+        Spousteni.spust(this, l)?.let { t ->
+            if (!zhasnuto) video.stoji = false
+            Toast.makeText(this, "${l.jmeno}: $t", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    /** Kdo se z televize vrátí dřív, než plocha stihla zmizet, nedostane nový start. Pozadí se proto pouští i tady. */
+    override fun onResume() {
+        super.onResume()
+        if (::obsah.isInitialized && !zhasnuto) video.stoji = false
     }
 
     /** Tlačítko Domů: návrat z filmu nechá výběr tam, kde byl. Teprve na otevřené ploše skočí na začátek. */
@@ -240,7 +257,7 @@ class Plocha : Activity() {
         for ((i, l) in nove.withIndex()) {
             val ikona = if (l.druh == "app") try { packageManager.getApplicationIcon(l.cil) } catch (e: android.content.pm.PackageManager.NameNotFoundException) { null } else null
             listky.addView(ListekView(this, l, ikona).apply {
-                setOnClickListener { Spousteni.spust(this@Plocha, l)?.let { t -> Toast.makeText(context, "${l.jmeno}: $t", Toast.LENGTH_LONG).show() } }
+                setOnClickListener { spust(l) }
             }, LinearLayout.LayoutParams(v.px(276), v.px(155)).apply { if (i < nove.size - 1) rightMargin = v.px(26) })
         }
         listky.getChildAt(0)?.requestFocusFromTouch()
