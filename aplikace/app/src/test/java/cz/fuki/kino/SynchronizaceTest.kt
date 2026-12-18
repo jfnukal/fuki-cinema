@@ -92,6 +92,29 @@ class SynchronizaceTest {
         assertFalse("Projectivy ji nikdy nedostala, nemá proč zůstávat", File(slozka, prvni).exists())
     }
 
+    /** Fuki 18. 12.: video jde v projektoru smazat a kontrola ho znovu nestáhne, dokud ho nevrátí. */
+    @Test fun smazaneVideoSeZnovuNestahne() {
+        vydani(video("A.mp4", "acko"), video("B-1080p.mp4", "becko"))
+        fun bez(vararg n: String) = Synchronizace(slozka, Sit(KORENY), Zdroj(api), vynechat = n.toSet())
+        assertTrue(sync().spust().zmena); assertEquals(listOf("A=acko", "B-1080p=becko"), hraje())
+        val b = Seznam(slozka).hraje().last()
+        assertTrue("smazat jde podle názvu bez -1080p", Synchronizace.smaz(slozka, "B"))
+        assertEquals(listOf("A=acko"), hraje()); assertFalse("soubor je pryč", b.exists())
+        assertFalse("podruhé už není co mazat", Synchronizace.smaz(slozka, "B"))
+        val stazeno = rozsahy.size
+        bez("B").spust().let { assertFalse(it.zmena); assertEquals("Vše aktuální", it.zprava) }
+        assertEquals(listOf("A=acko"), hraje()); assertEquals("nic se nestahovalo", stazeno, rozsahy.size)
+        // Smazané video, které v projektoru ještě hraje (zápis o smazání přišel dřív než úklid), kontrola vyřadí sama.
+        assertTrue(sync().spust().zmena); assertEquals(listOf("A=acko", "B-1080p=becko"), hraje())
+        assertTrue(bez("B").spust().zmena); assertEquals(listOf("A=acko"), hraje())
+        // Když Fuki smaže všechno, zůstane prázdný seznam a není to chyba.
+        bez("A", "B").spust().let { assertTrue(it.zmena); assertTrue(it.zprava, "smazaná" in it.zprava) }
+        assertEquals(emptyList<String>(), hraje()); assertEquals("ani soubor nezbyl", emptyList<String>(), Seznam(slozka).videa())
+        assertFalse(bez("A", "B").spust().zmena)
+        // Po vrácení se stáhnou znovu.
+        assertTrue(sync().spust().zmena); assertEquals(listOf("A=acko", "B-1080p=becko"), hraje())
+    }
+
     @Test fun nastaveniAVarianty() {
         vydani(video("A-1080p.mp4", "male"), video("A.mp4", "velke"), video("B-1080p.mp4", "jenmale"), video("C.mp4", "ce"), video("čau.mp4", "x"))
         nastaveni = """{"jen":null,"vypnute":["C"]}"""

@@ -156,6 +156,18 @@ class PlochaDataTest {
         assertEquals(emptyList<Plex.Knihovna>(), Plex.prectiKnihovny(JSONObject("""{"MediaContainer":{}}""")))
     }
 
+    /** Fuki 18. 12.: „zvolit pořadí… popořadě, náhodně“. */
+    @Test fun poradiVideiNaPozadi() {
+        val v = listOf("A", "B", "C", "D")
+        assertEquals(listOf("B", "A"), listOf("A", "D").map { VideoPozadi.dalsi(v, it, false) })
+        assertEquals("náhodně je to kterékoli jiné", listOf("B", "C", "D"), (0..2).map { k -> VideoPozadi.dalsi(v, "A", true) { k } })
+        for (k in 0..2) assertNotEquals("totéž dvakrát za sebou nehraje", "C", VideoPozadi.dalsi(v, "C", true) { k })
+        assertEquals("kostka mimo rozsah nic nerozbije", "D", VideoPozadi.dalsi(v, "A", true) { 99 })
+        assertEquals("dvě videa se prostě střídají", "B", VideoPozadi.dalsi(listOf("A", "B"), "A", true) { 0 })
+        assertEquals("po videu mimo seznam (pustil ho lístek) se začíná od prvního", "A", VideoPozadi.dalsi(v, "X", true) { 2 })
+        assertEquals("A", VideoPozadi.dalsi(listOf("A"), "A", true)); assertNull(VideoPozadi.dalsi(emptyList<String>(), null, true))
+    }
+
     /** Fuki 18. 12.: vybraný lístek natržený se slabou září místo silného rámečku, a nastavení, kde je výsledek hned vidět. */
     @Test fun podobaListku() {
         val p = Podoba()

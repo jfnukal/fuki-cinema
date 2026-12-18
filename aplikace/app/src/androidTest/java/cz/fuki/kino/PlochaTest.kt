@@ -1138,6 +1138,61 @@ class PlochaTest {
     }
 
     /**
+     * Fuki 18. 12.: „zobrazit videa, která běží na pozadí, v náhledu, přehrát je a případně smazat… nebo alespoň určit,
+     * která přehrávat a která ne, nebo si zvolit pořadí. Popořadě, náhodně.“
+     */
+    @Test fun spravaVideiVNastaveni() {
+        videa("More", "Kinosal", "Dest")
+        val v = Volby(c); v.domaZna = true
+        i.setInTouchMode(false)
+        val o = spust(Obrazovka::class.java)
+        fun naRadek(zacatek: String) = naRadek(o, zacatek)
+        fun rika(co: String) = cekej("čekám „$co“") { na { texty(o.window.decorView) }.any { co in it } }
+        fun naPlose() = Kino.naPlochu(c).map { Video.popis(it.lastPathSegment!!) }
+        val VPRAVO = KeyEvent.KEYCODE_DPAD_RIGHT; val VLEVO = KeyEvent.KEYCODE_DPAD_LEFT
+        assertEquals(listOf("More", "Kinosal", "Dest"), naPlose())
+        naRadek("Pozadí"); klavesa(OK)
+        naRadek("Videa: hraje 3 z 3"); klavesa(OK)
+        // Pořadí.
+        assertEquals("Pořadí: popořadě", vyber(o)); assertEquals("u pořadí není co ukázat", View.GONE, na { o.nahled.visibility })
+        klavesa(VPRAVO); assertTrue(v.videaNahodne); assertEquals("Pořadí: náhodně", vyber(o)); klavesa(VLEVO); assertFalse(v.videaNahodne)
+        // Náhled patří řádku, na kterém ovladač stojí. Zkušební soubory nejsou videa, snímek z nich nejde: i to se řekne.
+        naRadek("Kinosal: hraje"); assertEquals(View.VISIBLE, na { o.nahled.visibility })
+        cekej("náhled nic neřekl") { na { texty(o.nahled) }.any { it == "Náhled" || "nepovedlo" in it } }
+        snimek("60-videa")
+        // Vypnout a zapnout: video v projektoru zůstává, jen nehraje.
+        klavesa(OK); assertEquals("Přehrát na ploše", vyber(o)); naRadek("Vypnout"); klavesa(OK)
+        assertEquals(setOf("Kinosal"), v.videaVypnuta); assertEquals(listOf("More", "Dest"), naPlose()); rika("Kinosal: vypnuto")
+        assertEquals("zpátky v seznamu na stejném řádku", "Kinosal: vypnuté", vyber(o)); assertEquals(3, Kino.videa(c).size)
+        klavesa(ZPET); assertEquals("Videa: hraje 2 z 3", vyber(o)); klavesa(OK); naRadek("Kinosal: vypnuté")
+        klavesa(OK); naRadek("Zapnout"); klavesa(OK)
+        assertEquals(emptySet<String>(), v.videaVypnuta); assertEquals(listOf("More", "Kinosal", "Dest"), naPlose())
+        // Smazat se ptá. „Nechat být“ nic nesmaže.
+        naRadek("Dest: hraje"); klavesa(OK); naRadek("Smazat z projektoru"); klavesa(OK); assertEquals("Nechat být", vyber(o)); klavesa(OK)
+        assertEquals(3, Kino.videa(c).size); assertEquals(emptySet<String>(), v.videaSmazana)
+        naRadek("Smazat z projektoru"); klavesa(OK); klavesa(DOLU); assertEquals("Smazat", vyber(o)); klavesa(OK)
+        cekej("video se nesmazalo") { Kino.videa(c).size == 2 }
+        assertEquals(setOf("Dest"), v.videaSmazana); assertFalse(File(Kino.slozka(c), "Dest.000000000000.mp4").exists())
+        assertEquals(listOf("More", "Kinosal"), naPlose()); rika("Dest: smazáno")
+        // Smazané video jde vrátit: příští kontrola ho stáhne znovu.
+        naRadek("Vrátit smazaná videa: Dest"); klavesa(OK)
+        assertEquals(emptySet<String>(), v.videaSmazana); rika("stáhnou při příští kontrole")
+        // Přehrát na ploše pustí i vypnuté video, hned a jednou.
+        v.videaVypnuta = setOf("More")
+        naRadek("More"); klavesa(OK); assertEquals("Přehrát na ploše", vyber(o))
+        val hlidac = i.addMonitor(Plocha::class.java.name, null, false)
+        klavesa(OK)
+        val p = hlidac.waitForActivityWithTimeout(10_000) as Plocha
+        i.removeMonitor(hlidac)
+        cekej("vypnuté video se na požádání nepustilo") { na { p.video.scena }?.lastPathSegment?.let(Video::popis) == "More" }
+        assertNull("jen jednou", Plocha.ukazat); assertEquals("ve střídání vypnuté video není", listOf("Kinosal"), naPlose())
+        // Lístek ho svým videem nepřebije, dokud Fuki nesáhne na ovladač.
+        SystemClock.sleep(1_500)
+        assertEquals("More", na { p.video.scena }?.lastPathSegment?.let(Video::popis))
+        na { p.finish(); o.finish() }
+    }
+
+    /**
      * Fuki 18. 12.: lístek Xbox měl napevno HDMI 3 a jeho Xbox je na HDMI 1. Vstup jde teď změnit přímo u lístku,
      * šipkami vlevo a vpravo mezi HDMI 1 až 3 (víc jich projektor nemá). Jméno a obrázek lístku zůstávají.
      */

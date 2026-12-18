@@ -5,6 +5,7 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
+import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -22,8 +23,8 @@ import android.widget.TextView
  * OK otevře podrobnosti, Zpět vrací o krok. Nezávisí na ploše, je to záchranná cesta k aktualizaci.
  */
 class Obrazovka : Activity() {
-    /** [zmen] dostane −1 nebo +1 od šipek. [dal] = řádek otevírá další obrazovku. */
-    private class Radek(val popis: String, val hodnota: () -> String = { "" }, val podpis: String = "", val zmen: ((Int) -> Unit)? = null, val dal: Boolean = false, val ok: () -> Unit = {})
+    /** [zmen] dostane −1 nebo +1 od šipek. [dal] = řádek otevírá další obrazovku. [video] = stojí-li na řádku ovladač, vlevo je snímek z tohohle videa. */
+    private class Radek(val popis: String, val hodnota: () -> String = { "" }, val podpis: String = "", val zmen: ((Int) -> Unit)? = null, val dal: Boolean = false, val video: Uri? = null, val ok: () -> Unit = {})
     /** [nahled] = vlevo pod popisem je zmenšený kus plochy, který ukazuje vzhled lístků. */
     private class Stranka(var nadpis: String, var co: String, val nahled: Boolean = false, val radky: () -> List<Radek>) { var misto = 0 }
 
@@ -36,7 +37,10 @@ class Obrazovka : Activity() {
     private lateinit var seznam: LinearLayout
     /** Kus plochy na stránce Vzhled plochy. Jinde je schovaný. */
     internal lateinit var nahled: android.widget.FrameLayout
-    private var ukazanyNahled: Pair<Podoba, List<Listek>>? = null
+    /** Co náhled zrovna ukazuje: vzhled a lístky, nebo video. */
+    private var ukazanyNahled: Any? = null
+    /** Snímky z videí, ať se při každém přejetí řádku nepočítají znovu. Null = snímek se získat nepovedlo. */
+    private val snimky = HashMap<Uri, android.graphics.Bitmap?>()
     private lateinit var posuv: ScrollView
     private val cesta = ArrayList<Stranka>()
     private val tady get() = cesta.last()
@@ -200,6 +204,7 @@ class Obrazovka : Activity() {
     }
 
     private fun pozadi() = Stranka("Pozadí", "Co hraje za lístky.") { listOf(
+        Radek("Videa", { Kino.prehled(this).let { p -> if (p.isEmpty()) "žádná" else "hraje ${p.count { !it.vypnute }} z ${p.size}" } }, "Prohlédnout, pustit, vypnout, smazat a pořadí", dal = true) { otevri(videa()) },
         Radek("Vlastní videa", { when {
             !Vlastni.povoleno(this) -> "povolit"
             volby.vlastni.isEmpty() -> "nepoužívat"
@@ -211,6 +216,40 @@ class Obrazovka : Activity() {
         prepinac("Plynulé opakování", "Vypni, jen kdyby se videa sekala nebo nebyla vidět", { volby.plynule }) { volby.plynule = it },
         prepinac("Video podle lístku", "Vybraný lístek hned pustí svoje video", { volby.podleKarty }) { volby.podleKarty = it },
         prepinac("Vánoce", "Od 1. 12. do 6. 1.: videa, filmy z Plexu a odpočet", { volby.vanoce }) { volby.vanoce = it })
+    }
+
+    /** Všechna videa v projektoru. Vlevo je snímek z toho, na kterém ovladač stojí. */
+    private fun videa() = Stranka("Videa na pozadí", "Vlevo vidíš to, na kterém stojíš. OK otevře, co s ním jde udělat.") {
+        val smazana = volby.videaSmazana
+        listOf(vyber("Pořadí", listOf(false to "popořadě", true to "náhodně"), { "" }, { volby.videaNahodne }, "Jak se videa na ploše střídají") { volby.videaNahodne = it }) +
+            Kino.prehled(this).map { x -> Radek(x.jmeno, { x.stav }, if (x.zGitHubu) "" else "Vlastní video ze složky v projektoru", dal = true, video = x.video) { otevri(video(x)) } }
+                .ifEmpty { listOf(Radek("V projektoru zatím žádné video není")) } +
+            listOfNotNull(if (smazana.isEmpty()) null else Radek("Vrátit smazaná videa", { smazana.sorted().joinToString() }, "Stáhnou se znovu při příští kontrole") {
+                volby.videaSmazana = emptySet(); kresli(); rekni("Smazaná videa se stáhnou při příští kontrole")
+            })
+    }
+
+    private fun video(x: Kino.Polozka) = Stranka(x.jmeno, if (x.zGitHubu) "Video z GitHubu. Teď: ${x.stav}." else "Vlastní video ze složky v projektoru. Teď: ${x.stav}.") { listOfNotNull(
+        Radek("Přehrát na ploše", podpis = "Otevře plochu a pustí ho hned, i když je vypnuté", video = x.video) { Plocha.ukazat = x.video; startActivity(Intent(this, Plocha::class.java)) },
+        Radek(if (x.vypnute) "Zapnout" else "Vypnout", podpis = if (x.vypnute) "Bude se zase střídat s ostatními" else "Na ploše nebude hrát, v projektoru zůstane", video = x.video) {
+            Kino.vypni(applicationContext, x.klic, !x.vypnute); zpet(); rekni("${x.jmeno}: ${if (x.vypnute) "zapnuto" else "vypnuto"}")
+        },
+        // Vlastní videa aplikace jen čte. Mazat je může Fuki ve správci souborů.
+        if (!x.zGitHubu) null else Radek("Smazat z projektoru", podpis = "Uvolní místo a znovu se nestáhne, dokud ho nevrátíš", dal = true, video = x.video) {
+            otevri(potvrd("Smazat ${x.jmeno}", "Video zmizí z projektoru a přestane hrát. Na GitHubu zůstává, vrátíš ho řádkem Vrátit smazaná videa.", "Smazat") {
+                // Mazání čeká na rozdělanou kontrolu videí, proto běží bokem. Vlastní vlákno: společná práce na pozadí
+                // by ho potichu zahodila, kdyby zrovna něco dělala.
+                rekni("Mažu ${x.jmeno}…")
+                Thread {
+                    val chyba = try { Kino.smaz(applicationContext, x.klic); null } catch (e: Exception) { e.message ?: e.javaClass.simpleName }
+                    runOnUiThread { if (!isDestroyed) {
+                        snimky.remove(x.video)
+                        if (chyba == null && tady.nadpis == x.jmeno) zpet()
+                        rekni(if (chyba == null) "${x.jmeno}: smazáno" else "Smazat se nepovedlo: $chyba")
+                    } }
+                }.start()
+            })
+        })
     }
 
     private fun otevriSlozky() {
@@ -386,7 +425,7 @@ class Obrazovka : Activity() {
             contentDescription = listOf(r.popis, h.trim('‹', '›', ' ')).filter { it.isNotEmpty() }.joinToString(": ")
         }
 
-        override fun onFocusChanged(g: Boolean, d: Int, o: android.graphics.Rect?) { super.onFocusChanged(g, d, o); if (g) tady.misto = kolikaty }
+        override fun onFocusChanged(g: Boolean, d: Int, o: android.graphics.Rect?) { super.onFocusChanged(g, d, o); if (g) { tady.misto = kolikaty; kresliNahled() } }
 
         override fun onKeyDown(k: Int, e: KeyEvent): Boolean {
             val o = if (k == KeyEvent.KEYCODE_DPAD_LEFT) -1 else if (k == KeyEvent.KEYCODE_DPAD_RIGHT) 1 else return super.onKeyDown(k, e)
@@ -411,14 +450,38 @@ class Obrazovka : Activity() {
 
     private fun obnovHodnoty() { for (i in 0 until seznam.childCount) (seznam.getChildAt(i) as RadekView).obnov(); kresliNahled() }
 
-    /** Náhled se staví znovu jen po změně vzhledu, ne při každém obnovení hodnot. */
+    /**
+     * Vlevo pod popisem je buď zmenšený kus plochy (stránka Vzhled plochy), nebo snímek z videa, na jehož řádku stojí
+     * ovladač. Staví se znovu, jen když se změní, co má ukazovat.
+     */
     private fun kresliNahled() {
-        val p = if (tady.nahled) volby.podoba to Spousteni.listky(this) else null
+        val p: Any? = if (tady.nahled) volby.podoba to Spousteni.listky(this) else (seznam.getChildAt(tady.misto) as? RadekView)?.r?.video
         nahled.visibility = if (p == null) View.GONE else View.VISIBLE
         if (p == ukazanyNahled) return
         ukazanyNahled = p
         nahled.removeAllViews()
-        if (p != null) nahled.addView(v.nahled(p.first, p.second) { l -> if (l.druh == "app") try { packageManager.getApplicationIcon(l.cil) } catch (e: android.content.pm.PackageManager.NameNotFoundException) { null } else null })
+        // Video má poměr stran plátna, kus plochy je nižší.
+        nahled.layoutParams = nahled.layoutParams.apply { height = v.px(if (p is Uri) 338 else 250) }
+        when (p) {
+            is Uri -> nahled.addView(snimekVidea(p))
+            is Pair<*, *> -> nahled.addView(v.nahled(p.first as Podoba, Spousteni.listky(this)) { l -> if (l.druh == "app") try { packageManager.getApplicationIcon(l.cil) } catch (e: android.content.pm.PackageManager.NameNotFoundException) { null } else null })
+        }
+    }
+
+    /** Snímek z videa se čte na pozadí: u velkého videa to chvíli trvá a nastavení mezitím nesmí stát. */
+    private fun snimekVidea(u: Uri) = android.widget.FrameLayout(this).apply {
+        background = GradientDrawable().apply { cornerRadius = v.px(24).toFloat(); setColor(0xFF0B0E13.toInt()); setStroke(v.px(2).coerceAtLeast(1), 0x30FFFFFF) }
+        clipToOutline = true
+        val obrazek = android.widget.ImageView(context).apply { scaleType = android.widget.ImageView.ScaleType.CENTER_CROP }
+        val popisek = v.text(20, Vzhled.TLUMENA, co = "Načítám náhled…")
+        addView(obrazek, MATCH_PARENT, MATCH_PARENT)
+        addView(popisek, android.widget.FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP or Gravity.START).apply { leftMargin = v.px(22); topMargin = v.px(16) })
+        fun ukaz(b: android.graphics.Bitmap?) { obrazek.setImageBitmap(b); popisek.text = if (b == null) "Náhled se nepovedlo načíst" else "Náhled" }
+        if (u in snimky) ukaz(snimky[u])
+        else Thread {
+            val b = Vzhled.snimekVidea(u.path)
+            runOnUiThread { snimky[u] = b; if (!isDestroyed && ukazanyNahled == u) ukaz(b) }
+        }.start()
     }
 
     private fun otevri(s: Stranka) { s.misto = 0; cesta += s; rekni(""); kresli() }

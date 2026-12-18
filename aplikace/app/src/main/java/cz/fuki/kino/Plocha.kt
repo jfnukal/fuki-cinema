@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -70,6 +71,8 @@ class Plocha : Activity() {
     internal var vKlidu = false
         private set
     private var ukazaneListky: Pair<List<Listek>, Podoba>? = null
+    /** Video, které si Fuki pustil z nastavení. Dokud nesáhne na ovladač, lístek ho svým videem nepřebije. */
+    private var ukazka: Uri? = null
     /** Od kterého lístku začíná řada velkých. Ostatní jsou útržky, viz [Podoba.velkych]. */
     private var odVelkych = 0
     /** Sklo pod lístky. Odstín má z Nastavení → Vzhled plochy. */
@@ -202,7 +205,12 @@ class Plocha : Activity() {
         video.stridani = volby.stridani
         video.zvuk = volby.zvuk
         video.plynule = volby.plynule
+        video.nahodne = volby.videaNahodne
         video.nastav(Kino.naPlochu(this))
+        // Nastavení → Pozadí → Videa → Přehrát na ploše: tohle video hraje hned, i kdyby bylo vypnuté. Jednou.
+        ukazka = ukazat
+        ukazat = null
+        ukazka?.let(video::scena)
         // První výběr a návrat z jiné aplikace nehlásí změnu výběru, video k lístku by se nepustilo.
         listky.post { if (currentFocus == null) listky.getChildAt(0)?.requestFocusFromTouch(); currentFocus?.let(::vybrano) }
         tik.run()
@@ -324,7 +332,7 @@ class Plocha : Activity() {
             fotka.tag = null
             fotka.animate().alpha(0f).setDuration(300).start()
             // Při rychlém přejíždění se video nemění s každým lístkem.
-            if (volby.podleKarty) za(700) { (co as ListekView).listek.let { l -> video.scena(Kino.scena(this, l.cil.takeIf { l.druh == "app" }, l.jmeno, if (l.druh == "hdmi") "HDMI ${l.cil}" else null)) } }
+            if (volby.podleKarty && ukazka == null) za(700) { (co as ListekView).listek.let { l -> video.scena(Kino.scena(this, l.cil.takeIf { l.druh == "app" }, l.jmeno, if (l.druh == "hdmi") "HDMI ${l.cil}" else null)) } }
         }
     }
 
@@ -595,6 +603,7 @@ class Plocha : Activity() {
 
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
         if (!::obsah.isInitialized) return super.dispatchKeyEvent(e)
+        if (e.action == KeyEvent.ACTION_DOWN) ukazka = null
         hlidejKlid()
         uvod?.takeIf { !it.konci }?.let { if (e.action == KeyEvent.ACTION_DOWN) { it.zavri(); spolknout = e.keyCode }; return true }
         // První stisk jen probudí plochu, nesmí nic omylem spustit. Spolkne se i jeho puštění.
@@ -612,6 +621,8 @@ class Plocha : Activity() {
     override fun onBackPressed() { if (strana == 1) listky.getChildAt(0)?.requestFocusFromTouch() else @Suppress("DEPRECATION") super.onBackPressed() }
 
     companion object {
+        /** Video, které má plocha pustit hned po otevření. Nastaví ho nastavení těsně před tím, než plochu otevře. */
+        @Volatile internal var ukazat: Uri? = null
         private val CESKY = Locale.forLanguageTag("cs-CZ")
         private val SCENA = Any()
         /** Minuta nečinnosti, zkoušky ji zkracují. */

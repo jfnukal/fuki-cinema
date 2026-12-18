@@ -107,6 +107,15 @@ class Vzhled(private val c: Context) {
         /** Výplň a okraj skla podle [Podoba.PRUH]: tmavý, střední, světlý, žádný. */
         private val SKLO = listOf(0xCC090C11.toInt() to 0x1CFFFFFF, 0x80090C11.toInt() to 0x1FFFFFFF, 0x4296A2B4 to 0x38FFFFFF, 0 to 0)
 
+        /** Jeden snímek z videa pro náhled v nastavení, zmenšený. Null, když ho projektor přečíst neumí. */
+        fun snimekVidea(cesta: String?): Bitmap? = try {
+            val m = android.media.MediaMetadataRetriever()
+            try {
+                m.setDataSource(cesta)
+                m.getFrameAtTime(2_000_000)?.let { b -> if (b.width <= 640) b else Bitmap.createScaledBitmap(b, 640, (640f * b.height / b.width).roundToInt().coerceAtLeast(1), true) }
+            } finally { m.release() }
+        } catch (e: Exception) { null }
+
         private val pisma = HashMap<Boolean, Typeface>()
         fun pismo(c: Context, tucne: Boolean): Typeface = pisma.getOrPut(tucne) {
             Typeface.createFromAsset(c.applicationContext.assets, "pismo/antonio-${if (tucne) 600 else 400}.ttf")

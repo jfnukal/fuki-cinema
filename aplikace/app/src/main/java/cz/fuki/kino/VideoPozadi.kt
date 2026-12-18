@@ -35,6 +35,8 @@ class VideoPozadi(c: Context) : FrameLayout(c), SurfaceHolder.Callback {
 
     /** Vteřiny na jedno video, 0 = až dohraje. */
     var stridani = 300
+    /** Další video se vybírá náhodně místo popořadě. */
+    var nahodne = false
         set(v) { if (field != v) { field = v; if (prehravac != null) naplanuj() } }
 
     /** Opakování bez zaseknutí, viz [PlynulyPrehravac]. */
@@ -87,7 +89,7 @@ class VideoPozadi(c: Context) : FrameLayout(c), SurfaceHolder.Callback {
     private fun coHrat(): Uri? = listOfNotNull(hrajeUri, scena).firstOrNull { it in videa || it == scena } ?: videa.firstOrNull()
 
     private fun jmeno(u: Uri?) = u?.lastPathSegment?.let(Video::popis)
-    private fun nasledujici(): Uri? = poNem(videa, hrajeUri)
+    private fun nasledujici(): Uri? = dalsi(videa, hrajeUri, nahodne)
     private fun posun() { if (videa.size > 1) pust(nasledujici()) }
 
     private fun pust(v: Uri?) {
@@ -189,5 +191,14 @@ class VideoPozadi(c: Context) : FrameLayout(c), SurfaceHolder.Callback {
         internal var tovarna: ((Uri, Boolean, Prehravac.Udalosti) -> Prehravac)? = null
         /** Další v pořadí, po posledním zase první. */
         internal fun <T> poNem(vse: List<T>, hraje: T?): T? = if (vse.isEmpty()) null else vse[(vse.indexOf(hraje) + 1) % vse.size]
+
+        /**
+         * Co hraje po [hraje]. Popořadě, nebo [nahodne]: kterékoli jiné, nikdy totéž dvakrát za sebou. Se dvěma videi
+         * je to totéž jako popořadě. [kostka] dostane počet možností a vrátí jednu z nich.
+         */
+        internal fun <T> dalsi(vse: List<T>, hraje: T?, nahodne: Boolean, kostka: (Int) -> Int = { kotlin.random.Random.nextInt(it) }): T? {
+            val jine = vse.filter { it != hraje }
+            return if (!nahodne || jine.size < 2 || hraje !in vse) poNem(vse, hraje) else jine[kostka(jine.size).coerceIn(0, jine.size - 1)]
+        }
     }
 }

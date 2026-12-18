@@ -54,8 +54,47 @@ object Kino {
         Seznam(slozka(c)).hraje().map(Uri::fromFile)
     } catch (e: IOException) { emptyList() }
 
-    /** Všechno, co se střídá na ploše Kino, i s vlastními videi z projektoru. */
-    fun naPlochu(c: Context): List<Uri> = Vlastni.prolozit(vSezone(c, videa(c)), Vlastni.videa(Volby(c).vlastni).map(Uri::fromFile))
+    /** Všechno, co se střídá na ploše Kino, i s vlastními videi z projektoru. Bez těch, která Fuki vypnul. */
+    fun naPlochu(c: Context): List<Uri> = Volby(c).let { v ->
+        Vlastni.prolozit(vSezone(c, videa(c)), Vlastni.videa(v.vlastni).filter { it.name !in v.videaVypnuta }.map(Uri::fromFile))
+    }
+
+    /**
+     * Jedno video v přehledu Nastavení → Pozadí → Videa. [klic] se ukládá do [Volby.videaVypnuta] a [Volby.videaSmazana].
+     * [stav] říká člověku, jestli a kdy hraje.
+     */
+    data class Polozka(val klic: String, val jmeno: String, val video: Uri, val zGitHubu: Boolean, val stav: String) {
+        val vypnute get() = stav == VYPNUTE
+    }
+    const val VYPNUTE = "vypnuté"
+
+    /** Všechna videa, která v projektoru jsou: nejdřív z GitHubu, pak vlastní ze složky. I vypnutá a ta mimo období. */
+    fun prehled(c: Context): List<Polozka> {
+        val v = Volby(c)
+        val vypnuta = v.videaVypnuta
+        val vse = videa(c)
+        val vObdobiTed = vObdobi(c, vse).toSet()
+        val scen = if (v.podleKarty) karty(c).values.toSet() else emptySet()
+        return vse.map { u ->
+            val jmeno = Video.popis(u.lastPathSegment!!)
+            Polozka(jmeno, jmeno, u, true, when { jmeno in vypnuta -> VYPNUTE; u !in vObdobiTed -> "mimo období"; jmeno in scen -> "jen k lístku"; else -> "hraje" })
+        } + Vlastni.videa(v.vlastni).map { f -> Polozka(f.name, f.name.substringBeforeLast('.'), Uri.fromFile(f), false, if (f.name in vypnuta) VYPNUTE else "hraje") }
+    }
+
+    /** Vypne nebo zapne video na ploše a řekne to i Projectivy. */
+    fun vypni(c: Context, klic: String, ano: Boolean) {
+        Volby(c).let { it.videaVypnuta = if (ano) it.videaVypnuta + klic else it.videaVypnuta - klic }
+        ohlas(c)
+    }
+
+    /**
+     * Smaže video z GitHubu z projektoru a zapamatuje si, že se nemá stahovat znovu. Může chvíli trvat: čeká na
+     * rozdělanou kontrolu. Volat mimo hlavní vlákno.
+     */
+    fun smaz(c: Context, klic: String) {
+        Volby(c).let { it.videaSmazana = it.videaSmazana + klic; it.videaVypnuta = it.videaVypnuta - klic }
+        if (Synchronizace.smaz(slozka(c), klic)) ohlas(c)
+    }
 
     private fun karty(c: Context) = mapa(c, "karty")
     private fun mapa(c: Context, klic: String): Map<String, String> = try {
@@ -66,11 +105,15 @@ object Kino {
     fun scena(c: Context, vararg jmena: String?): Uri? {
         val k = karty(c)
         val video = jmena.firstNotNullOfOrNull { j -> j?.let { k[Vyber.klic(it)] } } ?: return null
+        if (video in Volby(c).videaVypnuta) return null
         return videa(c).firstOrNull { Video.popis(it.lastPathSegment!!) == video }
     }
 
-    /** Bez videí, která mají období a teď není, nebo je Fuki vypnul. */
-    private fun vSezone(c: Context, vse: List<Uri>): List<Uri> {
+    /** Bez videí, která mají období a teď není, a bez těch, která Fuki vypnul jednotlivě. */
+    private fun vSezone(c: Context, vse: List<Uri>): List<Uri> = Volby(c).videaVypnuta.let { vypnuta -> vObdobi(c, vse).filter { Video.popis(it.lastPathSegment!!) !in vypnuta } }
+
+    /** Bez videí, která mají období a teď není, nebo má Fuki vypnuté Vánoce. */
+    private fun vObdobi(c: Context, vse: List<Uri>): List<Uri> {
         val o = mapa(c, "obdobi")
         val dnes = Vanoce.dnes()
         val chce = Volby(c).vanoce
@@ -91,7 +134,7 @@ object Kino {
     fun zkontroluj(c: Context, zdroj: Zdroj = Zdroj(), stop: () -> Boolean = { false }): Boolean {
         var vporadku = false
         val zprava = try {
-            val v = Synchronizace(slozka(c), sit(c), zdroj).spust(stop)
+            val v = Synchronizace(slozka(c), sit(c), zdroj, vynechat = Volby(c).videaSmazana).spust(stop)
             var jineKarty = false
             for ((klic, nove) in listOf("karty" to v.karty, "obdobi" to v.obdobi)) if (nove != null && nove != mapa(c, klic)) {
                 pamet(c).edit().putString(klic, JSONObject(nove).toString()).apply()

@@ -236,6 +236,24 @@ class Volby(c: Context) {
         set(v) = p.edit().putInt("zhasnout", v.coerceIn(0, 240)).apply()
 
     /** Vánoční videa, filmy a odpočet, viz [Vanoce]. */
+    /**
+     * Videa, která Fuki na ploše nechce (Nastavení → Pozadí → Videa). V projektoru zůstávají. U videí z GitHubu je to
+     * název bez přípony ([Video.popis]), u vlastních celé jméno souboru: tečka v něm je od sebe odliší.
+     */
+    var videaVypnuta: Set<String>
+        get() = p.getStringSet("videaVypnuta", emptySet())!!.toSet()
+        set(v) = p.edit().putStringSet("videaVypnuta", v.toSet()).apply()
+
+    /** Videa z GitHubu, která Fuki z projektoru smazal. Kontrola je znovu nestáhne, dokud je nevrátí. */
+    var videaSmazana: Set<String>
+        get() = p.getStringSet("videaSmazana", emptySet())!!.toSet()
+        set(v) = p.edit().putStringSet("videaSmazana", v.toSet()).apply()
+
+    /** Videa na ploše se střídají náhodně místo popořadě. */
+    var videaNahodne: Boolean
+        get() = p.getBoolean("videaNahodne", false)
+        set(v) = p.edit().putBoolean("videaNahodne", v).apply()
+
     var vanoce: Boolean
         get() = p.getBoolean("vanoce", true)
         set(v) = p.edit().putBoolean("vanoce", v).apply()

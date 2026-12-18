@@ -127,6 +127,8 @@ class Synchronizace(
     private val sit: Sit,
     private val zdroj: Zdroj = Zdroj(),
     private val volno: () -> Long = { slozka.usableSpace },
+    /** Názvy videí ([Video.popis]), která Fuki z projektoru smazal. Nestahují se a nehrají, i když na GitHubu jsou. */
+    private val vynechat: Set<String> = emptySet(),
 ) {
     data class Vysledek(val zmena: Boolean, val zprava: String, val karty: Map<String, String>? = null, val obdobi: Map<String, String>? = null)
 
@@ -145,10 +147,18 @@ class Synchronizace(
 
         // null = seznam je poškozený. Pak se za hrající bere každé video v projektoru a seznam se zapíše znovu.
         val ted = try { seznam.hraje().map { it.name } } catch (e: IOException) { null }
-        val chci = Vyber.vyber(soubory, nastaveni, (ted ?: seznam.videa()).map(Video::nazev).toSet())
+        val naGitHubu = Vyber.vyber(soubory, nastaveni, (ted ?: seznam.videa()).map(Video::nazev).toSet())
+        val chci = naGitHubu.filter { Video.popis(it.soubor) !in vynechat }
         val karty = Vyber.karty(nastaveni)
         val obdobi = Vyber.obdobi(nastaveni)
-        if (chci.isEmpty()) return Vysledek(false, "Na GitHubu není žádné video, hraje dál to poslední")
+        if (naGitHubu.isEmpty()) return Vysledek(false, "Na GitHubu není žádné video, hraje dál to poslední")
+        // Fuki si smazal všechno, co na GitHubu je. Není co stahovat a prázdný seznam je v pořádku.
+        if (chci.isEmpty()) {
+            val zmena = ted != emptyList<String>()
+            if (zmena) seznam.uloz(emptyList())
+            seznam.uklid()
+            return Vysledek(zmena, "Všechna videa z GitHubu jsou v projektoru smazaná", karty, obdobi)
+        }
 
         val chybi = chci.filter { !File(slozka, it.soubor).isFile }
         // Uklidit dřív, než se měří místo. Opuštěné stahování by jinak blokovalo každý další pokus.
@@ -169,5 +179,19 @@ class Synchronizace(
     companion object {
         private val ZAMEK = Any()
         private const val REZERVA = 300_000_000L
+
+        /**
+         * Vyřadí video [nazev] ([Video.popis]) ze seznamu a uklidí jeho soubor. Počká, až doběhne rozdělaná kontrola:
+         * ta by ho jinak do seznamu vrátila. Soubor, který zrovna drží Projectivy, zmizí až při dalším úklidu.
+         * Vrací true, když v seznamu bylo.
+         */
+        fun smaz(slozka: File, nazev: String): Boolean = synchronized(ZAMEK) {
+            val s = Seznam(slozka)
+            val ted = s.hraje().map { it.name }
+            val nove = ted.filter { Video.popis(it) != nazev }
+            if (nove != ted) s.uloz(nove)
+            s.uklid()
+            nove != ted
+        }
     }
 }
