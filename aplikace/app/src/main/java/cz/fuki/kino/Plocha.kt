@@ -259,7 +259,10 @@ class Plocha : Activity() {
         if (nove to podoba == ukazaneListky) return
         ukazaneListky = nove to podoba
         pruh.background = v.sklo(pruh = podoba.pruh)
+        // Místo pro utržený útržek se bere z okraje plátna, ne z lístků: ty zůstávají, kde byly. Jinak by šipka dolů
+        // z prvního lístku skočila na druhý plakát místo na první.
         listky.setPadding(v.px(34 + podoba.vlevo), v.px(32), v.px(34), v.px(32))
+        (pruh.layoutParams as FrameLayout.LayoutParams).leftMargin = v.px(96 - podoba.vlevo)
         listky.removeAllViews()
         for ((i, l) in nove.withIndex()) {
             val ikona = if (l.druh == "app") try { packageManager.getApplicationIcon(l.cil) } catch (e: android.content.pm.PackageManager.NameNotFoundException) { null } else null

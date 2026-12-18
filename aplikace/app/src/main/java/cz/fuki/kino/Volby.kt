@@ -73,7 +73,7 @@ data class Podoba(val vyber: Int = NATRZENY_ZARE, val zare: Int = 50, val tlumit
     val vyska get() = sirka * 9 / 16
     /** Mezera mezi lístky roste s nimi. */
     val mezera get() = sirka * 26 / 276
-    /** O kolik víc místa je v pruhu vlevo od prvního lístku: utržený útržek vyčnívá doleva a nesmí se o okraj pruhu uříznout. */
+    /** O kolik je pruh vlevo delší: utržený útržek prvního lístku vyčnívá doleva a nesmí se o okraj pruhu uříznout. Lístky se neposouvají. */
     val vlevo get() = if (natrzeny) 16 else 0
     /** Kolikrát se vybraný lístek zvětší. Natržený míň, útržek už sám vyčnívá. */
     val zvetseni get() = if (natrzeny) 1.06f else 1.09f

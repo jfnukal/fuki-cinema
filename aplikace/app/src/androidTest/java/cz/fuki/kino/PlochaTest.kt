@@ -1014,6 +1014,8 @@ class PlochaTest {
         cekej("lístky se nenakreslily") { l { it.size } >= 4 }
         assertEquals("Plex", vybrane(p))
         assertEquals(Vzhled(c).px(276) to Vzhled(c).px(155), l { it[0].width to it[0].height })
+        fun vlevo() = l { x -> IntArray(2).also { x[0].getLocationOnScreen(it) }[0] }
+        assertEquals("první lístek je tam, kde býval: šipka dolů z něj musí dál vést na první plakát", Vzhled(c).px(96 + 34), vlevo())
         cekej("vybraný lístek se nezvětšil") { l { it[0].scaleX } > 1.05f }
         assertEquals(1.06f, l { it[0].scaleX }, 0.001f); assertEquals(1f, l { it[0].alpha }, 0.001f)
         assertEquals("ostatní jsou ztlumené", ListekView.TLUMENY, l { it[1].alpha }, 0.001f)
@@ -1027,6 +1029,7 @@ class PlochaTest {
         p = otevri()
         cekej("lístky se nenakreslily") { l { it.size } >= 4 }
         assertEquals(Vzhled(c).px(316) to Vzhled(c).px(177), l { it[0].width to it[0].height })
+        assertEquals("i s rámečkem", Vzhled(c).px(96 + 34), vlevo())
         cekej("vybraný lístek se nezvětšil") { l { it[0].scaleX } > 1.05f }
         assertEquals(1.09f, l { it[0].scaleX }, 0.001f); assertEquals(1f, l { it[1].alpha }, 0.001f)
         snimek("46-plocha-ramecek-velke")
