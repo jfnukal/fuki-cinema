@@ -107,6 +107,26 @@ class Vzhled(private val c: Context) {
         /** Výplň a okraj skla podle [Podoba.PRUH]: tmavý, střední, světlý, žádný. */
         private val SKLO = listOf(0xCC090C11.toInt() to 0x1CFFFFFF, 0x80090C11.toInt() to 0x1FFFFFFF, 0x4296A2B4 to 0x38FFFFFF, 0 to 0)
 
+        /** Zkoušky si místo skutečného čtení snímku dosadí vlastní, třeba pomalé. */
+        internal var ctecka: ((String?) -> Bitmap?)? = null
+
+        /**
+         * Jeden snímek z videa pro náhled v nastavení, zmenšený. Null, když ho projektor přečíst neumí. Android 6 umí
+         * vrátit jen snímek v plné velikosti (u 4K přes 30 MB), proto se hned zmenší a velký zahodí. Volat jen po jednom.
+         */
+        fun snimekVidea(cesta: String?): Bitmap? {
+            ctecka?.let { return it(cesta) }
+            return try {
+                val m = android.media.MediaMetadataRetriever()
+                try {
+                    m.setDataSource(cesta)
+                    m.getFrameAtTime(2_000_000)?.let { b -> if (b.width <= 640) b else Bitmap.createScaledBitmap(b, 640, (640f * b.height / b.width).roundToInt().coerceAtLeast(1), true).also { if (it !== b) b.recycle() } }
+                } finally { m.release() }
+            } catch (e: Exception) { android.util.Log.w("FukiKino", "snímek z videa: ${e.javaClass.simpleName} ${e.message}"); null }
+            // Snímek ze 4K videa se do paměti vejít nemusí. Náhled pak prostě není, nastavení běží dál.
+            catch (e: OutOfMemoryError) { android.util.Log.w("FukiKino", "snímek z videa: málo paměti"); null }
+        }
+
         private val pisma = HashMap<Boolean, Typeface>()
         fun pismo(c: Context, tucne: Boolean): Typeface = pisma.getOrPut(tucne) {
             Typeface.createFromAsset(c.applicationContext.assets, "pismo/antonio-${if (tucne) 600 else 400}.ttf")

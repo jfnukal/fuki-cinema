@@ -1138,6 +1138,203 @@ class PlochaTest {
     }
 
     /**
+     * Fuki 18. 12.: „zobrazit videa, která běží na pozadí, v náhledu, přehrát je a případně smazat… nebo alespoň určit,
+     * která přehrávat a která ne, nebo si zvolit pořadí. Popořadě, náhodně.“
+     */
+    @Test fun spravaVideiVNastaveni() {
+        videa("More", "Kinosal", "Dest")
+        val v = Volby(c); v.domaZna = true
+        i.setInTouchMode(false)
+        val o = spust(Obrazovka::class.java)
+        fun naRadek(zacatek: String) = naRadek(o, zacatek)
+        fun rika(co: String) = cekej("čekám „$co“") { na { texty(o.window.decorView) }.any { co in it } }
+        fun naPlose() = Kino.naPlochu(c).map { Video.popis(it.lastPathSegment!!) }
+        val VPRAVO = KeyEvent.KEYCODE_DPAD_RIGHT; val VLEVO = KeyEvent.KEYCODE_DPAD_LEFT
+        assertEquals(listOf("More", "Kinosal", "Dest"), naPlose())
+        naRadek("Pozadí"); klavesa(OK)
+        naRadek("Videa: hraje 3 z 3"); klavesa(OK)
+        // Pořadí.
+        assertEquals("Pořadí: popořadě", vyber(o)); assertEquals("u pořadí není co ukázat", View.GONE, na { o.nahled.visibility })
+        klavesa(VPRAVO); assertTrue(v.videaNahodne); assertEquals("Pořadí: náhodně", vyber(o)); klavesa(VLEVO); assertFalse(v.videaNahodne)
+        // Náhled patří řádku, na kterém ovladač stojí. Zkušební soubory nejsou videa, snímek z nich nejde: i to se řekne.
+        naRadek("Kinosal: hraje"); assertEquals(View.VISIBLE, na { o.nahled.visibility })
+        cekej("náhled nic neřekl") { na { texty(o.nahled) }.any { it == "Náhled" || "nepovedlo" in it } }
+        snimek("60-videa")
+        // Vypnout a zapnout: video v projektoru zůstává, jen nehraje.
+        klavesa(OK); assertEquals("Přehrát na ploše", vyber(o)); naRadek("Vypnout"); klavesa(OK)
+        assertEquals(setOf("Kinosal"), v.videaVypnuta); assertEquals(listOf("More", "Dest"), naPlose()); rika("Kinosal: vypnuto")
+        assertEquals("zpátky v seznamu na stejném řádku", "Kinosal: vypnuté", vyber(o)); assertEquals(3, Kino.videa(c).size)
+        klavesa(ZPET); assertEquals("Videa: hraje 2 z 3", vyber(o)); klavesa(OK); naRadek("Kinosal: vypnuté")
+        klavesa(OK); naRadek("Zapnout"); klavesa(OK)
+        assertEquals(emptySet<String>(), v.videaVypnuta); assertEquals(listOf("More", "Kinosal", "Dest"), naPlose())
+        // Smazat se ptá. „Nechat být“ nic nesmaže.
+        naRadek("Dest: hraje"); klavesa(OK); naRadek("Smazat z projektoru"); klavesa(OK); assertEquals("Nechat být", vyber(o)); klavesa(OK)
+        assertEquals(3, Kino.videa(c).size); assertEquals(emptySet<String>(), v.videaSmazana)
+        naRadek("Smazat z projektoru"); klavesa(OK); klavesa(DOLU); assertEquals("Smazat", vyber(o)); klavesa(OK)
+        cekej("video se nesmazalo") { Kino.videa(c).size == 2 }
+        assertEquals(setOf("Dest"), v.videaSmazana); assertFalse(File(Kino.slozka(c), "Dest.000000000000.mp4").exists())
+        assertEquals(listOf("More", "Kinosal"), naPlose()); rika("Dest: smazáno")
+        // Smazané video jde vrátit: příští kontrola ho stáhne znovu.
+        naRadek("Vrátit smazaná videa: Dest"); klavesa(OK)
+        rika("stáhnou při příští kontrole"); assertEquals(emptySet<String>(), v.videaSmazana)
+        // Přehrát na ploše pustí i vypnuté video, hned a jednou.
+        v.videaVypnuta = setOf("More")
+        naRadek("More"); klavesa(OK); assertEquals("Přehrát na ploše", vyber(o))
+        // Zkušební soubory nejsou videa: skutečný přehrávač by ukázku hned vzdal. Tady jde o to, že se pustí.
+        nahradni { it.u.pripraveno(); it.u.videt() }
+        val hlidac = i.addMonitor(Plocha::class.java.name, null, false)
+        klavesa(OK)
+        val p = hlidac.waitForActivityWithTimeout(10_000) as Plocha
+        i.removeMonitor(hlidac)
+        cekej("vypnuté video se na požádání nepustilo") { hraje(p) == "More" && na { p.video.ukazka }?.lastPathSegment?.let(Video::popis) == "More" }
+        assertNull("jen jednou", Plocha.ukazat); assertEquals("ve střídání vypnuté video není", listOf("Kinosal"), naPlose())
+        // Lístek ho svým videem nepřebije, dokud Fuki nesáhne na ovladač.
+        SystemClock.sleep(1_500)
+        assertEquals("More", na { p.video.ukazka }?.lastPathSegment?.let(Video::popis))
+        na { p.finish(); o.finish() }
+    }
+
+    /** Kontrola GPT u #42: ukázka z nastavení hrála donekonečna, když bylo povolené jen jedno video nebo žádné. */
+    @Test fun ukazkaHrajeJednouAPakNic() = ukazkaZNastaveni(0)
+    @Test fun ukazkaHrajeJednouAPakJedinePovolene() = ukazkaZNastaveni(1)
+    @Test fun ukazkaHrajeJednouAPakStridani() = ukazkaZNastaveni(2)
+
+    private fun ukazkaZNastaveni(povolenych: Int) {
+        videa("More", "Kinosal", "Dest")
+        val v = Volby(c)
+        v.stridani = 0
+        v.videaVypnuta = setOf("More") + listOf("Kinosal", "Dest").drop(povolenych)
+        assertEquals(listOf("Kinosal", "Dest").take(povolenych), Kino.naPlochu(c).map { Video.popis(it.lastPathSegment!!) })
+        val vse = nahradni { it.u.pripraveno(); it.u.videt() }
+        Plocha.ukazat = Kino.videa(c).first { Video.popis(it.lastPathSegment!!) == "More" }
+        val p = otevri()
+        cekej("ukázka nehraje, hraje ${hraje(p)}") { hraje(p) == "More" && na { p.video.ukazka } != null }
+        val ukazka = na { p.video.prehravac as Nahradni }
+        assertFalse("ukázka se neopakuje", na { ukazka.opakuj })
+        na { ukazka.u.dohralo() }
+        val potom = if (povolenych == 0) null else "Kinosal"
+        cekej("po ukázce má hrát $potom, hrálo ${vse.map { it.video }}") { hraje(p) == potom && na { p.video.ukazka } == null }
+        assertTrue("přehrávač ukázky je zavřený", ukazka.zavreny)
+        // Nic ji nepustí znovu: ani když není co jiného hrát.
+        SystemClock.sleep(1_200)
+        assertEquals(potom, hraje(p)); assertEquals("More hrálo jednou", 1, vse.count { it.video == "More" })
+        if (potom != null) assertEquals("jediné povolené video se opakuje, se dvěma se čeká na konec", povolenych == 1, na { (p.video.prehravac as Nahradni).opakuj })
+        na { p.finish() }
+    }
+
+    /** Ukázka, kterou projektor přehrát neumí, se nezkouší dokola: plocha se vrátí k povoleným videím. */
+    @Test fun ukazkaKteraNejdePrehratSeVzda() {
+        videa("More", "Kinosal", "Dest")
+        Volby(c).videaVypnuta = setOf("More")
+        val vse = nahradni { if (it.video == "More") it.u.chyba(false) else { it.u.pripraveno(); it.u.videt() } }
+        Plocha.ukazat = Kino.videa(c).first { Video.popis(it.lastPathSegment!!) == "More" }
+        val p = otevri()
+        cekej("po vadné ukázce má hrát Kinosal, zkoušelo se ${vse.map { it.video }}") { hraje(p) == "Kinosal" && na { p.video.ukazka } == null }
+        SystemClock.sleep(1_200)
+        assertEquals("ukázka se zkusila v obou přehrávačích a dost", listOf("More" to true, "More" to false), vse.filter { it.video == "More" }.map { it.video to it.plynuly })
+        assertEquals("Kinosal", hraje(p))
+        na { p.finish() }
+    }
+
+    /** Kontrola GPT u #42: nastavení intervalu střídání přestalo platit za běhu (jeho setter se omylem přilepil k jiné volbě). */
+    @Test fun zmenaStridaniPlatiHnedBezNovehoPrehravace() {
+        videa("More", "Dest")
+        Volby(c).stridani = 300
+        val vse = nahradni { it.u.pripraveno(); it.u.videt() }
+        val p = otevri()
+        cekej("video nehraje") { hraje(p) == "More" }
+        val hrac = na { p.video.prehravac as Nahradni }
+        assertTrue("při střídání po čase se krátké video opakuje", na { hrac.opakuj })
+        na { p.video.stridani = 0 }
+        assertFalse("až dohraje: se dvěma videi se neopakuje", na { hrac.opakuj })
+        na { p.video.stridani = 300 }
+        assertTrue(na { hrac.opakuj })
+        na { p.video.nahodne = true }
+        assertTrue("pořadí na rozehrané video nesahá", na { hrac.opakuj })
+        assertSame(hrac, na { p.video.prehravac }); assertEquals(1, vse.size)
+        na { p.finish() }
+    }
+
+    /** Kontrola GPT u #42: náhodné pořadí po chybě přeskakovalo mezi dvěma vadnými videi a na jediné dobré nedošlo. */
+    @Test fun nahodnePoradiPoChybeZkusiVsechnaVidea() {
+        videa("More", "Kinosal", "Dest")
+        Volby(c).videaNahodne = true
+        VideoPozadi.kostka = { 0 }
+        try {
+            val vse = nahradni { if (it.video == "Dest") { it.u.pripraveno(); it.u.videt() } else it.u.chyba(false) }
+            val p = otevri()
+            cekej("na jediné funkční video nedošlo, zkoušelo se ${vse.map { it.video }}") { hraje(p) == "Dest" }
+            assertEquals("každé vadné jednou v obou přehrávačích, pak to dobré", listOf("More", "More", "Kinosal", "Kinosal", "Dest"), vse.map { it.video })
+            // Když hraje, losuje se zase: první možnost po Dest je More.
+            na { (p.video.prehravac as Nahradni).u.dohralo() }
+            cekej("po dohrání se nelosovalo: ${vse.map { it.video }}") { vse.size > 5 }
+            assertEquals("More", vse[5].video)
+            na { p.finish() }
+        } finally { VideoPozadi.kostka = { kotlin.random.Random.nextInt(it) }; VideoPozadi.tovarna = null }
+    }
+
+    /** Kontrola GPT u #42: přehled říkal „jen k lístku“ o videu, které se na ploše střídá, a počítal i video mimo období. */
+    @Test fun prehledVideiSediSTimCoPlochaStrida() {
+        fun obdobi(vararg o: Pair<String, String>) = c.getSharedPreferences("kino", Context.MODE_PRIVATE).edit().putString("obdobi", JSONObject(o.toMap()).toString()).commit()
+        fun naPlose() = Kino.naPlochu(c).map { Video.popis(it.lastPathSegment!!) }
+        fun stavy() = Kino.prehled(c).map { Triple(it.jmeno, it.stav, it.hraje) }
+        i.setInTouchMode(false)
+        videa("More", "Kinosal", "Zima")
+        karty("complexappandroid" to "Kinosal"); obdobi("Zima" to "12-01/01-06")
+        val v = Volby(c)
+        assertFalse(v.vanoce); assertTrue(v.podleKarty)
+        assertEquals(listOf("More", "Kinosal"), naPlose())
+        assertEquals(listOf(Triple("More", "hraje", true), Triple("Kinosal", "hraje i u lístku", true), Triple("Zima", "mimo období", false)), stavy())
+        assertEquals("počet hrajících je počet toho, co plocha střídá", naPlose().size, Kino.prehled(c).count { it.hraje })
+        v.podleKarty = false
+        assertEquals("bez videí podle lístku je to obyčejné video", "hraje", stavy()[1].second)
+        v.videaVypnuta = setOf("Kinosal")
+        assertEquals(Triple("Kinosal", "vypnuté", false), stavy()[1]); assertEquals(listOf("More"), naPlose())
+        // Jediné video je mimo období: plocha nemá co hrát a přehled to říká stejně.
+        videa("Zima")
+        assertEquals(emptyList<String>(), naPlose()); assertEquals(listOf(Triple("Zima", "mimo období", false)), stavy())
+        val o = spust(Obrazovka::class.java)
+        naRadek(o, "Pozadí"); klavesa(OK)
+        naRadek(o, "Videa: hraje 0 z 1")
+        na { o.finish() }
+    }
+
+    /** Kontrola GPT u #42: rychlé listování videi pouštělo pro každý řádek vlastní čtení snímku, i dvakrát pro totéž video. */
+    @Test fun nahledyVideiSeCtouJedenPoDruhem() {
+        videa("More", "Kinosal", "Dest")
+        i.setInTouchMode(false)
+        val zamek = Any(); var bezi = 0; var nejvic = 0
+        val cteno = java.util.Collections.synchronizedList(ArrayList<String>())
+        Vzhled.ctecka = { cesta ->
+            synchronized(zamek) { bezi++; nejvic = maxOf(nejvic, bezi) }
+            cteno += Video.popis(File(cesta!!).name)
+            SystemClock.sleep(2_500)
+            synchronized(zamek) { bezi-- }
+            Bitmap.createBitmap(16, 9, Bitmap.Config.ARGB_8888)
+        }
+        try {
+            val o = spust(Obrazovka::class.java)
+            fun hotovo() = synchronized(zamek) { bezi } == 0 && na { texty(o.nahled) }.contains("Náhled")
+            naRadek(o, "Pozadí"); klavesa(OK); naRadek(o, "Videa"); klavesa(OK)
+            // More → Kinosal → Dest → Kinosal → More, rychleji, než se stihne přečíst jediný snímek.
+            i.sendKeyDownUpSync(DOLU)
+            cekej("první snímek se nezačal číst") { cteno.size == 1 }
+            for (k in listOf(DOLU, DOLU, NAHORU, NAHORU)) i.sendKeyDownUpSync(k)
+            assertEquals("More: hraje", vyber(o))
+            cekej("náhled se nedočetl") { hotovo() }
+            SystemClock.sleep(600)
+            assertEquals("čte se vždy jen jeden snímek", 1, synchronized(zamek) { nejvic })
+            assertEquals("videa, přes která se jen přejelo, se nečetla a More se nečetlo dvakrát", listOf("More"), cteno.toList())
+            // Další video se přečte jednou, návrat na přečtené už nic nečte.
+            klavesa(DOLU); cekej("druhý snímek") { cteno.size == 2 && hotovo() }
+            klavesa(NAHORU); SystemClock.sleep(600)
+            assertEquals(listOf("More", "Kinosal"), cteno.toList()); assertTrue(na { texty(o.nahled) }.contains("Náhled"))
+            assertEquals(1, synchronized(zamek) { nejvic })
+            na { o.finish() }
+        } finally { Vzhled.ctecka = null }
+    }
+
+    /**
      * Fuki 18. 12.: lístek Xbox měl napevno HDMI 3 a jeho Xbox je na HDMI 1. Vstup jde teď změnit přímo u lístku,
      * šipkami vlevo a vpravo mezi HDMI 1 až 3 (víc jich projektor nemá). Jméno a obrázek lístku zůstávají.
      */

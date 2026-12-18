@@ -92,6 +92,58 @@ class SynchronizaceTest {
         assertFalse("Projectivy ji nikdy nedostala, nemá proč zůstávat", File(slozka, prvni).exists())
     }
 
+    /** Fuki 18. 12.: video jde v projektoru smazat a kontrola ho znovu nestáhne, dokud ho nevrátí. */
+    @Test fun smazaneVideoSeZnovuNestahne() {
+        vydani(video("A.mp4", "acko"), video("B-1080p.mp4", "becko"))
+        fun bez(vararg n: String) = Synchronizace(slozka, Sit(KORENY), Zdroj(api), vynechat = { n.toSet() })
+        assertTrue(sync().spust().zmena); assertEquals(listOf("A=acko", "B-1080p=becko"), hraje())
+        val b = Seznam(slozka).hraje().last()
+        assertTrue("smazat jde podle názvu bez -1080p", Synchronizace.smaz(slozka, "B"))
+        assertEquals(listOf("A=acko"), hraje()); assertFalse("soubor je pryč", b.exists())
+        assertFalse("podruhé už není co mazat", Synchronizace.smaz(slozka, "B"))
+        val stazeno = rozsahy.size
+        bez("B").spust().let { assertFalse(it.zmena); assertEquals("Vše aktuální", it.zprava) }
+        assertEquals(listOf("A=acko"), hraje()); assertEquals("nic se nestahovalo", stazeno, rozsahy.size)
+        // Smazané video, které v projektoru ještě hraje (zápis o smazání přišel dřív než úklid), kontrola vyřadí sama.
+        assertTrue(sync().spust().zmena); assertEquals(listOf("A=acko", "B-1080p=becko"), hraje())
+        assertTrue(bez("B").spust().zmena); assertEquals(listOf("A=acko"), hraje())
+        // Když Fuki smaže všechno, zůstane prázdný seznam a není to chyba.
+        bez("A", "B").spust().let { assertTrue(it.zmena); assertTrue(it.zprava, "smazaná" in it.zprava) }
+        assertEquals(emptyList<String>(), hraje()); assertEquals("ani soubor nezbyl", emptyList<String>(), Seznam(slozka).videa())
+        assertFalse(bez("A", "B").spust().zmena)
+        // Po vrácení se stáhnou znovu.
+        assertTrue(sync().spust().zmena); assertEquals(listOf("A=acko", "B-1080p=becko"), hraje())
+    }
+
+    /**
+     * Kontrola GPT u #42: kontrola, která čekala na zámek, zatímco Fuki video mazal, si nesla starý seznam smazaných
+     * a video stáhla znovu. Seznam se teď čte až pod zámkem a zápis o smazání se dělá pod stejným zámkem jako mazání.
+     */
+    @Test fun cekajiciKontrolaSmazaneVideoNevrati() {
+        vydani(video("A.mp4", "acko"))
+        var smazana = emptySet<String>()
+        // Připravená dřív, než Fuki cokoli smazal.
+        val pripravena = Synchronizace(slozka, Sit(KORENY), Zdroj(api), vynechat = { smazana })
+        assertTrue(sync().spust().zmena); assertEquals(listOf("A=acko"), hraje())
+        val stazeno = rozsahy.size
+        // Kontrola se spustí, zatímco mazání drží zámek, a čeká na něj. Zápis o smazání přijde až potom.
+        val kontrola = java.util.concurrent.FutureTask { pripravena.spust() }
+        assertTrue(Synchronizace.smaz(slozka, "A") { Thread(kontrola).start(); Thread.sleep(400); assertFalse("kontrola čeká na zámek", kontrola.isDone); smazana = smazana + "A" })
+        assertFalse(kontrola.get(20, java.util.concurrent.TimeUnit.SECONDS).zmena)
+        assertEquals("smazané video se nevrátilo", emptyList<String>(), hraje()); assertEquals("a nestahovalo se podruhé", stazeno, rozsahy.size)
+        assertEquals(emptyList<String>(), Seznam(slozka).videa())
+        // Dvě mazání za sebou se nepřepíšou: zápis je pod zámkem a čte, co tam už je.
+        vydani(video("A.mp4", "acko"), video("B.mp4", "becko"), video("C.mp4", "cecko"))
+        smazana = emptySet()
+        sync().spust()
+        Synchronizace.smaz(slozka, "A") { smazana = smazana + "A" }; Synchronizace.smaz(slozka, "C") { smazana = smazana + "C" }
+        assertEquals(setOf("A", "C"), smazana); assertEquals(listOf("B=becko"), hraje())
+        assertFalse(pripravena.spust().zmena); assertEquals(listOf("B=becko"), hraje())
+        // Vrácení pod stejným zámkem: další kontrola je stáhne.
+        Synchronizace.podZamkem { smazana = emptySet() }
+        assertTrue(pripravena.spust().zmena); assertEquals(listOf("A=acko", "B=becko", "C=cecko"), hraje().sorted())
+    }
+
     @Test fun nastaveniAVarianty() {
         vydani(video("A-1080p.mp4", "male"), video("A.mp4", "velke"), video("B-1080p.mp4", "jenmale"), video("C.mp4", "ce"), video("čau.mp4", "x"))
         nastaveni = """{"jen":null,"vypnute":["C"]}"""
