@@ -249,6 +249,14 @@ class Volby(c: Context) {
         get() = p.getStringSet("videaSmazana", emptySet())!!.toSet()
         set(v) = p.edit().putStringSet("videaSmazana", v.toSet()).apply()
 
+    /**
+     * Pořadí, ve kterém se videa na ploše střídají, když si je Fuki přerovnal. Klíče jako u [videaVypnuta].
+     * Prázdné = jak přišla. Video, které tu není (nové), jde na konec.
+     */
+    var videaPoradi: List<String>
+        get() = try { org.json.JSONArray(p.getString("videaPoradi", "[]")).let { a -> (0 until a.length()).map(a::getString) } } catch (e: org.json.JSONException) { emptyList() }
+        set(v) = p.edit().putString("videaPoradi", org.json.JSONArray(v).toString()).apply()
+
     /** Videa na ploše se střídají náhodně místo popořadě. */
     var videaNahodne: Boolean
         get() = p.getBoolean("videaNahodne", false)

@@ -70,6 +70,7 @@ class PlochaTest {
         VideoPozadi.tovarna = null; VideoPozadi.snimekMs = 10_000; VideoPozadi.restartMs = 3_000; VideoPozadi.stabilniMs = 3_000
         uvod(uzByl = true)
         Kino.slozka(c).deleteRecursively()
+        File(c.cacheDir, "nahledy").deleteRecursively()
         bezKontrol(c)
         domov = Domov(i.context)
     }
@@ -832,6 +833,12 @@ class PlochaTest {
     private val ZPET = KeyEvent.KEYCODE_BACK
 
     /** Dojde na řádek, který takhle začíná: nejdřív dolů, pak nahoru. Výběr se mění hned, není na co čekat. */
+    /** V mřížce videí se šipkou vpravo a vlevo jde po videích, jak jdou za sebou, i přes konec řady. */
+    private fun naVideo(o: android.app.Activity, zacatek: String) {
+        if (vyber(o).startsWith("Pořadí")) klavesa(DOLU)
+        for (k in listOf(KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_LEFT)) repeat(12) { if (!vyber(o).startsWith(zacatek)) klavesa(k) }
+        assertTrue("video $zacatek, je ${vyber(o)}", vyber(o).startsWith(zacatek))
+    }
     private fun naRadek(o: android.app.Activity, zacatek: String) {
         for (smer in listOf(DOLU, NAHORU)) repeat(18) { if (!vyber(o).startsWith(zacatek)) { i.sendKeyDownUpSync(smer); i.waitForIdleSync() } }
         SystemClock.sleep(200)
@@ -1157,18 +1164,18 @@ class PlochaTest {
         assertEquals("Pořadí: popořadě", vyber(o)); assertEquals("u pořadí není co ukázat", View.GONE, na { o.nahled.visibility })
         klavesa(VPRAVO); assertTrue(v.videaNahodne); assertEquals("Pořadí: náhodně", vyber(o)); klavesa(VLEVO); assertFalse(v.videaNahodne)
         // Náhled patří řádku, na kterém ovladač stojí. Zkušební soubory nejsou videa, snímek z nich nejde: i to se řekne.
-        naRadek("Kinosal: hraje"); assertEquals(View.VISIBLE, na { o.nahled.visibility })
+        naVideo(o, "Kinosal: hraje"); assertEquals(View.VISIBLE, na { o.nahled.visibility })
         cekej("náhled nic neřekl") { na { texty(o.nahled) }.any { it == "Náhled" || "nepovedlo" in it } }
         snimek("60-videa")
         // Vypnout a zapnout: video v projektoru zůstává, jen nehraje.
         klavesa(OK); assertEquals("Přehrát na ploše", vyber(o)); naRadek("Vypnout"); klavesa(OK)
         assertEquals(setOf("Kinosal"), v.videaVypnuta); assertEquals(listOf("More", "Dest"), naPlose()); rika("Kinosal: vypnuto")
         assertEquals("zpátky v seznamu na stejném řádku", "Kinosal: vypnuté", vyber(o)); assertEquals(3, Kino.videa(c).size)
-        klavesa(ZPET); assertEquals("Videa: hraje 2 z 3", vyber(o)); klavesa(OK); naRadek("Kinosal: vypnuté")
+        klavesa(ZPET); assertEquals("Videa: hraje 2 z 3", vyber(o)); klavesa(OK); naVideo(o, "Kinosal: vypnuté")
         klavesa(OK); naRadek("Zapnout"); klavesa(OK)
         assertEquals(emptySet<String>(), v.videaVypnuta); assertEquals(listOf("More", "Kinosal", "Dest"), naPlose())
         // Smazat se ptá. „Nechat být“ nic nesmaže.
-        naRadek("Dest: hraje"); klavesa(OK); naRadek("Smazat z projektoru"); klavesa(OK); assertEquals("Nechat být", vyber(o)); klavesa(OK)
+        naVideo(o, "Dest: hraje"); klavesa(OK); naRadek("Smazat z projektoru"); klavesa(OK); assertEquals("Nechat být", vyber(o)); klavesa(OK)
         assertEquals(3, Kino.videa(c).size); assertEquals(emptySet<String>(), v.videaSmazana)
         naRadek("Smazat z projektoru"); klavesa(OK); klavesa(DOLU); assertEquals("Smazat", vyber(o)); klavesa(OK)
         cekej("video se nesmazalo") { Kino.videa(c).size == 2 }
@@ -1179,7 +1186,7 @@ class PlochaTest {
         rika("stáhnou při příští kontrole"); assertEquals(emptySet<String>(), v.videaSmazana)
         // Přehrát na ploše pustí i vypnuté video, hned a jednou.
         v.videaVypnuta = setOf("More")
-        naRadek("More"); klavesa(OK); assertEquals("Přehrát na ploše", vyber(o))
+        naVideo(o, "More"); klavesa(OK); assertEquals("Přehrát na ploše", vyber(o))
         // Zkušební soubory nejsou videa: skutečný přehrávač by ukázku hned vzdal. Tady jde o to, že se pustí.
         nahradni { it.u.pripraveno(); it.u.videt() }
         val hlidac = i.addMonitor(Plocha::class.java.name, null, false)
@@ -1342,59 +1349,110 @@ class PlochaTest {
         na { o.finish() }
     }
 
-    /** Kontrola GPT u #42: rychlé listování videi pouštělo pro každý řádek vlastní čtení snímku, i dvakrát pro totéž video. */
-    @Test fun nahledyVideiSeCtouJedenPoDruhem() {
-        videa("More", "Kinosal", "Dest", "Zima", "Tunel", "Vesmir")
+    /**
+     * Snímky do mřížky videí. Kontrola GPT u #42: čtou se jeden po druhém a žádný dvakrát. Navíc: první je na řadě
+     * video, na kterém stojí ovladač, snímek se uloží a příště se z videa nečte, a po odchodu z mřížky se nečte nic dalšího.
+     */
+    @Test fun snimkyDoMrizkyVidei() {
+        val vsechna = listOf("More", "Kinosal", "Dest", "Zima", "Tunel", "Vesmir")
+        videa(*vsechna.toTypedArray())
         i.setInTouchMode(false)
-        val zamek = Any(); var bezi = 0; var nejvic = 0
+        val zamek = Any(); var bezi = 0; var nejvic = 0; var pomalu = 2_500L
         val cteno = java.util.Collections.synchronizedList(ArrayList<String>())
         Vzhled.ctecka = { cesta ->
             synchronized(zamek) { bezi++; nejvic = maxOf(nejvic, bezi) }
             cteno += Video.popis(File(cesta!!).name)
-            SystemClock.sleep(2_500)
+            SystemClock.sleep(if (cteno.size % 6 == 1) pomalu else 500)
             synchronized(zamek) { bezi-- }
             Bitmap.createBitmap(16, 9, Bitmap.Config.ARGB_8888)
         }
+        fun dlouho(co: String, kdy: () -> Boolean) { val k = SystemClock.uptimeMillis() + 40_000; while (!kdy()) { assertTrue(co, SystemClock.uptimeMillis() < k); SystemClock.sleep(100) } }
+        fun klid() = synchronized(zamek) { bezi } == 0
+        fun doMrizky(o: android.app.Activity) { naRadek(o, "Pozadí"); klavesa(OK); naRadek(o, "Videa"); i.sendKeyDownUpSync(OK) }
+        val VPRAVO = KeyEvent.KEYCODE_DPAD_RIGHT
         try {
-            val o = spust(Obrazovka::class.java)
-            fun hotovo() = synchronized(zamek) { bezi } == 0 && na { texty(o.nahled) }.contains("Náhled")
-            naRadek(o, "Pozadí"); klavesa(OK); naRadek(o, "Videa"); klavesa(OK)
-            // More → Kinosal → Dest → Kinosal → More, rychleji, než se stihne přečíst jediný snímek.
-            i.sendKeyDownUpSync(DOLU)
+            var o = spust(Obrazovka::class.java)
+            doMrizky(o)
+            // Mřížka si řekne o všech šest. Než se přečte první, ovladač dojede na Tunel: ten jde na řadu hned po něm.
             cekej("první snímek se nezačal číst") { cteno.size == 1 }
-            for (k in listOf(DOLU, DOLU, NAHORU, NAHORU)) i.sendKeyDownUpSync(k)
-            assertEquals("More: hraje", vyber(o))
-            cekej("náhled se nedočetl") { hotovo() }
-            SystemClock.sleep(600)
-            assertEquals("čte se vždy jen jeden snímek", 1, synchronized(zamek) { nejvic })
-            assertEquals("videa, přes která se jen přejelo, se nečetla a More se nečetlo dvakrát", listOf("More"), cteno.toList())
-            // Další video se přečte jednou, návrat na přečtené už nic nečte.
-            klavesa(DOLU); cekej("druhý snímek") { cteno.size == 2 && hotovo() }
-            klavesa(NAHORU); SystemClock.sleep(600)
-            assertEquals(listOf("More", "Kinosal"), cteno.toList()); assertTrue(na { texty(o.nahled) }.contains("Náhled"))
-            assertEquals(1, synchronized(zamek) { nejvic })
-            // Druhá kontrola GPT: návrat na hotový náhled. Rychle na Tunel: čte se Dest, pak rovnou Tunel (Zima se přeskočí).
-            for (k in listOf(DOLU, DOLU, DOLU, DOLU)) i.sendKeyDownUpSync(k)
+            for (k in listOf(DOLU, VPRAVO, VPRAVO, VPRAVO, VPRAVO)) i.sendKeyDownUpSync(k)
             assertEquals("Tunel: hraje", vyber(o))
-            cekej("Tunel se nezačal číst, četlo se $cteno") { cteno.toList() == listOf("More", "Kinosal", "Dest", "Tunel") }
-            // Zatímco se čte Tunel: přes Zimu (ta by čekala) zpátky na Dest, který už hotový je.
-            i.sendKeyDownUpSync(NAHORU); i.sendKeyDownUpSync(NAHORU)
-            assertEquals("Dest: hraje", vyber(o)); assertTrue("hotový náhled je vidět hned", na { texty(o.nahled) }.contains("Náhled"))
-            cekej("čtení nedoběhlo") { synchronized(zamek) { bezi } == 0 }
-            SystemClock.sleep(800)
-            assertEquals("opuštěná Zima se nečetla", listOf("More", "Kinosal", "Dest", "Tunel"), cteno.toList())
-            // Odchod ze seznamu: čte se Zima, čeká Vesmir, a Fuki jde o stránku zpět.
-            i.sendKeyDownUpSync(DOLU)
-            cekej("Zima se nezačala číst, četlo se $cteno") { cteno.size == 5 }
-            i.sendKeyDownUpSync(DOLU); i.sendKeyDownUpSync(DOLU)
-            assertEquals("Vesmir: hraje", vyber(o))
+            dlouho("snímky se nedočetly, četlo se $cteno") { cteno.size == 6 && klid() && na { texty(o.nahled) }.contains("Náhled") }
+            assertEquals("první je první dlaždice, druhé video pod ovladačem", listOf("More", "Tunel"), cteno.take(2))
+            assertEquals("každé video jednou", vsechna.sorted(), cteno.sorted()); assertEquals("čte se vždy jen jeden snímek", 1, synchronized(zamek) { nejvic })
+            assertEquals("snímky jsou uložené", 6, File(c.cacheDir, "nahledy").list()!!.size)
+            na { o.finish() }
+            // Příště se z videí nečte nic: snímky se vezmou ze souborů.
+            o = spust(Obrazovka::class.java)
+            doMrizky(o); klavesa(DOLU)
+            cekej("uložený náhled se neukázal") { na { texty(o.nahled) }.contains("Náhled") }
+            SystemClock.sleep(1_500)
+            assertEquals("z videí se podruhé nečetlo", 6, cteno.size)
+            na { o.finish() }
+            // Odchod z mřížky uprostřed čtení: rozečtený snímek doběhne, další se nezačnou.
+            File(c.cacheDir, "nahledy").deleteRecursively()
+            o = spust(Obrazovka::class.java)
+            doMrizky(o)
+            cekej("čtení nezačalo") { cteno.size == 7 }
             i.sendKeyDownUpSync(ZPET)
-            cekej("čtení nedoběhlo") { synchronized(zamek) { bezi } == 0 }
-            SystemClock.sleep(800)
-            assertEquals("po odchodu se Vesmir nečetl", listOf("More", "Kinosal", "Dest", "Tunel", "Zima"), cteno.toList())
-            assertEquals(1, synchronized(zamek) { nejvic })
+            dlouho("čtení nedoběhlo") { klid() }
+            SystemClock.sleep(1_200)
+            assertEquals("po odchodu se nic dalšího nečetlo", 7, cteno.size); assertEquals("Videa: hraje 6 z 6", vyber(o))
+            // Po návratu se dočte jen to, co chybí.
+            pomalu = 500
+            klavesa(OK)
+            dlouho("zbytek se nedočetl, četlo se $cteno") { cteno.size == 12 && klid() }
+            SystemClock.sleep(1_200)
+            assertEquals("každé video podruhé jen jednou", vsechna.sorted(), cteno.drop(6).sorted()); assertEquals(1, synchronized(zamek) { nejvic })
             na { o.finish() }
         } finally { Vzhled.ctecka = null }
+    }
+
+    /** Fuki 18. 12.: „Proč není přehled pozadí ve formě mřížky? To se bude debilně vybírat.“ Mřížka se snímky a vlastní pořadí. */
+    @Test fun mrizkaVideiAPoradi() {
+        val vsechna = listOf("More", "Kinosal", "Dest", "Zima", "Tunel")
+        videa(*vsechna.toTypedArray())
+        i.setInTouchMode(false)
+        val v = Volby(c)
+        val o = spust(Obrazovka::class.java)
+        fun naRadek(zacatek: String) = naRadek(o, zacatek)
+        fun rika(co: String) = cekej("čekám „$co“, je ${na { texty(o.window.decorView) }}") { na { texty(o.window.decorView) }.any { co in it } }
+        fun naPlose() = Kino.naPlochu(c).map { Video.popis(it.lastPathSegment!!) }
+        fun kde() = na { IntArray(2).also { o.currentFocus!!.getLocationOnScreen(it) }.let { it[0] to it[1] } }
+        val VPRAVO = KeyEvent.KEYCODE_DPAD_RIGHT; val VLEVO = KeyEvent.KEYCODE_DPAD_LEFT
+        naRadek("Pozadí"); klavesa(OK); naRadek("Videa: hraje 5 z 5"); klavesa(OK)
+        assertEquals("Pořadí: popořadě", vyber(o))
+        // Z řádku dolů se vchází na první video. Tři vedle sebe, čtvrté je pod prvním.
+        klavesa(DOLU); assertEquals("More: hraje", vyber(o)); val prvni = kde()
+        klavesa(VLEVO); assertEquals("před prvním nic není", "More: hraje", vyber(o))
+        klavesa(VPRAVO); assertEquals("Kinosal: hraje", vyber(o)); val druhe = kde()
+        assertTrue("druhé je vedle prvního: $prvni $druhe", druhe.first > prvni.first + 200 && druhe.second == prvni.second)
+        klavesa(VPRAVO); assertEquals("Dest: hraje", vyber(o)); assertTrue(kde().first > druhe.first + 200); assertEquals(prvni.second, kde().second)
+        klavesa(VPRAVO); assertEquals("vpravo z konce řady jde na další řadu", "Zima: hraje", vyber(o)); val ctvrte = kde()
+        assertTrue("čtvrté je pod prvním: $prvni $ctvrte", ctvrte.first == prvni.first && ctvrte.second > prvni.second + 150)
+        klavesa(VLEVO); assertEquals("Dest: hraje", vyber(o))
+        klavesa(DOLU); assertTrue("dolů jde do druhé řady, je ${vyber(o)}", vyber(o) in setOf("Zima: hraje", "Tunel: hraje"))
+        klavesa(NAHORU); klavesa(NAHORU); assertEquals("nad mřížkou je zase řádek", "Pořadí: popořadě", vyber(o))
+        naVideo(o, "Kinosal"); cekej("náhled nic neřekl") { na { texty(o.nahled) }.any { it == "Náhled" || "nepovedlo" in it } }
+        snimek("61-videa-mrizka")
+        // Vlastní pořadí: Dest o dvě místa dřív.
+        naVideo(o, "Dest"); klavesa(OK); assertEquals("Přehrát na ploše", vyber(o))
+        naRadek("Posunout dřív"); klavesa(OK); rika("Dest: teď 2. v pořadí")
+        assertEquals(listOf("More", "Dest", "Kinosal", "Zima", "Tunel"), v.videaPoradi); assertEquals(v.videaPoradi, naPlose())
+        klavesa(OK); rika("Dest: teď 1. v pořadí"); klavesa(OK); rika("Dest je už první")
+        assertEquals(listOf("Dest", "More", "Kinosal", "Zima", "Tunel"), naPlose())
+        // Po návratu stojí ovladač zase na něm a je první v mřížce.
+        klavesa(ZPET); assertEquals("Dest: hraje", vyber(o)); assertEquals(prvni, kde())
+        naVideo(o, "Tunel"); klavesa(OK); naRadek("Posunout později"); klavesa(OK); rika("Tunel je už poslední")
+        klavesa(NAHORU); assertEquals("Posunout dřív", vyber(o)); klavesa(OK); rika("Tunel: teď 4. v pořadí")
+        assertEquals(listOf("Dest", "More", "Kinosal", "Tunel", "Zima"), naPlose())
+        // Vypnuté video si místo drží, jen nehraje. Nové video jde na konec.
+        v.videaVypnuta = setOf("More")
+        assertEquals(listOf("Dest", "Kinosal", "Tunel", "Zima"), naPlose())
+        assertEquals(listOf("Dest", "More", "Kinosal", "Tunel", "Zima"), Kino.prehled(c).map { it.jmeno })
+        videa(*(vsechna + "Vesmir").toTypedArray())
+        assertEquals(listOf("Dest", "Kinosal", "Tunel", "Zima", "Vesmir"), naPlose())
+        na { o.finish() }
     }
 
     /**

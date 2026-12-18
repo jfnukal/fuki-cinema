@@ -54,33 +54,62 @@ object Kino {
         Seznam(slozka(c)).hraje().map(Uri::fromFile)
     } catch (e: IOException) { emptyList() }
 
-    /** Všechno, co se střídá na ploše Kino, i s vlastními videi z projektoru. Bez těch, která Fuki vypnul. */
-    fun naPlochu(c: Context): List<Uri> = Volby(c).let { v ->
-        Vlastni.prolozit(vSezone(c, videa(c)), Vlastni.videa(v.vlastni).filter { it.name !in v.videaVypnuta }.map(Uri::fromFile))
+    /** Jedno video v projektoru: z GitHubu, nebo vlastní ze složky. [klic] viz [Polozka]. */
+    private class Kus(val klic: String, val video: Uri, val zGitHubu: Boolean)
+
+    /**
+     * Všechna videa v projektoru v pořadí, v jakém se na ploše střídají: vlastní proložená mezi ta z GitHubu,
+     * a když si je Fuki přerovnal ([Volby.videaPoradi]), tak po jeho.
+     */
+    private fun vsechna(c: Context): List<Kus> = Volby(c).let { v ->
+        serad(Vlastni.prolozit(videa(c).map { Kus(Video.popis(it.lastPathSegment!!), it, true) }, Vlastni.videa(v.vlastni).map { Kus(it.name, Uri.fromFile(it), false) }), v.videaPoradi) { it.klic }
+    }
+
+    /** [vse] v pořadí podle [poradi]. Co v něm není, zůstává za tím, v pořadí, v jakém přišlo. */
+    internal fun <T> serad(vse: List<T>, poradi: List<String>, klic: (T) -> String): List<T> =
+        if (poradi.isEmpty()) vse else vse.sortedBy { poradi.indexOf(klic(it)).let { i -> if (i < 0) Int.MAX_VALUE else i } }
+
+    /** Všechno, co se střídá na ploše Kino, i s vlastními videi z projektoru. Bez těch, která Fuki vypnul nebo nemají období. */
+    fun naPlochu(c: Context): List<Uri> {
+        val vypnuta = Volby(c).videaVypnuta
+        val smi = vSezone(c, videa(c)).toSet()
+        return vsechna(c).filter { if (it.zGitHubu) it.video in smi else it.klic !in vypnuta }.map { it.video }
     }
 
     /**
-     * Jedno video v přehledu Nastavení → Pozadí → Videa. [klic] se ukládá do [Volby.videaVypnuta] a [Volby.videaSmazana].
-     * [stav] říká člověku, jestli a kdy hraje.
+     * Jedno video v přehledu Nastavení → Pozadí → Videa. [klic] se ukládá do [Volby.videaVypnuta], [Volby.videaSmazana]
+     * a [Volby.videaPoradi]. [stav] říká člověku, jestli a kdy hraje.
      */
     data class Polozka(val klic: String, val jmeno: String, val video: Uri, val zGitHubu: Boolean, val stav: String, val hraje: Boolean) {
         val vypnute get() = stav == VYPNUTE
     }
     const val VYPNUTE = "vypnuté"
 
-    /** Všechna videa, která v projektoru jsou: nejdřív z GitHubu, pak vlastní ze složky. I vypnutá a ta mimo období. */
+    /** Všechna videa v projektoru, i vypnutá a ta mimo období, v pořadí střídání. */
     fun prehled(c: Context): List<Polozka> {
         val v = Volby(c)
         val vypnuta = v.videaVypnuta
-        val vse = videa(c)
         // „Hraje“ je to, co plocha opravdu střídá ([naPlochu]), ne odhad. Video lístku se na ploše Kino střídá taky,
         // navíc ho pustí jeho lístek; jen Projectivy ho ze střídání vynechává.
         val hraje = naPlochu(c).toSet()
         val scen = if (v.podleKarty) karty(c).values.toSet() else emptySet()
-        return vse.map { u ->
-            val jmeno = Video.popis(u.lastPathSegment!!)
-            Polozka(jmeno, jmeno, u, true, when { jmeno in vypnuta -> VYPNUTE; u !in hraje -> "mimo období"; jmeno in scen -> "hraje i u lístku"; else -> "hraje" }, u in hraje)
-        } + Vlastni.videa(v.vlastni).map { f -> Uri.fromFile(f).let { u -> Polozka(f.name, f.name.substringBeforeLast('.'), u, false, if (f.name in vypnuta) VYPNUTE else "hraje", u in hraje) } }
+        return vsechna(c).map { k ->
+            Polozka(k.klic, if (k.zGitHubu) k.klic else k.klic.substringBeforeLast('.'), k.video, k.zGitHubu,
+                when { k.klic in vypnuta -> VYPNUTE; k.video !in hraje -> "mimo období"; k.zGitHubu && k.klic in scen -> "hraje i u lístku"; else -> "hraje" }, k.video in hraje)
+        }
+    }
+
+    /**
+     * Posune video ve střídání o místo dřív ([o] = −1) nebo později (+1). Vrací jeho nové místo počítané od jedné,
+     * 0 = dál už to nejde. Projectivy pořadí neřeší, tomu se nic neříká.
+     */
+    fun posun(c: Context, klic: String, o: Int): Int {
+        val klice = vsechna(c).map { it.klic }.toMutableList()
+        val i = klice.indexOf(klic)
+        if (i < 0 || i + o !in klice.indices) return 0
+        java.util.Collections.swap(klice, i, i + o)
+        Volby(c).videaPoradi = klice
+        return i + o + 1
     }
 
     /** Vypne nebo zapne video na ploše a řekne to i Projectivy. */
