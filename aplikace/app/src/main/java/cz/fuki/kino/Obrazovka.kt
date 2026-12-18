@@ -36,7 +36,7 @@ class Obrazovka : Activity() {
     private lateinit var seznam: LinearLayout
     /** Kus plochy na stránce Vzhled plochy. Jinde je schovaný. */
     internal lateinit var nahled: android.widget.FrameLayout
-    private var ukazanyNahled: Podoba? = null
+    private var ukazanyNahled: Pair<Podoba, List<Listek>>? = null
     private lateinit var posuv: ScrollView
     private val cesta = ArrayList<Stranka>()
     private val tady get() = cesta.last()
@@ -175,7 +175,11 @@ class Obrazovka : Activity() {
 
     /** Vzhled lístků. Každá změna se hned uloží a náhled vlevo ji ukáže, na plochu se kvůli tomu chodit nemusí. */
     private fun vzhled() = Stranka("Vzhled plochy", "Změnu uvidíš hned v náhledu, dřív než se vrátíš na plochu.", nahled = true) {
-        fun zmen(f: (Podoba) -> Podoba) { volby.podoba = f(volby.podoba); rekni("") }
+        // Popis rozložení závisí na velikosti lístků, proto se po každé změně stránka nakreslí znovu.
+        fun zmen(f: (Podoba) -> Podoba) { volby.podoba = f(volby.podoba); rekni(""); kresli() }
+        val podoba = volby.podoba
+        val listku = Spousteni.listky(this).size
+        val velkych = podoba.velkych(listku)
         val zar = { o: Int -> volby.podoba.let { p ->
             if (p.vyber == Podoba.NATRZENY) rekni("Záři má jen volba „natržený a záře“ a „rámeček a záře“")
             else Podoba.ZARE.let { z -> zmen { it.copy(zare = z[((z.indexOf(p.zare).coerceAtLeast(0) + o) % z.size + z.size) % z.size]) } }
@@ -186,7 +190,12 @@ class Obrazovka : Activity() {
             Radek("Ostatní lístky", { if (volby.podoba.tlumit) "‹  ztlumit  ›" else "‹  nechat svítit  ›" }, "Lístky, na kterých zrovna nestojíš", zmen = { zmen { it.copy(tlumit = !it.tlumit) } }) { zmen { it.copy(tlumit = !it.tlumit) } },
             vyber("Pruh pod lístky", Podoba.PRUH.mapIndexed { i, t -> i to t }, { "" }, { volby.podoba.pruh }, "Sklo kolem lístků. Za ním hraje video.") { v -> zmen { it.copy(pruh = v) } },
             vyber("Velikost lístků", Podoba.VELIKOST.mapIndexed { i, t -> i to t.first }, { "" }, { volby.podoba.velikost }) { v -> zmen { it.copy(velikost = v) } },
-            Radek("Vrátit výchozí vzhled") { volby.podoba = Podoba(); rekni("Vzhled je zase výchozí") })
+            Radek("Rozložení lístků", { if (volby.podoba.utrzky) "‹  velké a útržky  ›" else "‹  všechny stejné  ›" }, when {
+                !podoba.utrzky -> "Co se nevejde, je za okrajem a pruh se posouvá"
+                velkych >= listku -> "Teď se vejdou všechny celé, útržky nejsou potřeba"
+                else -> "Teď: ${pocet(velkych, "velký", "velké", "velkých")}, ostatní jako útržek s ikonou. Na kterém stojíš, ten se zvětší."
+            }, zmen = { zmen { it.copy(utrzky = !it.utrzky) } }) { zmen { it.copy(utrzky = !it.utrzky) } },
+            Radek("Vrátit výchozí vzhled") { volby.podoba = Podoba(); kresli(); rekni("Vzhled je zase výchozí") })
     }
 
     private fun pozadi() = Stranka("Pozadí", "Co hraje za lístky.") { listOf(
@@ -403,12 +412,12 @@ class Obrazovka : Activity() {
 
     /** Náhled se staví znovu jen po změně vzhledu, ne při každém obnovení hodnot. */
     private fun kresliNahled() {
-        val p = volby.podoba.takeIf { tady.nahled }
+        val p = if (tady.nahled) volby.podoba to Spousteni.listky(this) else null
         nahled.visibility = if (p == null) View.GONE else View.VISIBLE
         if (p == ukazanyNahled) return
         ukazanyNahled = p
         nahled.removeAllViews()
-        if (p != null) nahled.addView(v.nahled(p, Spousteni.listky(this)) { l -> if (l.druh == "app") try { packageManager.getApplicationIcon(l.cil) } catch (e: android.content.pm.PackageManager.NameNotFoundException) { null } else null })
+        if (p != null) nahled.addView(v.nahled(p.first, p.second) { l -> if (l.druh == "app") try { packageManager.getApplicationIcon(l.cil) } catch (e: android.content.pm.PackageManager.NameNotFoundException) { null } else null })
     }
 
     private fun otevri(s: Stranka) { s.misto = 0; cesta += s; rekni(""); kresli() }

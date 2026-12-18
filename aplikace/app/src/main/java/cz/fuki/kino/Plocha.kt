@@ -70,6 +70,8 @@ class Plocha : Activity() {
     internal var vKlidu = false
         private set
     private var ukazaneListky: Pair<List<Listek>, Podoba>? = null
+    /** Od kterého lístku začíná řada velkých. Ostatní jsou útržky, viz [Podoba.velkych]. */
+    private var odVelkych = 0
     /** Sklo pod lístky. Odstín má z Nastavení → Vzhled plochy. */
     private lateinit var pruh: View
     private var otevrena = 0L
@@ -264,17 +266,40 @@ class Plocha : Activity() {
         listky.setPadding(v.px(34 + podoba.vlevo), v.px(32), v.px(34), v.px(32))
         (pruh.layoutParams as FrameLayout.LayoutParams).leftMargin = v.px(96 - podoba.vlevo)
         listky.removeAllViews()
+        odVelkych = 0
+        val velkych = podoba.velkych(nove.size)
         for ((i, l) in nove.withIndex()) {
             val ikona = if (l.druh == "app") try { packageManager.getApplicationIcon(l.cil) } catch (e: android.content.pm.PackageManager.NameNotFoundException) { null } else null
             listky.addView(ListekView(this, l, ikona, podoba).apply {
+                maly = i >= velkych
                 setOnClickListener { spust(l) }
-            }, LinearLayout.LayoutParams(v.px(podoba.sirka), v.px(podoba.vyska)).apply { if (i < nove.size - 1) rightMargin = v.px(podoba.mezera) })
+            }, LinearLayout.LayoutParams(v.px(if (i < velkych) podoba.sirka else podoba.utrzek), v.px(podoba.vyska)).apply { if (i < nove.size - 1) rightMargin = v.px(podoba.mezera) })
         }
         listky.getChildAt(0)?.requestFocusFromTouch()
     }
 
+    /**
+     * Když se lístky nevejdou vedle sebe, je jich velkých jen pár a ostatní jsou útržky. Dojede-li ovladač na útržek,
+     * ten se zvětší a velký na opačném konci řady se zmenší. Vybraný lístek je tak vždycky celý.
+     */
+    private fun rozdelListky(vybrany: Int) {
+        val p = ukazaneListky?.second ?: return
+        val pocet = listky.childCount
+        val velkych = p.velkych(pocet)
+        odVelkych = Podoba.okno(odVelkych, vybrany, velkych, pocet)
+        var zmena = false
+        for (i in 0 until pocet) (listky.getChildAt(i) as ListekView).let { l ->
+            val maly = i !in odVelkych until odVelkych + velkych
+            val sirka = v.px(if (maly) p.utrzek else p.sirka)
+            if (l.maly != maly || l.layoutParams.width != sirka) { l.maly = maly; l.layoutParams = l.layoutParams.apply { width = sirka }; zmena = true }
+        }
+        // Po přeskládání se pruh posune tak, aby vybraný lístek zůstal vidět celý.
+        if (zmena) listky.getChildAt(vybrany)?.let { l -> l.post { l.requestRectangleOnScreen(android.graphics.Rect(0, 0, l.width, l.height), true) } }
+    }
+
     /** Podle toho, co je vybrané, se mění strana, popis i pozadí. */
     private fun vybrano(co: View) {
+        if (co is ListekView) listky.indexOfChild(co).takeIf { it >= 0 }?.let(::rozdelListky)
         val t = (co as? Plakat)?.titul
         (co as? Karta)?.let { naRadu(it.rada) }
         naStranu(if (co is Karta) 1 else if (co is ListekView) 0 else return)

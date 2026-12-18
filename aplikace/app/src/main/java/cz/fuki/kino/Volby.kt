@@ -62,9 +62,10 @@ data class Listek(val druh: String, val cil: String, val jmeno: String, val obra
 /**
  * Jak vypadají lístky na ploše (Nastavení → Vzhled plochy). Míry jsou v bodech plátna 1920 × 1080.
  * [vyber]: jak se pozná vybraný lístek, viz [VYBER]. [zare]: síla světla kolem něj v procentech. [tlumit]: ostatní
- * lístky ztmavnou. [pruh]: sklo pod lístky, viz [PRUH]. [velikost]: viz [VELIKOST].
+ * lístky ztmavnou. [pruh]: sklo pod lístky, viz [PRUH]. [velikost]: viz [VELIKOST]. [utrzky]: když se lístky nevejdou
+ * vedle sebe, zůstane jich velkých jen pár kolem vybraného a ostatní se zmenší na útržek s ikonou.
  */
-data class Podoba(val vyber: Int = NATRZENY_ZARE, val zare: Int = 50, val tlumit: Boolean = true, val pruh: Int = 0, val velikost: Int = 1) {
+data class Podoba(val vyber: Int = NATRZENY_ZARE, val zare: Int = 50, val tlumit: Boolean = true, val pruh: Int = 0, val velikost: Int = 1, val utrzky: Boolean = true) {
     /** Vybraný lístek má utržený a pootočený útržek. Jinak má jantarový rámeček jako dřív. */
     val natrzeny get() = vyber != RAMECEK
     /** Síla záře od 0 do 1. Natržený lístek bez záře ji nemá, ať je nastavená jakkoli. */
@@ -75,6 +76,19 @@ data class Podoba(val vyber: Int = NATRZENY_ZARE, val zare: Int = 50, val tlumit
     val mezera get() = sirka * 26 / 276
     /** O kolik je pruh vlevo delší: utržený útržek prvního lístku vyčnívá doleva a nesmí se o okraj pruhu uříznout. Lístky se neposouvají. */
     val vlevo get() = if (natrzeny) 16 else 0
+    /** Šířka útržku: levá část lístku s ikonou. */
+    val utrzek get() = sirka * 30 / 100
+
+    /**
+     * Kolik z [pocet] lístků zůstane velkých, aby se všechny vešly vedle sebe do pruhu ([MISTO] bez okrajů pruhu).
+     * Nejmíň dva, ať je vedle vybraného vidět aspoň jeden celý; pak se pruh zase posouvá. Bez útržků jsou velké všechny.
+     */
+    fun velkych(pocet: Int): Int {
+        if (!utrzky) return pocet
+        fun vsechny(k: Int) = k * sirka + (pocet - k) * utrzek + (pocet - 1) * mezera
+        return (pocet downTo 2).firstOrNull { vsechny(it) <= MISTO - 68 - vlevo } ?: minOf(2, pocet)
+    }
+
     /** Kolikrát se vybraný lístek zvětší. Natržený míň, útržek už sám vyčnívá. */
     val zvetseni get() = if (natrzeny) 1.06f else 1.09f
 
@@ -86,10 +100,22 @@ data class Podoba(val vyber: Int = NATRZENY_ZARE, val zare: Int = 50, val tlumit
         val ZARE = listOf(0, 25, 50, 75, 100)
         val PRUH = listOf("tmavý", "střední", "světlý", "žádný")
         val VELIKOST = listOf("malé" to 236, "střední" to 276, "velké" to 316)
+        /** Šířka plátna bez okrajů, které pruh s lístky drží od kraje (96 z každé strany). */
+        const val MISTO = 1920 - 2 * 96
+
+        /**
+         * Od kterého lístku začíná řada velkých, když je [vybrany] ten a ten. Řada se posune, jen když vybraný vyjede
+         * z ní: dojedeš na útržek, ten se zvětší a velký na opačném konci se zmenší.
+         */
+        fun okno(od: Int, vybrany: Int, velkych: Int, pocet: Int) = when {
+            vybrany < od -> vybrany
+            vybrany >= od + velkych -> vybrany - velkych + 1
+            else -> od
+        }.coerceIn(0, maxOf(0, pocet - velkych))
 
         /** Co v paměti projektoru nedává smysl, nahradí výchozí hodnota. */
-        fun platna(vyber: Int, zare: Int, tlumit: Boolean, pruh: Int, velikost: Int) = Podoba().let { v ->
-            Podoba(if (VYBER.any { it.first == vyber }) vyber else v.vyber, zare.coerceIn(0, 100), tlumit, if (pruh in PRUH.indices) pruh else v.pruh, if (velikost in VELIKOST.indices) velikost else v.velikost)
+        fun platna(vyber: Int, zare: Int, tlumit: Boolean, pruh: Int, velikost: Int, utrzky: Boolean = true) = Podoba().let { v ->
+            Podoba(if (VYBER.any { it.first == vyber }) vyber else v.vyber, zare.coerceIn(0, 100), tlumit, if (pruh in PRUH.indices) pruh else v.pruh, if (velikost in VELIKOST.indices) velikost else v.velikost, utrzky)
         }
     }
 }
@@ -126,8 +152,8 @@ class Volby(c: Context) {
 
     /** Vzhled lístků na ploše. */
     var podoba: Podoba
-        get() = Podoba().let { v -> Podoba.platna(p.getInt("vzhledVyber", v.vyber), p.getInt("vzhledZare", v.zare), p.getBoolean("vzhledTlumit", v.tlumit), p.getInt("vzhledPruh", v.pruh), p.getInt("vzhledVelikost", v.velikost)) }
-        set(v) = p.edit().putInt("vzhledVyber", v.vyber).putInt("vzhledZare", v.zare).putBoolean("vzhledTlumit", v.tlumit).putInt("vzhledPruh", v.pruh).putInt("vzhledVelikost", v.velikost).apply()
+        get() = Podoba().let { v -> Podoba.platna(p.getInt("vzhledVyber", v.vyber), p.getInt("vzhledZare", v.zare), p.getBoolean("vzhledTlumit", v.tlumit), p.getInt("vzhledPruh", v.pruh), p.getInt("vzhledVelikost", v.velikost), p.getBoolean("vzhledUtrzky", v.utrzky)) }
+        set(v) = p.edit().putInt("vzhledVyber", v.vyber).putInt("vzhledZare", v.zare).putBoolean("vzhledTlumit", v.tlumit).putInt("vzhledPruh", v.pruh).putInt("vzhledVelikost", v.velikost).putBoolean("vzhledUtrzky", v.utrzky).apply()
 
     /** Které řady z Plexu se ukazují a v jakém pořadí. */
     var rady: List<Rada>

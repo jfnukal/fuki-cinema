@@ -1000,6 +1000,15 @@ class PlochaTest {
         naRadek("Velikost lístků: velké"); klavesa(VLEVO); klavesa(VLEVO); assertEquals(0, v.podoba.velikost); assertEquals(Vzhled(c).px(236 * Vzhled.NAHLED), nahled { it[0].width })
         naRadek("Vrátit výchozí vzhled"); klavesa(OK)
         assertEquals(Podoba(), v.podoba); assertEquals(Podoba(), nahled { it[1].podoba }); assertTrue(na { texty(o.window.decorView) }.any { "zase výchozí" in it })
+        // Rozložení: se čtyřmi lístky se všechny vejdou celé, náhled útržky neukazuje a řádek to říká.
+        naRadek("Rozložení lístků: velké a útržky"); assertTrue(na { texty(o.window.decorView) }.any { "vejdou všechny celé" in it })
+        // S devíti lístky zůstanou tři velké. Náhled ukáže dva velké a tři útržky, prostřední velký je vybraný.
+        v.listky = devet
+        klavesa(OK); assertFalse(v.podoba.utrzky); assertEquals("Rozložení lístků: všechny stejné", vyber(o)); assertEquals(listOf(false, false, false), nahled { n -> n.map { it.maly } })
+        klavesa(OK); assertTrue(v.podoba.utrzky); assertTrue(na { texty(o.window.decorView) }.any { "Teď: 3 velké" in it })
+        assertEquals(listOf(false, false, true, true, true), nahled { n -> n.map { it.maly } }); assertEquals(listOf(false, true, false, false, false), nahled { n -> n.map { it.vybrany } })
+        assertEquals(Vzhled(c).px(82 * Vzhled.NAHLED), nahled { it[2].width })
+        snimek("50-vzhled-utrzky")
         // Zpátky v hlavním nastavení náhled zmizí.
         klavesa(ZPET); assertEquals(View.GONE, na { o.nahled.visibility }); assertEquals("Vzhled plochy: natržený a záře", vyber(o))
         na { o.finish() }
@@ -1034,6 +1043,53 @@ class PlochaTest {
         cekej("vybraný lístek se nezvětšil") { l { it[0].scaleX } > 1.05f }
         assertEquals(1.09f, l { it[0].scaleX }, 0.001f); assertEquals(1f, l { it[1].alpha }, 0.001f)
         snimek("46-plocha-ramecek-velke")
+        na { p.finish() }
+    }
+
+    private val devet = listOf(Listek("app", "com.plexapp.android", "Plex", "plex"), Listek("hdmi", "1", "Xbox", "xbox"), Listek("tv", "", "Televize", "televize"), Listek("app", "cz.priklad.filmy", "Filmy", "filmy"),
+        Listek("app", "cz.priklad.hudba", "Hudba", "hudba"), Listek("app", "cz.priklad.fotky", "Fotky", "fotky"), Listek("hdmi", "2", "HDMI 2", "hdmi2"), Listek("vse", "", "Aplikace", "aplikace"), Listek("nastaveni", "", "Nastavení", "nastaveni"))
+
+    /** Fuki 18. 12.: velké lístky a útržky, „ale když dojedu na ty malé, tak se zvětší a ty vlevo se zmenšují“. */
+    @Test fun utrzkyNaPlose() {
+        videa()
+        val v = Volby(c); v.domaZna = true
+        v.listky = devet
+        var p = otevri()
+        fun <T> l(f: (List<ListekView>) -> T) = na { f(listkyV(p.window.decorView)) }
+        val velky = Vzhled(c).px(276); val maly = Vzhled(c).px(82)
+        fun mali() = l { x -> x.map { it.maly } }
+        fun jen(od: Int) = (0 until 9).map { it !in od until od + 3 }
+        cekej("lístky se nenakreslily") { l { it.size } == 9 }
+        assertEquals("Plex", vybrane(p))
+        assertEquals("tři velké, šest útržků", jen(0), mali())
+        assertEquals(l { x -> x.map { it.maly } }.map { if (it) maly else velky }, l { x -> x.map { it.width } })
+        // Všech devět je vidět najednou, nic není za okrajem.
+        val sirka = c.resources.displayMetrics.widthPixels
+        assertTrue(l { x -> x.all { val m = IntArray(2); it.getLocationOnScreen(m); m[0] >= 0 && m[0] + it.width <= sirka } })
+        snimek("47-utrzky")
+        klavesa(KeyEvent.KEYCODE_DPAD_RIGHT); klavesa(KeyEvent.KEYCODE_DPAD_RIGHT)
+        assertEquals("Televize", vybrane(p)); assertEquals("mezi velkými se nic nehýbe", jen(0), mali())
+        // Dojedu na útržek: zvětší se a velký vlevo se zmenší. Vybraný je vždycky celý.
+        klavesa(KeyEvent.KEYCODE_DPAD_RIGHT)
+        assertEquals("Filmy", vybrane(p)); assertEquals(jen(1), mali())
+        cekej("šířky se nepřepočítaly") { l { it[3].width } == velky && l { it[0].width } == maly }
+        assertEquals(1.06f, l { it[3].scaleX }, 0.001f)
+        snimek("48-utrzky-posun")
+        repeat(5) { klavesa(KeyEvent.KEYCODE_DPAD_RIGHT) }
+        assertEquals("Nastavení", vybrane(p)); assertEquals(jen(6), mali())
+        cekej("poslední lístek není celý vidět") { l { x -> val m = IntArray(2); x[8].getLocationOnScreen(m); x[8].width == velky && m[0] + x[8].width <= sirka } }
+        snimek("49-utrzky-konec")
+        // Zpátky doleva se řada posouvá až na kraji.
+        klavesa(KeyEvent.KEYCODE_DPAD_LEFT); klavesa(KeyEvent.KEYCODE_DPAD_LEFT)
+        assertEquals("HDMI 2", vybrane(p)); assertEquals(jen(6), mali())
+        klavesa(KeyEvent.KEYCODE_DPAD_LEFT)
+        assertEquals("Fotky", vybrane(p)); assertEquals(jen(5), mali())
+        na { p.finish() }
+        // Bez útržků jsou všechny lístky velké a pruh se posouvá jako dřív.
+        v.podoba = Podoba(utrzky = false)
+        p = otevri()
+        cekej("lístky se nenakreslily") { l { it.size } == 9 }
+        assertEquals(List(9) { false }, mali()); assertEquals(List(9) { velky }, l { x -> x.map { it.width } })
         na { p.finish() }
     }
 
