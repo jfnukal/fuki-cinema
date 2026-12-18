@@ -112,7 +112,7 @@ class Vzhled(private val c: Context) {
          * video v jiné složce nebo přepsaný soubor tak dostane vlastní snímek.
          */
         fun klicNahledu(video: java.io.File): String =
-            java.security.MessageDigest.getInstance("SHA-1").digest("${video.absolutePath}|${video.length()}|${video.lastModified()}".toByteArray()).joinToString("") { "%02x".format(it) }.take(24)
+            java.security.MessageDigest.getInstance("SHA-1").digest("${video.name}|${video.lastModified() / 100_000_000}".toByteArray()).joinToString("") { "%02x".format(it) }.take(24)
 
         /**
          * Snímek z videa pro nastavení. Z videa se vytáhne jednou a uloží do [slozka], příště se jen načte ze souboru:

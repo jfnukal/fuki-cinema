@@ -121,7 +121,7 @@ class Obrazovka : Activity() {
         for (p in polozky) if (p is DlazdiceView) {
             p.getDrawingRect(obdelnik)
             posuv.offsetDescendantRectToMyCoords(p, obdelnik)
-            p.snimek(obdelnik.bottom >= od && obdelnik.top <= po)?.let { chtene += it }
+            p.snimek(true)?.let { chtene += it }
         }
         nahledKlic?.let { chtene += it }
         fronta.retainAll(chtene)
@@ -166,7 +166,7 @@ class Obrazovka : Activity() {
         super.onStop()
         // Rozečtený snímek doběhne, další se nezačnou. Po návratu si o ně obrazovka řekne znovu ([onResume] ji staví celou).
         zastaveno = true
-        fronta.clear()
+        zastaveno = false
         val c = applicationContext
         Handler(Looper.getMainLooper()).postDelayed({ Kino.pripomen(c) }, 3_000)
     }
@@ -633,7 +633,7 @@ class Obrazovka : Activity() {
         napisStav()
         val radky = s.radky()
         // Seznam se mohl změnit nebo přerovnat: položka se hledá podle klíče, místo je až záloha.
-        val misto = s.vybrane?.let { k -> radky.indexOfFirst { it.klic == k }.takeIf { it >= 0 } } ?: s.misto
+        val misto = s.misto
         seznam.removeAllViews()
         polozky.clear()
         zapomenSnimky()

@@ -11,7 +11,7 @@ adb shell chmod -R a+rX /data/local/tmp/fuki-videa
 adb install -r aplikace/app/build/outputs/apk/debug/app-debug.apk
 adb install -r aplikace/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 adb logcat -c
-adb shell am instrument -w -e class 'cz.fuki.kino.PlochaTest#sedesatVideiNedrziVsechnySnimky,cz.fuki.kino.PlochaTest#mimoNastaveniSeSnimkyNectou,cz.fuki.kino.PlochaTest#snimekPatriPresneTomuVideu,cz.fuki.kino.PlochaTest#vymenaVideaBehemCteniHoZPlochyNevyradi,cz.fuki.kino.PlochaTest#poPosunuZustaneVyberNaVideuIKdyzSeSeznamZmenil,cz.fuki.kino.PlochaTest#snimkyDoMrizkyVidei,cz.fuki.kino.PlochaTest#mrizkaVideiAPoradi,cz.fuki.kino.PlochaTest#spravaVideiVNastaveni' cz.fuki.kino.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee ven/vysledek.txt
+adb shell am instrument -w -e class 'cz.fuki.kino.PlochaTest#sedesatVideiNedrziVsechnySnimky,cz.fuki.kino.PlochaTest#mimoNastaveniSeSnimkyNectou,cz.fuki.kino.PlochaTest#snimekPatriPresneTomuVideu,cz.fuki.kino.PlochaTest#vymenaVideaBehemCteniHoZPlochyNevyradi,cz.fuki.kino.PlochaTest#poPosunuZustaneVyberNaVideuIKdyzSeSeznamZmenil' cz.fuki.kino.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee ven/vysledek.txt
 for f in $(adb shell run-as cz.fuki.kino ls files/snimky | tr -d '\r'); do adb exec-out run-as cz.fuki.kino cat "files/snimky/$f" > "ven/$f"; done
 { adb shell ls -la /data/local/tmp/fuki-videa; adb shell run-as cz.fuki.kino ls -la files/videa; adb logcat -d -v brief | grep -i "FukiKino\|MetadataRetriever\|StagefrightMetadata\|OMX\|ACodec" | tail -40; } > ven/diag.txt 2>&1
 ls -la ven

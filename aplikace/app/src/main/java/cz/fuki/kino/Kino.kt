@@ -86,7 +86,7 @@ object Kino {
     }
 
     /** Všechno, co se střídá na ploše Kino, i s vlastními videi z projektoru. Bez těch, která Fuki vypnul nebo nemají období. */
-    fun naPlochu(c: Context): List<Uri> = vsechna(c).let { kusy -> hrajici(c, kusy).let { h -> kusy.map { it.video }.filter { it in h } } }
+    fun naPlochu(c: Context): List<Uri> = hrajici(c, vsechna(c)).let { h -> vsechna(c).map { it.video }.filter { it in h } }
 
     /**
      * Jedno video v přehledu Nastavení → Pozadí → Videa. [klic] se ukládá do [Volby.videaVypnuta], [Volby.videaSmazana]
