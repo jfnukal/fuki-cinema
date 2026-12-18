@@ -36,6 +36,7 @@ Stav 17. 12. 2026, aplikace Fuki Kino 0.42. Rozhoduje Fuki. Kdo něco dokončí 
 - ✅ **Zhasnutí obrazu** po 10 až 120 minutách bez ovladače (verze 0.56): černo, tlumené hodiny, video stojí. Na projektoru nepotvrzeno.
 - ✅ **Opakování videí bez zaseknutí** (verze 0.56). Nový přehrávač, ten z Androidu zůstává jako záloha. Na projektoru nepotvrzeno.
 - ✅ **Nastavení přímo v aplikaci, ovladačem** (verze 0.47). Telefon zůstává na odkazy, město a vlastní jména lístků.
+- 🟡 **Vzhled plochy s náhledem** (Nastavení → Vzhled plochy, návrh v #38). Vybraný lístek je natržený se slabou září místo silného rámečku, ostatní ztmavnou. Jde změnit způsob výběru, sílu záře, ztlumení, odstín pruhu pod lístky a velikost lístků. Zmenšený kus plochy vlevo ukáže změnu hned. Na projektoru nepotvrzeno.
 - 🟡 **Vstup HDMI jde změnit u lístku** (Nastavení → Lístky na ploše → lístek → Vstup, nebo v telefonu). Xbox měl HDMI 3 napevno. Projektor má HDMI 1 až 3, čtvrtý se už nenabízí (starý lístek s ním jde opravit). Jeden vstup má nejvýš jeden lístek: ovladač obsazený vstup přeskočí, telefon ho nenabídne a projektor takové uložení odmítne. Na projektoru nepotvrzeno.
 - 🟡 **Nouzový návrat k Projectivy** v nastavení.
 - 🟡 **Stihnu do…:** zvolíš čas a uvidíš filmy, které do té doby stihneš. Co se mezitím nestihne, zešedne.

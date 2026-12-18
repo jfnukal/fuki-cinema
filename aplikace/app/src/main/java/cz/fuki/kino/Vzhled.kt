@@ -3,19 +3,26 @@ package cz.fuki.kino
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.BitmapShader
 import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
 import android.util.TypedValue
+import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.TextView
 import kotlin.math.roundToInt
 
@@ -33,11 +40,33 @@ class Vzhled(private val c: Context) {
         setShadowLayer(8 * u, 0f, 2 * u, 0xB0000000.toInt())
     }
 
-    /** Tmavé sklo panelu. */
-    fun sklo(polomer: Int = 38) = GradientDrawable().apply {
-        cornerRadius = polomer * u
-        setColor(0xCC090C11.toInt())
-        setStroke(px(2).coerceAtLeast(1), 0x1CFFFFFF)
+    /** Sklo panelu. [pruh] je odstín podle [Podoba.PRUH], 0 = tmavé jako vždycky. */
+    fun sklo(polomer: Number = 38, pruh: Int = 0) = GradientDrawable().apply {
+        cornerRadius = polomer.toFloat() * u
+        setColor(SKLO[pruh].first)
+        setStroke(px(2).coerceAtLeast(1), SKLO[pruh].second)
+    }
+
+    /**
+     * Zmenšený kus plochy pro Nastavení → Vzhled plochy: pruh se třemi lístky, prostřední je vybraný. Lístky kreslí
+     * stejný kód jako na ploše, takže náhled ukazuje, co tam opravdu bude. Pod pruhem je jen barevný přechod místo
+     * videa: jak moc pruh prosvítá, ukáže přibližně.
+     */
+    fun nahled(p: Podoba, listky: List<Listek>, ikona: (Listek) -> Drawable?) = FrameLayout(c).apply {
+        background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF3A4C6B.toInt(), 0xFF9A6A3A.toInt(), 0xFF1B1511.toInt())).apply { cornerRadius = 24 * u; setStroke(px(2).coerceAtLeast(1), 0x30FFFFFF) }
+        clipToOutline = true
+        clipChildren = false
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        val ukazane = listky.take(3)
+        addView(LinearLayout(context).apply {
+            clipChildren = false
+            clipToPadding = false
+            background = sklo(38 * NAHLED, p.pruh)
+            setPadding(px((34 + p.vlevo) * NAHLED), px(32 * NAHLED), px(34 * NAHLED), px(32 * NAHLED))
+            for ((i, l) in ukazane.withIndex()) addView(ListekView(context, l, ikona(l), p).apply { isFocusable = false; isClickable = false; naoko = i == minOf(1, ukazane.size - 1) },
+                LinearLayout.LayoutParams(px(p.sirka * NAHLED), px(p.vyska * NAHLED)).apply { if (i < ukazane.size - 1) rightMargin = px(p.mezera * NAHLED) })
+        }, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = px(30) })
+        addView(text(20, TLUMENA, co = "Náhled"), FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP or Gravity.START).apply { leftMargin = px(22); topMargin = px(16) })
     }
 
     fun tlacitko(popis: String, klik: () -> Unit) = Button(c).apply {
@@ -68,6 +97,10 @@ class Vzhled(private val c: Context) {
         const val JANTAR = 0xFFFFB057.toInt()
         const val DATUM = 0xFFFFCF95.toInt()
         const val KARTA = 0xFF1F2630.toInt()
+        /** Kolikrát je náhled v nastavení menší než plocha. */
+        const val NAHLED = 0.5f
+        /** Výplň a okraj skla podle [Podoba.PRUH]: tmavý, střední, světlý, žádný. */
+        private val SKLO = listOf(0xCC090C11.toInt() to 0x1CFFFFFF, 0x80090C11.toInt() to 0x1FFFFFFF, 0x4296A2B4 to 0x38FFFFFF, 0 to 0)
 
         private val pisma = HashMap<Boolean, Typeface>()
         fun pismo(c: Context, tucne: Boolean): Typeface = pisma.getOrPut(tucne) {
@@ -76,8 +109,13 @@ class Vzhled(private val c: Context) {
     }
 }
 
-/** Kinolístek. Hotové lístky jsou obrázky, ostatní aplikace dostanou stejný tvar se svou ikonou a jménem. */
-class ListekView(c: Context, val listek: Listek, ikona: Drawable?) : View(c) {
+/**
+ * Kinolístek. Hotové lístky jsou obrázky, ostatní aplikace dostanou stejný tvar se svou ikonou a jménem.
+ *
+ * Jak vypadá vybraný lístek, určuje [podoba]: buď má utržený a pootočený útržek (se září nebo bez), nebo jantarový
+ * rámeček jako dřív. Ostatní lístky můžou ztmavnout.
+ */
+class ListekView(c: Context, val listek: Listek, ikona: Drawable?, internal val podoba: Podoba = Volby(c).podoba) : View(c) {
     private val obrazek: Bitmap? = VyberListku.LISTKY.firstOrNull { (_, id) -> listek.obrazek.isNotEmpty() && resources.getResourceEntryName(id) == listek.obrazek }
         // Přejmenovaný lístek musí ukázat nové jméno, ne to z obrázku.
         ?.takeIf { it.first == listek.jmeno }?.let { BitmapFactory.decodeResource(resources, it.second, BitmapFactory.Options().apply { inScaled = false }) }
@@ -86,31 +124,64 @@ class ListekView(c: Context, val listek: Listek, ikona: Drawable?) : View(c) {
     private val cara = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val pismo = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Vzhled.BILA; typeface = Vzhled.pismo(c, true); textAlign = Paint.Align.CENTER }
     private var zare: Bitmap? = null
+    /** Lístek jako výplň obou roztržených kusů. Vzniká, až když je lístek poprvé vybraný. */
+    private var vypln: Paint? = null
+
+    /** Náhled v nastavení: lístek se tváří vybraně (true) nebo nevybraně (false), i když ho ovladač nedrží. Null = podle ovladače. */
+    var naoko: Boolean? = null
+        set(v) { field = v; stav(true) }
+    internal val vybrany get() = naoko ?: isFocused
 
     init {
         isFocusable = true
         isClickable = true
         contentDescription = listek.jmeno
+        stav(true)
     }
 
     override fun onFocusChanged(g: Boolean, d: Int, r: android.graphics.Rect?) {
         super.onFocusChanged(g, d, r)
-        animate().scaleX(if (g) 1.09f else 1f).scaleY(if (g) 1.09f else 1f).setDuration(140).start()
+        stav(false)
+    }
+
+    private fun stav(hned: Boolean) {
+        val v = vybrany
+        val z = if (v) podoba.zvetseni else 1f
+        val a = if (v || !podoba.tlumit) 1f else TLUMENY
+        if (hned) { animate().cancel(); scaleX = z; scaleY = z; alpha = a } else animate().scaleX(z).scaleY(z).alpha(a).setDuration(140).start()
         invalidate()
     }
 
     override fun onDraw(k: Canvas) {
         val m = width / SIRKA
-        if (isFocused) {
+        val v = vybrany
+        if (v && podoba.sila > 0f) {
             val z = zare ?: vykresliZar().also { zare = it }
             val o = OKRAJ * m
             k.drawBitmap(z, null, RectF(-o, -o, width + o, height + o), plocha)
         }
         k.save()
         k.scale(m, m)
-        if (obrazek != null) k.drawBitmap(obrazek, null, RectF(0f, 0f, SIRKA, VYSKA), plocha) else nakresli(k)
-        cara.pathEffect = null
-        if (isFocused) { cara.color = Vzhled.JANTAR; cara.strokeWidth = 20f; k.drawPath(TVAR, cara) }
+        if (v && podoba.natrzeny) roztrhni(k)
+        else {
+            cely(k)
+            if (v) { cara.pathEffect = null; cara.color = Vzhled.JANTAR; cara.strokeWidth = 20f; k.drawPath(TVAR, cara) }
+        }
+        k.restore()
+    }
+
+    private fun cely(k: Canvas) { if (obrazek != null) k.drawBitmap(obrazek, null, RectF(0f, 0f, SIRKA, VYSKA), plocha) else nakresli(k) }
+
+    /** Tělo lístku zůstává na místě, útržek je utržený podél zoubků a pootočený ven. */
+    private fun roztrhni(k: Canvas) {
+        val p = vypln ?: Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+            val b = obrazek ?: Bitmap.createBitmap((SIRKA * PODKLAD).toInt(), (VYSKA * PODKLAD).toInt(), Bitmap.Config.ARGB_8888).also { Canvas(it).apply { scale(PODKLAD, PODKLAD); nakresli(this) } }
+            shader = BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply { setLocalMatrix(Matrix().apply { setScale(SIRKA / b.width, VYSKA / b.height) }) }
+        }.also { vypln = it }
+        k.drawPath(TELO, p)
+        k.save()
+        utrhni(k)
+        k.drawPath(KUS, p)
         k.restore()
     }
 
@@ -131,13 +202,20 @@ class ListekView(c: Context, val listek: Listek, ikona: Drawable?) : View(c) {
         k.drawText(t, UTRZEK + (SIRKA - UTRZEK) / 2 - 8, VYSKA / 2 + pismo.textSize * .37f, pismo)
     }
 
-    /** Záře se spočítá jednou a v malém, jinak by každé překreslení zdržovalo. */
+    /** Záře se spočítá jednou a v malém, jinak by každé překreslení zdržovalo. Kopíruje tvar: u natrženého lístku oba kusy. */
     private fun vykresliZar(): Bitmap {
         val m = 0.2f
         val b = Bitmap.createBitmap(((SIRKA + 2 * OKRAJ) * m).toInt(), ((VYSKA + 2 * OKRAJ) * m).toInt(), Bitmap.Config.ARGB_8888)
         Canvas(b).apply {
             scale(m, m); translate(OKRAJ, OKRAJ)
-            drawPath(TVAR, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xB8FFA646.toInt(); maskFilter = BlurMaskFilter(80 * m, BlurMaskFilter.Blur.NORMAL) })
+            // Tvar se před rozmazáním o kousek rozšíří, jinak by záře u okraje lístku byla jen poloviční. Rozmazání se
+            // udává v mírách lístku: zmenšení plátna ho zmenší samo. Dřív se násobilo ještě jednou a záře skoro nebyla vidět.
+            val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.argb((podoba.sila * 255).roundToInt(), 0xFF, 0xA6, 0x46)
+                style = Paint.Style.FILL_AND_STROKE; strokeWidth = 36f; strokeJoin = Paint.Join.ROUND
+                maskFilter = BlurMaskFilter(60f, BlurMaskFilter.Blur.NORMAL)
+            }
+            if (podoba.natrzeny) { drawPath(TELO, p); utrhni(this); drawPath(KUS, p) } else drawPath(TVAR, p)
         }
         return b
     }
@@ -146,7 +224,15 @@ class ListekView(c: Context, val listek: Listek, ikona: Drawable?) : View(c) {
         private const val SIRKA = 1280f
         private const val VYSKA = 720f
         private const val UTRZEK = 372f
-        private const val OKRAJ = 200f
+        private const val OKRAJ = 260f
+        /** Jak moc ztmavnou lístky, na kterých ovladač nestojí. */
+        const val TLUMENY = 0.62f
+        /** Lístek bez hotového obrázku se pro roztržení nakreslí jednou, v polovičním rozlišení. */
+        private const val PODKLAD = 0.5f
+        /** O kolik stupňů se útržek pootočí kolem svého pravého dolního rohu a o kolik poodjede. */
+        private const val UHEL = 7f
+        private const val POSUN_X = 30f
+        private const val POSUN_Y = 24f
         /** Stejná křivka, jakou mají obrázky lístků. */
         private val TVAR = Path().apply {
             moveTo(74f, 6f); lineTo(314f, 6f); arcTo(RectF(314f, -52f, 430f, 64f), 180f, -180f); lineTo(1206f, 6f)
@@ -154,5 +240,18 @@ class ListekView(c: Context, val listek: Listek, ikona: Drawable?) : View(c) {
             lineTo(430f, 714f); arcTo(RectF(314f, 656f, 430f, 772f), 0f, -180f); lineTo(74f, 714f)
             arcTo(RectF(6f, 578f, 142f, 714f), 90f, 90f); lineTo(6f, 74f); arcTo(RectF(6f, 6f, 142f, 142f), 180f, 90f); close()
         }
+
+        /** Polovina plátna vlevo nebo vpravo od zubaté čáry, která vede po perforaci lístku. */
+        private fun pulka(vlevo: Boolean) = Path().apply {
+            val kraj = if (vlevo) -400f else SIRKA + 400f
+            val zubu = 14
+            moveTo(kraj, -400f); lineTo(UTRZEK, -400f)
+            for (i in 0..zubu) lineTo(UTRZEK + if (i % 2 == 0) -16f else 16f, VYSKA * i / zubu)
+            lineTo(UTRZEK, VYSKA + 400f); lineTo(kraj, VYSKA + 400f); close()
+        }
+        private val KUS = Path().apply { op(TVAR, pulka(true), Path.Op.INTERSECT) }
+        private val TELO = Path().apply { op(TVAR, pulka(false), Path.Op.INTERSECT) }
+
+        private fun utrhni(k: Canvas) { k.rotate(-UHEL, UTRZEK, VYSKA); k.translate(-POSUN_X, -POSUN_Y) }
     }
 }
