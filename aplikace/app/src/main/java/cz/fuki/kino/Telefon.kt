@@ -199,6 +199,8 @@ class Telefon(private val c: Context, private val pocasi: Pocasi, private val ul
             volby.poloha = p
         }
         if (o.has("listky")) {
+            // Delší seznam by se potichu ořízl a o lístek by člověk přišel se zprávou „Uloženo“.
+            require(o.getJSONArray("listky").length() <= Listek.NEJVYS) { "Na plochu se vejde nejvýš ${Listek.NEJVYS} lístků" }
             val l = Listek.seznam(o.getJSONArray("listky")).also { require(it.isNotEmpty()) { "Aspoň jeden lístek musí zůstat" } }
             // Kdo si Doma přidal sám, tomu už se lístek sám nenabízí.
             synchronized(Volby.LISTKY) { if (l.any { it.druh == "doma" }) volby.domaZna = true; volby.listky = l }

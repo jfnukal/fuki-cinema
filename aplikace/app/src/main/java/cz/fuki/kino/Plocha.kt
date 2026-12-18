@@ -201,7 +201,9 @@ class Plocha : Activity() {
         tik.run()
         pravidelne.run()
         hlidejKlid()
-        casovac.postDelayed({ Pojistka.vporadku(this); PoZapnuti.povedloSe(this, pokus) }, drziMs)
+        // Číslo pokusu platné teď. Kdyby ho časovač četl až při doběhnutí, potvrdil by i pokus, který přišel později.
+        val cislo = pokus
+        casovac.postDelayed({ Pojistka.vporadku(this); PoZapnuti.povedloSe(this, cislo) }, drziMs)
     }
 
     /** Tlačítko Domů: návrat z filmu nechá výběr tam, kde byl. Teprve na otevřené ploše skočí na začátek. */

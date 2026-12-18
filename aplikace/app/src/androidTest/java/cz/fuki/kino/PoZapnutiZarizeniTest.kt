@@ -141,6 +141,36 @@ class PoZapnutiZarizeniTest {
         assertTrue(PoZapnuti.poProbuzeni(c, 40_000)); assertEquals(1, pamet().getInt("nezdaru", -1))
     }
 
+    /** Probuzení v 60. vteřině, plocha se potvrdí, člověk si pustí film a teprve pak dorazí první zpráva o startu téhož běhu. */
+    @Test fun opozdenaZpravaOStartuNeprekryjeFilm() {
+        PoZapnuti.nastav(c, true)
+        assertTrue(PoZapnuti.poProbuzeni(c, 40_000))
+        PoZapnuti.odStartu = { 65_000 }
+        potvrd()
+        assertFalse("druhé rozsvícení hned po potvrzení je pořád totéž zapnutí", PoZapnuti.poProbuzeni(c, 40_000))
+        PoZapnuti.odStartu = { 68_000 }
+        Domu.spusteno = SystemClock.uptimeMillis()
+        PoZapnuti.odStartu = { 70_000 }
+        start()
+        assertFalse("ani přes službu Domů", PoZapnuti.poStartu(c))
+        assertEquals("jediné otevření", 1, plocha.hits); assertFalse("a žádný nový čekající pokus", pamet().getBoolean("ceka", true))
+        // I kdyby si nic nepustil: tohle zapnutí už svou plochu dostalo, i dlouho po společných 20 vteřinách.
+        Domu.spusteno = 0; PoZapnuti.odStartu = { 120_000 }
+        start()
+        assertEquals(1, plocha.hits)
+    }
+
+    /** Zpráva o startu přijde poprvé až ve chvíli, kdy si člověk z plochy něco pustil. */
+    @Test fun pozdniStartRespektujePustenouAplikaci() {
+        PoZapnuti.nastav(c, true)
+        Domu.spusteno = SystemClock.uptimeMillis()
+        start()
+        assertEquals(0, plocha.hits); assertFalse("nepočítá se to jako pokus", pamet().getBoolean("ceka", false))
+        Domu.spusteno = 0
+        start()
+        assertEquals("start je tím vyřízený, plocha se nevnutí ani potom", 0, plocha.hits)
+    }
+
     @Test fun probuzeniNeprekryjeCoSiClovekPustilZPlochy() {
         PoZapnuti.nastav(c, true)
         Domu.spusteno = SystemClock.uptimeMillis()

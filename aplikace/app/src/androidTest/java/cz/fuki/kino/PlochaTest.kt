@@ -271,6 +271,24 @@ class PlochaTest {
         na { p.finish() }
     }
 
+    /** Plocha otevřená ručně, těsně před doběhnutím jejího časovače přijde samočinný pokus. Starý časovač ho potvrdit nesmí. */
+    @Test fun staryCasovacNovyPokusNepotvrdi() {
+        videa()
+        val pamet = c.getSharedPreferences("pozapnuti", Context.MODE_PRIVATE)
+        Plocha.drziMs = 6_000
+        PoZapnuti.odStartu = { 60_000 }; PoZapnuti.beh = { "beh" }
+        PoZapnuti.nastav(c, true)
+        val p = otevri()
+        val otevreno = SystemClock.uptimeMillis()
+        // Ruční časovač doběhne nejpozději 6 s po tomhle okamžiku, časovač nového pokusu nejdřív za 8 s.
+        SystemClock.sleep(2_000)
+        assertTrue(PoZapnuti.poStartu(c))
+        SystemClock.sleep(otevreno + 6_700 - SystemClock.uptimeMillis())
+        assertTrue("starý časovač doběhl a nový pokus pořád čeká: kdyby plocha teď spadla, pojistka to započítá", pamet.getBoolean("ceka", false))
+        cekej("vlastní časovač pokusu ho potvrdí") { !pamet.getBoolean("ceka", true) }
+        na { p.finish() }
+    }
+
     @Test fun uvodJednouZaZapnuti() {
         videa()
         uvod(uzByl = false)
@@ -669,9 +687,15 @@ class PlochaTest {
         Volby(c).plexServer = Plex.Server("stroj", "Doma", domov.adresa, null, "serverovy-klic").json()
         assertEquals("jen filmy a seriály", listOf("Pohádky", "Dokumenty"), p.zeptej("""{"co":"plex"}""").getJSONArray("knihovny").let { k -> (0 until k.length()).map { k.getJSONObject(it).getString("jmeno") } })
         assertEquals("co stránka neposlala, zůstává", "plexovy-klic", Volby(c).plexKlic)
-        for (spatne in listOf("""{"kalendar":"http://nezabezpecene.example"}""", """{"listky":[]}""", """{"rady":[]}""", """{"cidlo":"http://x"}""", """{"mesto":"x","poloha":"nesmysl"}""")) assertTrue(spatne, p.zeptej("""{"co":"uloz","data":$spatne}""").has("chyba"))
+        for (spatne in listOf("""{"kalendar":"http://nezabezpecene.example"}""", """{"listky":[]}""", """{"listky":[${(1..13).joinToString(",") { """{"druh":"app","cil":"cz.priklad.a$it","jmeno":"A$it"}""" }}]}""", """{"rady":[]}""", """{"cidlo":"http://x"}""", """{"mesto":"x","poloha":"nesmysl"}""")) assertTrue(spatne, p.zeptej("""{"co":"uloz","data":$spatne}""").has("chyba"))
+        assertEquals("třináct lístků se odmítlo celé, nic se neořízlo", "Xbox Dětský", Volby(c).listky.single().jmeno)
         assertEquals(413, http(p.adresa, "x".repeat(70_000)).first)
         assertEquals(1, ulozeno.get())
+        // Plná plocha, jeden lístek pryč, místo něj Doma: uloží se všech dvanáct a Doma se už sám nenabízí.
+        val dvanact = (2..12).map { Listek("app", "cz.priklad.a$it", "A$it") } + Doma.LISTEK
+        assertFalse(p.zeptej("""{"co":"uloz","data":{"listky":${org.json.JSONArray(dvanact.map { it.json() })}}}""").has("chyba"))
+        assertEquals(dvanact, Volby(c).listky); assertTrue(Volby(c).domaZna)
+        assertEquals(2, ulozeno.get())
         t.konec()
         neodpovida(p)
     }
@@ -769,6 +793,54 @@ class PlochaTest {
         naRadek("Nouzový návrat"); klavesa(OK); assertEquals("nebezpečné není předvybrané", "Nechat být", vyber(o)); snimek("28-nouze")
         v.domu = true; klavesa(DOLU); klavesa(OK); assertFalse("Domů už Kino neotevře", v.domu)
         klavesa(ZPET); SystemClock.sleep(500); assertTrue("Zpět z první stránky zavře", o.isFinishing || o.isDestroyed)
+    }
+
+    /** Lístek Doma se přidává sám. Když přibude mezi výběrem lístku a potvrzením, operace se nesmí trefit do jiného. */
+    @Test fun listekSeNezameniKdyzSeSeznamZmeniPodRukama() {
+        val v = Volby(c)
+        val xbox = Listek("hdmi", "3", "Xbox", "xbox"); val aplikace = Listek("vse", "", "Aplikace", "aplikace"); val nastaveni = Listek("nastaveni", "", "Nastavení", "nastaveni")
+        fun jmena() = Spousteni.listky(c).map { it.jmeno }
+        fun znovu() { v.listky = listOf(xbox, aplikace, nastaveni); v.domaZna = false }
+        znovu()
+        Doma.zdroj = { Doma.Stav(emptyList(), 0, emptyList(), "", "", 0) }
+        try {
+            val o = spust(Obrazovka::class.java)
+            fun naRadek(zacatek: String) { repeat(12) { klavesa(NAHORU) }; repeat(12) { if (!vyber(o).startsWith(zacatek)) klavesa(DOLU) }; assertTrue("řádek $zacatek, je ${vyber(o)}", vyber(o).startsWith(zacatek)) }
+            fun rika(co: String) = assertTrue("čekám „$co“ v ${na { texty(o.window.decorView) }}", na { texty(o.window.decorView) }.any { co in it })
+            naRadek("Lístky na ploše"); klavesa(OK)
+
+            // Odebrání: nabídka pro Nastavení na 3. místě, mezitím přibude Doma před Aplikace.
+            naRadek("3.  Nastavení"); klavesa(OK); assertEquals("Přesunout", vyber(o))
+            Doma.nabidni(c); assertEquals(listOf("Xbox", "Doma", "Aplikace", "Nastavení"), jmena())
+            klavesa(DOLU); assertEquals("Odebrat", vyber(o)); klavesa(OK)
+            assertEquals("odebralo se Nastavení, ne Aplikace ze starého 3. místa", listOf("Xbox", "Doma", "Aplikace"), jmena()); rika("Nastavení: odebráno")
+
+            // Přesun, nabídka otevřená před změnou: bere se Nastavení, ne to, co teď stojí na jeho starém místě.
+            znovu()
+            klavesa(ZPET); naRadek("Lístky na ploše"); klavesa(OK)
+            naRadek("3.  Nastavení"); klavesa(OK)
+            Doma.nabidni(c)
+            assertEquals("Přesunout", vyber(o)); klavesa(OK); klavesa(NAHORU); klavesa(OK)
+            assertEquals(listOf("Xbox", "Doma", "Nastavení", "Aplikace"), jmena()); rika("Uloženo")
+
+            // Přesun už běží a seznam se změní: stará kopie se neuloží, Doma nezmizí a člověk se to dozví.
+            znovu()
+            klavesa(ZPET); naRadek("Lístky na ploše"); klavesa(OK)
+            naRadek("1.  Xbox"); klavesa(OK); assertEquals("Přesunout", vyber(o)); klavesa(OK); klavesa(DOLU)
+            Doma.nabidni(c)
+            klavesa(OK)
+            assertEquals("nic se nepřepsalo", listOf("Xbox", "Doma", "Aplikace", "Nastavení"), jmena()); rika("Seznam se mezitím změnil")
+            // A napodruhé už to jde.
+            naRadek("1.  Xbox"); klavesa(OK); klavesa(OK); klavesa(DOLU); klavesa(OK)
+            assertEquals(listOf("Doma", "Xbox", "Aplikace", "Nastavení"), jmena())
+
+            // Lístek, který mezitím zmizel úplně (odebral ho telefon), se neodebere podruhé ani nic jiného místo něj.
+            naRadek("2.  Xbox"); klavesa(OK)
+            v.listky = Spousteni.listky(c).filter { it != xbox }
+            klavesa(DOLU); klavesa(OK)
+            assertEquals(listOf("Doma", "Aplikace", "Nastavení"), jmena()); rika("Seznam se mezitím změnil")
+            na { o.finish() }
+        } finally { Doma.zdroj = null }
     }
 
     @Test fun radyPlexuOvladacem() {

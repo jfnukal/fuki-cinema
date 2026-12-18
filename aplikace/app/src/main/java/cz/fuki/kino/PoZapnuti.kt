@@ -67,6 +67,8 @@ object PoZapnuti {
             if (!novyStart(b, p.getString("beh", null), start, p.getLong("start", 0), uplynulo, p.getLong("po", 0))) return false
             p.edit().putString("beh", b).putLong("start", start).putLong("po", uplynulo).commit()
         }
+        // Zpráva o startu umí přijít pozdě. Kdo si mezitím z plochy něco pustil, tomu se plocha přes to nevrátí.
+        if (Domu.spusteno != 0L) return false
         return otevri(c)
     }
 
@@ -78,7 +80,8 @@ object PoZapnuti {
 
     /**
      * Jediné místo, které plochu samo otevírá. Zpráva o startu, Projectivy i probuzení se mohou sejít během pár vteřin:
-     * otevře se jednou a případný nezdar se počítá jednou.
+     * otevře se jednou a případný nezdar se počítá jednou. Na tom, jestli plocha první pokus mezitím potvrdila, to nezávisí.
+     * Každé otevření zároveň odškrtne start tohohle běhu, takže opožděná zpráva o startu už nic neotevře.
      */
     private fun otevri(c: Context): Boolean {
         val cislo = synchronized(this) {
@@ -86,7 +89,7 @@ object PoZapnuti {
             val ted = odStartu()
             val b = beh()
             val ceka = p.getBoolean("ceka", false)
-            if (ceka && p.getString("pokusBeh", null) == b && ted - p.getLong("pokusKdy", 0) in 0 until SPOLECNY_MS) return false
+            if (p.contains("pokusKdy") && p.getString("pokusBeh", null) == b && ted - p.getLong("pokusKdy", 0) in 0 until SPOLECNY_MS) return false
             val n = pokus(ceka, p.getInt("nezdaru", 0))
             if (n == null) {
                 // Dvakrát se plocha nerozběhla. Projektor příště zůstane u Projectivy a nastavení řekne proč.
@@ -94,7 +97,8 @@ object PoZapnuti {
                 p.edit().putBoolean("ceka", false).putInt("nezdaru", 0).putBoolean("vypnulaPojistka", true).commit()
                 return false
             }
-            (p.getLong("cislo", 0) + 1).also { p.edit().putBoolean("ceka", true).putInt("nezdaru", n).putLong("cislo", it).putString("pokusBeh", b).putLong("pokusKdy", ted).commit() }
+            (p.getLong("cislo", 0) + 1).also { p.edit().putBoolean("ceka", true).putInt("nezdaru", n).putLong("cislo", it).putString("pokusBeh", b).putLong("pokusKdy", ted)
+                .putString("beh", b).putLong("start", System.currentTimeMillis() - ted).putLong("po", ted).commit() }
         }
         c.startActivity(Intent(c, Plocha::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(POKUS, cislo))
         return true
