@@ -173,6 +173,39 @@ class PlochaDataTest {
         assertEquals(Podoba(Podoba.RAMECEK, 0, true, 3, 2), Podoba.platna(Podoba.RAMECEK, -5, true, 3, 2))
     }
 
+    /** Fuki 18. 12.: lístků je hodně. Vybral velké lístky a útržky, „ale když dojedu na ty malé, tak se zvětší a ty vlevo se zmenšují“. */
+    @Test fun velkeListkyAUtrzky() {
+        val p = Podoba()
+        assertTrue(p.utrzky); assertEquals(82, p.utrzek)
+        assertEquals("pět středních se vejde celých", listOf(1, 2, 4, 5), listOf(1, 2, 4, 5).map { p.velkych(it) })
+        assertEquals("čím víc lístků, tím míň velkých, ale všechny jsou vidět", listOf(5, 4, 4, 3), listOf(6, 7, 8, 9).map { p.velkych(it) })
+        assertEquals("dva velké zůstanou vždycky", 2, p.velkych(12))
+        // Všechny lístky se s tolika velkými opravdu vejdou do pruhu.
+        for (v in Podoba.VELIKOST.indices) for (n in 1..12) p.copy(velikost = v).let { q ->
+            val k = q.velkych(n)
+            val sirka = k * q.sirka + (n - k) * q.utrzek + (n - 1) * q.mezera
+            assertTrue("$v $n: $k", k in minOf(2, n)..n)
+            if (k > 2) assertTrue("$v $n: $sirka", sirka <= Podoba.MISTO - 68)
+            if (k < n) assertTrue("$v $n: o jeden velký víc už se nevejde", sirka + q.sirka - q.utrzek > Podoba.MISTO - 68)
+        }
+        assertEquals("malých lístků se vejde víc celých", 6, p.copy(velikost = 0).velkych(6))
+        // Kontrola GPT u #41: jedenáct a dvanáct velkých lístků se nevejde ani se dvěma celými. Pak se řada posouvá a ví se to.
+        p.copy(velikost = 2).let { v ->
+            assertEquals(listOf(2, 2), listOf(11, 12).map { v.velkych(it) })
+            assertEquals(listOf(1768, 1891), listOf(11, 12).map { v.rada(it, 2) })
+            assertEquals(listOf(true, false, false), listOf(10, 11, 12).map { v.vejdouSe(it) })
+        }
+        for (v in 0..1) for (n in 1..12) assertTrue("$v $n", p.copy(velikost = v).vejdouSe(n))
+        assertFalse("bez útržků se devět středních nevejde", p.copy(utrzky = false).vejdouSe(9)); assertTrue(p.copy(utrzky = false).vejdouSe(5))
+        assertEquals("bez útržků jsou velké všechny", 12, p.copy(utrzky = false).velkych(12))
+
+        // Řada tří velkých mezi devíti: posune se, až když vybraný vyjede ven.
+        assertEquals(listOf(0, 0, 0, 1, 2, 6), listOf(0, 1, 2, 3, 4, 8).runningFold(0) { od, i -> Podoba.okno(od, i, 3, 9) }.drop(1))
+        assertEquals("cestou zpátky zůstává, dokud vybraný nevyjede vlevo", listOf(6, 6, 5, 0), listOf(7, 6, 5, 0).runningFold(6) { od, i -> Podoba.okno(od, i, 3, 9) }.drop(1))
+        assertEquals("když ubude lístků, řada nezůstane za koncem", 1, Podoba.okno(6, 3, 3, 4))
+        assertEquals(0, Podoba.okno(5, 2, 9, 4))
+    }
+
     /** Kontrola GPT u #39: telefon uměl poslat dva lístky na stejný vstup HDMI, ovladač ho přitom přeskočí. */
     @Test fun novaDvojiceNaJednomVstupuHdmi() {
         val xbox = Listek("hdmi", "3", "Xbox", "xbox"); val jedna = Listek("hdmi", "1", "HDMI 1", "hdmi1"); val plex = Listek("app", "com.plexapp.android", "Plex", "plex")

@@ -48,23 +48,28 @@ class Vzhled(private val c: Context) {
     }
 
     /**
-     * Zmenšený kus plochy pro Nastavení → Vzhled plochy: pruh se třemi lístky, prostřední je vybraný. Lístky kreslí
-     * stejný kód jako na ploše, takže náhled ukazuje, co tam opravdu bude. Pod pruhem je jen barevný přechod místo
-     * videa: jak moc pruh prosvítá, ukáže přibližně.
+     * Zmenšený kus plochy pro Nastavení → Vzhled plochy. Lístky kreslí stejný kód jako na ploše, takže náhled ukazuje,
+     * co tam opravdu bude. Když jsou všechny lístky celé, jsou to první tři a prostřední je vybraný. Když jsou na ploše
+     * útržky, je to skutečný výřez kolem přechodu: poslední dva celé (druhý vybraný) a až tři útržky za nimi, jak na
+     * ploše stojí po zapnutí. Pod pruhem je jen barevný přechod místo videa: jak moc pruh prosvítá, ukáže přibližně.
      */
     fun nahled(p: Podoba, listky: List<Listek>, ikona: (Listek) -> Drawable?) = FrameLayout(c).apply {
         background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF3A4C6B.toInt(), 0xFF9A6A3A.toInt(), 0xFF1B1511.toInt())).apply { cornerRadius = 24 * u; setStroke(px(2).coerceAtLeast(1), 0x30FFFFFF) }
         clipToOutline = true
         clipChildren = false
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-        val ukazane = listky.take(3)
+        // Útržky jsou v náhledu jen tehdy, když budou i na ploše, a jen ty lístky, které jimi opravdu jsou.
+        val velkych = p.velkych(listky.size)
+        val utrzky = velkych < listky.size
+        val od = if (utrzky) maxOf(0, velkych - 2) else 0
+        val ukazane = listky.drop(od).take(if (utrzky) 5 else 3)
         addView(LinearLayout(context).apply {
             clipChildren = false
             clipToPadding = false
             background = sklo(38 * NAHLED, p.pruh)
             setPadding(px((34 + p.vlevo) * NAHLED), px(32 * NAHLED), px(34 * NAHLED), px(32 * NAHLED))
-            for ((i, l) in ukazane.withIndex()) addView(ListekView(context, l, ikona(l), p).apply { isFocusable = false; isClickable = false; naoko = i == minOf(1, ukazane.size - 1) },
-                LinearLayout.LayoutParams(px(p.sirka * NAHLED), px(p.vyska * NAHLED)).apply { if (i < ukazane.size - 1) rightMargin = px(p.mezera * NAHLED) })
+            for ((i, l) in ukazane.withIndex()) addView(ListekView(context, l, ikona(l), p).apply { isFocusable = false; isClickable = false; naoko = i == minOf(1, ukazane.size - 1); maly = od + i >= velkych },
+                LinearLayout.LayoutParams(px((if (od + i >= velkych) p.utrzek else p.sirka) * NAHLED), px(p.vyska * NAHLED)).apply { if (i < ukazane.size - 1) rightMargin = px(p.mezera * NAHLED) })
         }, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = px(30) })
         addView(text(20, TLUMENA, co = "Náhled"), FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP or Gravity.START).apply { leftMargin = px(22); topMargin = px(16) })
     }
@@ -127,6 +132,13 @@ class ListekView(c: Context, val listek: Listek, ikona: Drawable?, internal val 
     /** Lístek jako výplň obou roztržených kusů. Vzniká, až když je lístek poprvé vybraný. */
     private var vypln: Paint? = null
 
+    /**
+     * Útržek: z lístku zbyde jen levá část s ikonou a drobným jménem. Šířku mu dává ten, kdo ho pokládá ([Podoba.utrzek]).
+     * Vybraný lístek se vždycky kreslí celý.
+     */
+    var maly = false
+        set(v) { if (field != v) { field = v; invalidate() } }
+
     /** Náhled v nastavení: lístek se tváří vybraně (true) nebo nevybraně (false), i když ho ovladač nedrží. Null = podle ovladače. */
     var naoko: Boolean? = null
         set(v) { field = v; stav(true) }
@@ -153,16 +165,18 @@ class ListekView(c: Context, val listek: Listek, ikona: Drawable?, internal val 
     }
 
     override fun onDraw(k: Canvas) {
-        val m = width / SIRKA
+        // Podle výšky: ta je u celého lístku i u útržku stejná.
+        val m = height / VYSKA
         val v = vybrany
         if (v && podoba.sila > 0f) {
             val z = zare ?: vykresliZar().also { zare = it }
             val o = OKRAJ * m
-            k.drawBitmap(z, null, RectF(-o, -o, width + o, height + o), plocha)
+            k.drawBitmap(z, null, RectF(-o, -o, SIRKA * m + o, height + o), plocha)
         }
         k.save()
         k.scale(m, m)
         if (v && podoba.natrzeny) roztrhni(k)
+        else if (maly && !v) utrzek(k)
         else {
             cely(k)
             if (v) { cara.pathEffect = null; cara.color = Vzhled.JANTAR; cara.strokeWidth = 20f; k.drawPath(TVAR, cara) }
@@ -172,12 +186,28 @@ class ListekView(c: Context, val listek: Listek, ikona: Drawable?, internal val 
 
     private fun cely(k: Canvas) { if (obrazek != null) k.drawBitmap(obrazek, null, RectF(0f, 0f, SIRKA, VYSKA), plocha) else nakresli(k) }
 
+    /** Lístek jako výplň, kterou jde vylít jen kus jeho tvaru. Vzniká jednou, až je poprvé potřeba. */
+    private fun vypln() = vypln ?: Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+        val b = obrazek ?: Bitmap.createBitmap((SIRKA * PODKLAD).toInt(), (VYSKA * PODKLAD).toInt(), Bitmap.Config.ARGB_8888).also { Canvas(it).apply { scale(PODKLAD, PODKLAD); nakresli(this) } }
+        shader = BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply { setLocalMatrix(Matrix().apply { setScale(SIRKA / b.width, VYSKA / b.height) }) }
+    }.also { vypln = it }
+
+    /** Jen utržená levá část s ikonou. Pod ikonu se vejde drobné jméno, ať je poznat i lístek se stejnou ikonou. */
+    private fun utrzek(k: Canvas) {
+        k.drawPath(KUS, vypln())
+        pismo.textSize = 74f; pismo.color = Vzhled.TLUMENA
+        val misto = UTRZEK - 70
+        val sirka = pismo.measureText(listek.jmeno)
+        if (sirka > misto) pismo.textSize = (74f * misto / sirka).coerceAtLeast(54f)
+        var t = listek.jmeno
+        while (t.length > 2 && pismo.measureText(t) > misto) t = t.dropLast(2).trimEnd() + "…"
+        k.drawText(t, UTRZEK / 2 - 6, 648f, pismo)
+        pismo.color = Vzhled.BILA
+    }
+
     /** Tělo lístku zůstává na místě, útržek je utržený podél zoubků a pootočený ven. */
     private fun roztrhni(k: Canvas) {
-        val p = vypln ?: Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
-            val b = obrazek ?: Bitmap.createBitmap((SIRKA * PODKLAD).toInt(), (VYSKA * PODKLAD).toInt(), Bitmap.Config.ARGB_8888).also { Canvas(it).apply { scale(PODKLAD, PODKLAD); nakresli(this) } }
-            shader = BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply { setLocalMatrix(Matrix().apply { setScale(SIRKA / b.width, VYSKA / b.height) }) }
-        }.also { vypln = it }
+        val p = vypln()
         k.drawPath(TELO, p)
         k.save()
         utrhni(k)
