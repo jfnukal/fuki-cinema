@@ -62,8 +62,11 @@ internal object Tv {
         }
     }
 
-    /** [chranene] = ČT přenos označila jako chráněný (DRM). [hls] false = obyčejný soubor, jen ve zkouškách. */
-    class Vysilani(val adresa: String, val chranene: Boolean, val hls: Boolean = true)
+    /**
+     * [chranene] = ČT přenos označila jako chráněný (DRM). [hls] false = obyčejný soubor, jen ve zkouškách.
+     * [dash] = chráněné vysílání ve tvaru DASH. [zalozni] = druhá adresa téhož vysílání, když první nejde načíst.
+     */
+    class Vysilani(val adresa: String, val chranene: Boolean, val hls: Boolean = true, val dash: Boolean = false, val zalozni: String? = null)
 
     /** Vysílání teď pustit nejde a ví se proč. */
     class NejdeException(proc: String) : IOException(proc)
@@ -94,6 +97,83 @@ internal object Tv {
     fun vysilani(c: Context, s: Stanice, d: Dotaz? = null): Vysilani = zdroj?.let { it(s) } ?: try {
         rozbor(Kino.sit(c).data(KDE + s.id + JAK, cekej = 10_000, nejvys = 200_000, drz = { d?.drz(it) }).toString(Charsets.UTF_8))
     } catch (e: NenalezenoException) { throw NejdeException("ČT stanici ${s.jmeno} pod tímhle označením nezná") }
+
+    // ---- chráněné vysílání (Widevine). Zatím jen pro Zkoušku TV. ----
+    //
+    // Nic se tu neobchází: obraz dešifruje Widevine v projektoru, stejně jako v prohlížeči. Postup je z doplňku
+    // iVysílání pro Kodi, ČT k němu návod nevydala.
+
+    private const val JAK_CHRANENE = "?canPlayDrm=true&quality=web&maxQualityCount=5&streamType=dash&encryption=wv"
+
+    /** Server, který vydává licence k vysílání ČT. Přístupový údaj je veřejný, stejný pro všechny. */
+    const val LICENCE = "https://ivys-wvproxy.o2tv.cz/license?access_token=public"
+
+    /** S těmihle hlavičkami si o licenci říká web ČT. Zkouška to nejdřív zkusí bez nich. */
+    val JAKO_WEB = mapOf("Origin" to "https://www.ceskatelevize.cz", "Referer" to "https://www.ceskatelevize.cz/")
+
+    /** Zkoušky dosazují vlastní zdroj chráněného vysílání. */
+    @Volatile internal var zdrojChraneny: ((Stanice) -> Vysilani)? = null
+
+    /** Adresa chráněného vysílání. Ptá se po síti, nevolat z hlavního vlákna. */
+    fun chranene(c: Context, s: Stanice, d: Dotaz? = null): Vysilani = zdrojChraneny?.let { it(s) } ?: if (zdroj != null) throw NejdeException("zkouška chráněné vysílání nedosadila") else try {
+        rozborChraneneho(Kino.sit(c).data(KDE + s.id + JAK_CHRANENE, cekej = 10_000, nejvys = 200_000, drz = { d?.drz(it) }).toString(Charsets.UTF_8))
+    } catch (e: NenalezenoException) { throw NejdeException("ČT stanici ${s.jmeno} pod tímhle označením nezná") }
+
+    fun rozborChraneneho(odpoved: String): Vysilani {
+        val adresy = try { JSONObject(odpoved).optJSONObject("streamUrls") } catch (e: JSONException) { null }
+            ?: throw NejdeException("ČT odpověděla jinak, než aplikace čeká")
+        if (adresy.optBoolean("isBlocked")) throw NejdeException("ČT tenhle přenos na tomhle připojení nepouští")
+        val a = adresy.optString("main").takeIf { it.startsWith("https://") } ?: throw NejdeException("ČT odpověděla jinak, než aplikace čeká")
+        return Vysilani(a, chranene = true, hls = false, dash = true, zalozni = adresy.optString("timeshift").takeIf { it.startsWith("https://") && it != a })
+    }
+
+    /**
+     * Jak se chráněné vysílání zkouší pustit. Začíná se tím nejobyčejnějším: bez hlaviček webu, bez stropu kvality,
+     * z hlavní adresy. [strop] 0 = bez omezení, jinak nejvyšší výška obrazu.
+     */
+    class Zpusob(val hlavicky: Boolean = false, val strop: Int = 0, val zalozni: Boolean = false) {
+        override fun equals(other: Any?) = other is Zpusob && other.hlavicky == hlavicky && other.strop == strop && other.zalozni == zalozni
+        override fun hashCode() = strop * 4 + (if (hlavicky) 2 else 0) + (if (zalozni) 1 else 0)
+        override fun toString() = "Zpusob($hlavicky, $strop, $zalozni)"
+    }
+
+    private val STROPY = listOf(0, 720, 540, 360)
+
+    /**
+     * Přehrávač skončil chybou [kod] (číslo z PlaybackException). Co zkusit dál, null = už nic.
+     * - Licence nepřišla: jednou znovu s hlavičkami webu ČT.
+     * - Licence přišla ([licenci] > 0) a přesto to spadlo na ochraně nebo dekódování: licence nejspíš nestačí na
+     *   nejvyšší kvalitu, zkusí se nižší.
+     * - Vysílání nešlo načíst nebo přečíst: jednou druhá adresa.
+     */
+    fun dalsiZpusob(ted: Zpusob, kod: Int, licenci: Int, maZalozni: Boolean): Zpusob? = when {
+        kod == PlaybackException.ERROR_CODE_DRM_LICENSE_ACQUISITION_FAILED -> if (ted.hlavicky) null else Zpusob(true, ted.strop, ted.zalozni)
+        licenci > 0 && kod in 4000..6999 -> STROPY.getOrNull(STROPY.indexOf(ted.strop) + 1)?.let { Zpusob(ted.hlavicky, it, ted.zalozni) }
+        kod in 2000..3999 && maZalozni && !ted.zalozni -> Zpusob(ted.hlavicky, ted.strop, true)
+        else -> null
+    }
+
+    /** Proč chráněné vysílání nejde, bez adres. Co tahle funkce nepozná, popíše [proc]. */
+    @OptIn(UnstableApi::class)
+    fun procChranene(e: Exception): String {
+        val retez = generateSequence<Throwable>(e) { it.cause }.take(8).toList()
+        retez.filterIsInstance<androidx.media3.exoplayer.drm.MediaDrmCallbackException>().firstOrNull()?.let { m ->
+            val kod = generateSequence<Throwable>(m) { it.cause }.take(4).filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()?.responseCode
+            return if (kod != null) "server licencí odpověděl $kod" else "server licencí neodpovídá (${m.cause?.javaClass?.simpleName ?: "neznámá chyba"})"
+        }
+        val pricina = retez.drop(1).firstOrNull()?.javaClass?.simpleName
+        return when ((e as? PlaybackException)?.errorCode) {
+            PlaybackException.ERROR_CODE_DRM_SCHEME_UNSUPPORTED -> "projektor tuhle ochranu neumí"
+            PlaybackException.ERROR_CODE_DRM_PROVISIONING_FAILED -> "projektor se nepodařilo přihlásit k Widevine"
+            PlaybackException.ERROR_CODE_DRM_LICENSE_ACQUISITION_FAILED -> "licenci se nepodařilo získat" + (pricina?.let { " ($it)" } ?: "")
+            PlaybackException.ERROR_CODE_DRM_DISALLOWED_OPERATION -> "licence tohle přehrání nedovoluje"
+            PlaybackException.ERROR_CODE_DRM_CONTENT_ERROR -> "ve vysílání chybí údaje o klíči, které přehrávač čeká"
+            PlaybackException.ERROR_CODE_DRM_DEVICE_REVOKED -> "Widevine tenhle projektor odmítá"
+            PlaybackException.ERROR_CODE_DRM_LICENSE_EXPIRED -> "licence vypršela"
+            PlaybackException.ERROR_CODE_DRM_SYSTEM_ERROR, PlaybackException.ERROR_CODE_DRM_UNSPECIFIED -> "ochrana v projektoru hlásí chybu" + (pricina?.let { " ($it)" } ?: "")
+            else -> proc(e)
+        }
+    }
 
     /**
      * Media3 píše do záznamu Androidu celé výjimky a v nich bývá adresa, třeba řádek vadného seznamu vysílání.

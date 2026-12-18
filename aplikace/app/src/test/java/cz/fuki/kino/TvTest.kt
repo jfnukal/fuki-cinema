@@ -176,4 +176,50 @@ class TvTest {
         assertEquals("CH_2", Tv.vedle(v, "CH_2", 1) { it.id != "CH_2" }.id); assertEquals("CH_2", Tv.vedle(v, "CH_2", -1) { true }.id)
         assertEquals("CH_4", Tv.vedle(listOf(v[0]), "CH_4", 1).id)
     }
+
+    // ---- chráněné vysílání ----
+
+    @Test fun chraneneVysilaniMaDveAdresy() {
+        val dash = "https://vysilani.priklad.test/dash/?token=tajne&drmOnly=true"
+        val v = Tv.rozborChraneneho("""{"streamUrls":{"main":"$dash","timeshift":"$dash&posun=1","isBlocked":false}}""")
+        assertEquals(dash, v.adresa); assertEquals("$dash&posun=1", v.zalozni); assertTrue(v.chranene); assertTrue(v.dash); assertFalse(v.hls)
+        assertNull("stejná adresa není záloha", Tv.rozborChraneneho(odpoved(dash)).zalozni)
+        assertNull("nezabezpečená záloha se nebere", Tv.rozborChraneneho("""{"streamUrls":{"main":"$dash","timeshift":"http://vysilani.priklad.test/x"}}""").zalozni)
+        for (o in listOf("", "{}", """{"streamUrls":{"main":"http://vysilani.priklad.test/tajne"}}""", odpoved(dash, blok = true)))
+            try { Tv.rozborChraneneho(o); fail("mělo to odmítnout") } catch (e: Tv.NejdeException) { assertFalse(e.message!!.contains("priklad")) }
+        assertTrue("obyčejné vysílání zálohu ani DASH nemá", Tv.rozbor(odpoved(adresa)).let { it.zalozni == null && !it.dash })
+    }
+
+    /** Začíná se bez hlaviček webu ČT. Teprve když licence nepřijde, zkusí se s nimi, a nikdy dokola. */
+    @Test fun coZkusitPoChybeChranenehoVysilani() {
+        val licence = 6004; val system = 6006; val dekoder = 4003; val sit = 2001; val seznam = 3002
+        val prvni = Tv.Zpusob()
+        assertEquals(Tv.Zpusob(false, 0, false), prvni)
+        assertEquals("licence nepřišla: jednou s hlavičkami webu", Tv.Zpusob(true, 0, false), Tv.dalsiZpusob(prvni, licence, 0, true))
+        assertNull("podruhé už ne", Tv.dalsiZpusob(Tv.Zpusob(true, 0, false), licence, 0, true))
+        assertNull("ani když už nějaká licence přišla", Tv.dalsiZpusob(Tv.Zpusob(true, 720, false), licence, 3, true))
+        // Licence přišla a přesto to spadlo: nižší kvalita, postupně až na 360 řádků.
+        assertEquals(Tv.Zpusob(false, 720, false), Tv.dalsiZpusob(prvni, system, 1, false))
+        assertEquals(Tv.Zpusob(true, 540, true), Tv.dalsiZpusob(Tv.Zpusob(true, 720, true), dekoder, 2, true))
+        assertEquals(Tv.Zpusob(false, 360, false), Tv.dalsiZpusob(Tv.Zpusob(false, 540, false), system, 1, false))
+        assertNull("pod 360 se nejde", Tv.dalsiZpusob(Tv.Zpusob(false, 360, false), system, 1, false))
+        assertNull("bez licence nižší kvalita nepomůže", Tv.dalsiZpusob(prvni, system, 0, false))
+        assertNull("projektor ochranu neumí", Tv.dalsiZpusob(prvni, 6001, 0, true))
+        // Vysílání nejde načíst: jednou druhá adresa, pokud nějaká je.
+        assertEquals(Tv.Zpusob(false, 0, true), Tv.dalsiZpusob(prvni, sit, 0, true))
+        assertEquals(Tv.Zpusob(true, 720, true), Tv.dalsiZpusob(Tv.Zpusob(true, 720, false), seznam, 1, true))
+        assertNull(Tv.dalsiZpusob(prvni, sit, 0, false)); assertNull(Tv.dalsiZpusob(Tv.Zpusob(false, 0, true), sit, 0, true))
+        assertNull("jiná chyba", Tv.dalsiZpusob(prvni, 1002, 5, true))
+        // Každá cesta končí: z jakéhokoli stavu je nejvýš pět dalších pokusů.
+        for (kody in listOf(listOf(licence, system, system, system, sit, licence, system), listOf(sit, licence, dekoder, dekoder, dekoder, dekoder))) {
+            var z: Tv.Zpusob? = prvni; var kroku = 0
+            for (k in kody) { z = Tv.dalsiZpusob(z ?: break, k, 1, true); if (z != null) kroku++ }
+            assertTrue("$kroku", kroku <= 5)
+        }
+    }
+
+    @Test fun licenceSeZadaJenUServeruCt() {
+        assertTrue(Tv.LICENCE.startsWith("https://")); assertEquals(setOf("Origin", "Referer"), Tv.JAKO_WEB.keys)
+        assertTrue(Tv.JAKO_WEB.values.all { it.startsWith("https://www.ceskatelevize.cz") })
+    }
 }

@@ -49,6 +49,8 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer:1.8.0")
     // Živé vysílání (HLS). Stejná verze jako přehrávač.
     implementation("androidx.media3:media3-exoplayer-hls:1.8.0")
+    // Chráněné vysílání ČT (DASH s Widevine). Zatím ho pouští jen Zkouška TV.
+    implementation("androidx.media3:media3-exoplayer-dash:1.8.0")
     // Jen výpočet QR kódu, žádný foťák.
     implementation("com.google.zxing:core:3.5.3")
     testImplementation("junit:junit:4.13.2")

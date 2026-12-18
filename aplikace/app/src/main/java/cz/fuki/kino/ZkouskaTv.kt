@@ -28,6 +28,7 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
+import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -36,17 +37,23 @@ import kotlin.math.roundToInt
  * Zkouška, jestli projektor přehraje živé vysílání ČT. Nic nenastavuje a nic neukládá, jen pustí stanici a napíše,
  * co naměřila: obraz, zvuk, plynulost, ochranu přenosu a co umí plátno. Podle výsledku se teprve postaví obrazovka TV.
  *
+ * Každá stanice se zkouší dvakrát: obyčejně a chráněně (Widevine). Chráněná cesta je jen tady, lístek Televize ji
+ * nepoužívá. Ukáže, jestli projektor dostane licenci, na jakou kvalitu stačí a jestli je k tomu potřeba tvářit se
+ * jako web ČT.
+ *
  * Hraje vždycky jen jeden přehrávač a běží nejvýš jeden dotaz na ČT. Při přepnutí platí jen poslední volba.
  */
 @OptIn(UnstableApi::class)
 class ZkouskaTv : Activity() {
     internal class Rezim(val id: Int, val sirka: Int, val vyska: Int, val hz: Float)
+    internal class Pokus(val stanice: Tv.Stanice, val chranene: Boolean) { val jmeno = stanice.jmeno + if (chranene) " chráněně" else "" }
 
     companion object {
         /** Zkoušky dosazují vlastní plátno a kratší měření. */
         internal var rezimyPro: (() -> Pair<Rezim, List<Rezim>>)? = null
         /** Jak dlouho musí obraz souvisle běžet, aby se počítal za úspěch. */
         internal var staciMs = 10_000L
+        internal val POKUSY = Tv.STANICE.map { Pokus(it, false) } + Tv.STANICE.map { Pokus(it, true) }
     }
 
     private val hodiny = Handler(Looper.getMainLooper())
@@ -70,6 +77,10 @@ class ZkouskaTv : Activity() {
     private var stav = ""
     private var nejde = false
     private var chranene: Boolean? = null
+    /** Chráněný pokus: jak se to právě zkouší, kolikrát přišla licence a z čeho se hraje. */
+    private var zpusob = Tv.Zpusob()
+    private var licenci = 0
+    private var zkouseno = ""
     private var dekoder = ""
     private var zacatek = 0L
     private var prvniObraz = -1L
@@ -135,14 +146,15 @@ class ZkouskaTv : Activity() {
 
     private fun pust(i: Int, hned: Boolean = false) {
         zapisVysledek()
-        kolikata = (i + Tv.STANICE.size) % Tv.STANICE.size
+        kolikata = (i + POKUSY.size) % POKUSY.size
         cislo++
         // Novou volbu spouští jen její vlastní časovač. Čekání z předchozí volby už neplatí, jinak by se zeptala dvakrát.
         ceka = false
         zavri()
         // Nový pokus začíná s čistým řádkem, starý výsledek téže stanice by mátl.
-        vysledky.remove(Tv.STANICE[kolikata].jmeno)
+        vysledky.remove(POKUSY[kolikata].jmeno)
         stav = "Ptám se ČT na vysílání…"; nejde = false; chranene = null; dekoder = ""; prvniObraz = -1; dobre = null; zacatek = SystemClock.elapsedRealtime()
+        zpusob = Tv.Zpusob(); licenci = 0; zkouseno = ""
         kresli()
         // Při držení šipky se neptá na každou stanici, kolem které se jen projde.
         hodiny.removeCallbacks(nacteni)
@@ -153,13 +165,13 @@ class ZkouskaTv : Activity() {
         // Starý dotaz se zruší a na poslední volbu se zeptá, až opravdu skončí. Dva vedle sebe neběží nikdy.
         dotaz?.let { ceka = true; it.zrus(); return }
         val moje = cislo
-        val s = Tv.STANICE[kolikata]
+        val pokus = POKUSY[kolikata]
         val c = applicationContext
         val d = Tv.Dotaz()
         dotaz = d
         zacatek = SystemClock.elapsedRealtime()
         d.spust {
-            val v: Any = try { Tv.vysilani(c, s, d) } catch (e: Exception) { e }
+            val v: Any = try { if (pokus.chranene) Tv.chranene(c, pokus.stanice, d) else Tv.vysilani(c, pokus.stanice, d) } catch (e: Exception) { e }
             runOnUiThread {
                 if (dotaz === d) dotaz = null
                 if (ceka) { ceka = false; hodiny.removeCallbacks(nacteni); if (videt) nacti() }
@@ -169,9 +181,12 @@ class ZkouskaTv : Activity() {
     }
 
     private fun hraj(v: Tv.Vysilani, moje: Int) {
+        val sLicenci = POKUSY[kolikata].chranene
         chranene = v.chranene
-        // Ochrana se neobchází. Jestli ji projektor umí řádnou cestou, ukáže řádek Widevine.
-        if (v.chranene) return chyba("Tenhle přenos je chráněný (DRM), zkouška ho nepouští")
+        // Ochrana se neobchází. Chráněný přenos se pouští jen řádnou cestou, s licencí, v chráněném pokusu.
+        if (v.chranene && !sLicenci) return chyba("ČT tenhle přenos pouští jen chráněně, zkus ho o dvě zkoušky dál")
+        val jak = zpusob
+        licenci = 0
         stav = "Načítám vysílání…"
         // Hrát smí jen jeden. Kdyby tu nějaký zbyl, napřed se uvolní.
         zavri()
@@ -179,7 +194,10 @@ class ZkouskaTv : Activity() {
         val exo = ExoPlayer.Builder(this, DefaultRenderersFactory(this).setEnableDecoderFallback(true))
             // Výchozí zásoba je na 2 GB paměti projektoru zbytečně velká.
             .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(10_000, 30_000, 1_500, 3_000).setTargetBufferBytes(48 * 1024 * 1024).setPrioritizeTimeOverSizeThresholds(false).build())
+            // Začíná se nejlepší kvalitou, ať je hned vidět, na co projektor a licence stačí.
+            .setBandwidthMeter(DefaultBandwidthMeter.Builder(this).setInitialBitrateEstimate(20_000_000).build())
             .build()
+        if (jak.strop > 0) exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon().setMaxVideoSize(Int.MAX_VALUE, jak.strop).build()
         exo.addListener(object : Player.Listener {
             override fun onRenderedFirstFrame() {
                 if (moje != cislo || prvniObraz >= 0) return
@@ -191,12 +209,29 @@ class ZkouskaTv : Activity() {
                 stav = when (s) { Player.STATE_READY -> "Hraje"; Player.STATE_BUFFERING -> if (prvniObraz < 0) "Načítám vysílání…" else "Dočítá se"; Player.STATE_ENDED -> "Přenos skončil"; else -> stav }
                 kresli()
             }
-            override fun onPlayerError(e: PlaybackException) { if (moje == cislo) chyba(Tv.proc(e)) }
+            override fun onPlayerError(e: PlaybackException) {
+                if (moje != cislo) return
+                if (!sLicenci) return chyba(Tv.proc(e))
+                // Chráněný pokus má víc cest. Která nevyšla a proč, zůstane napsané.
+                val proc = Tv.procChranene(e)
+                val dal = Tv.dalsiZpusob(jak, e.errorCode, licenci, v.zalozni != null) ?: return chyba(proc)
+                zkouseno += (if (zkouseno.isEmpty()) "" else "; ") + "${oZpusobu(jak)}: $proc"
+                zpusob = dal
+                prvniObraz = -1; dobre = null; dekoder = ""; zacatek = SystemClock.elapsedRealtime()
+                hraj(v, moje)
+            }
         })
         exo.addAnalyticsListener(object : AnalyticsListener {
             override fun onVideoDecoderInitialized(t: AnalyticsListener.EventTime, jmeno: String, kdy: Long, trvalo: Long) { if (moje == cislo) dekoder = jmeno }
+            override fun onDrmKeysLoaded(t: AnalyticsListener.EventTime) { if (moje == cislo && p === exo) { licenci++; kresli() } }
         })
-        exo.setMediaItem(MediaItem.Builder().setUri(v.adresa).apply { if (v.hls) setMimeType(MimeTypes.APPLICATION_M3U8) }.build())
+        exo.setMediaItem(MediaItem.Builder().setUri(if (jak.zalozni) v.zalozni ?: v.adresa else v.adresa).apply {
+            if (v.hls) setMimeType(MimeTypes.APPLICATION_M3U8)
+            if (v.dash) setMimeType(MimeTypes.APPLICATION_MPD)
+            // Klíče se během vysílání střídají, každý si přehrávač vyžádá zvlášť.
+            if (sLicenci) setDrmConfiguration(MediaItem.DrmConfiguration.Builder(C.WIDEVINE_UUID).setLicenseUri(Tv.LICENCE)
+                .setLicenseRequestHeaders(if (jak.hlavicky) Tv.JAKO_WEB else emptyMap()).setMultiSession(true).build())
+        }.build())
         exo.setVideoSurfaceView(platno)
         exo.playWhenReady = true
         exo.prepare()
@@ -205,6 +240,11 @@ class ZkouskaTv : Activity() {
     }
 
     private fun chyba(proc: String) { zavri(); nejde = true; stav = "Nejde: $proc"; kresli() }
+
+    private fun oZpusobu(z: Tv.Zpusob) = listOfNotNull(if (z.hlavicky) "jako web ČT" else "bez hlaviček webu", if (z.strop > 0) "nejvýš ${z.strop} řádků" else "plná kvalita",
+        if (z.zalozni) "druhá adresa" else null).joinToString(", ")
+
+    private fun oLicenci() = (if (licenci == 0) "zatím žádná" else "přišla ${licenci}×") + ", zkouší se ${oZpusobu(zpusob)}"
 
     private fun zavri() { p?.let { it.release(); uvolneno++ }; p = null }
 
@@ -289,8 +329,8 @@ class ZkouskaTv : Activity() {
      */
     private fun zapisVysledek() {
         hlidejRezim()
-        val s = Tv.STANICE[kolikata].jmeno
-        if (nejde) { vysledky[s] = "nejde, " + stav.removePrefix("Nejde: "); return }
+        val s = POKUSY[kolikata].jmeno
+        if (nejde) { vysledky[s] = "nejde, " + stav.removePrefix("Nejde: ") + (if (zkouseno.isEmpty()) "" else " (předtím $zkouseno)"); return }
         val exo = p ?: return
         val ted = SystemClock.elapsedRealtime()
         if (prvniObraz < 0) { if (ted - zacatek >= 15_000) vysledky[s] = "ani po ${(ted - zacatek) / 1000} s žádný obraz"; return }
@@ -298,7 +338,8 @@ class ZkouskaTv : Activity() {
         val f = exo.videoFormat ?: return
         val rychlost = m.zaVterinu
         if (exo.isPlaying && m.stojiMs < 2_000 && rychlost != null && rychlost > 1f && hraloMs >= staciMs)
-            dobre = "${f.width}×${f.height}, ${hezky(rychlost)} sn./s, zvuk ${if (exo.audioFormat != null) "ano" else "NE"}, zahozeno ${m.zahozeno} z ${m.snimku + m.zahozeno}, plátno ${hezky(merenyRezim!!.hz)} Hz"
+            dobre = "${f.width}×${f.height}, ${hezky(rychlost)} sn./s, zvuk ${if (exo.audioFormat != null) "ano" else "NE"}, zahozeno ${m.zahozeno} z ${m.snimku + m.zahozeno}, plátno ${hezky(merenyRezim!!.hz)} Hz" +
+                if (POKUSY[kolikata].chranene) ", licence ${licenci}× (${oZpusobu(zpusob)})" + (if (zkouseno.isEmpty()) "" else "; předtím nevyšlo $zkouseno") else ""
         if (m.stojiMs >= 5_000) vysledky[s] = "obraz stojí ${m.stojiMs / 1000} s" + (dobre?.let { ", předtím hrál $it" } ?: ", souvisle nehrál ani ${staciMs / 1000} s")
         else dobre?.let { vysledky[s] = "hraje $it" }
     }
@@ -325,12 +366,12 @@ class ZkouskaTv : Activity() {
     private fun kresli() {
         zapisVysledek()
         val (ted, vse) = rezimy()
-        val s = Tv.STANICE[kolikata]
+        val s = POKUSY[kolikata]
         val exo = p
         val m = zmer()
         val jine = vse.filter { it.id != ted.id }.map { "${it.sirka}×${it.vyska} při ${hezky(it.hz)} Hz" }.distinct()
         val radky = ArrayList<String>()
-        radky += "Zkouška TV:  ${s.jmeno}  (${kolikata + 1} ze ${Tv.STANICE.size})"
+        radky += "Zkouška TV:  ${s.jmeno}  (${kolikata + 1} ze ${POKUSY.size})"
         radky += "Stav:  $stav" + when {
             m == null -> ""
             m.stojiMs >= 3_000 -> ", obraz stojí ${m.stojiMs / 1000} s"
@@ -342,13 +383,15 @@ class ZkouskaTv : Activity() {
             radky += "Zvuk:  ${zvuk(exo.audioFormat)}"
             if (m != null) radky += "Plynulost:  zahozeno ${m.zahozeno} z ${m.snimku + m.zahozeno} snímků, první obraz za ${hezky(prvniObraz / 1000f)} s"
         }
-        chranene?.let { radky += "Přenos:  ${if (it) "chráněný (DRM)" else "nechráněný"}" }
+        chranene?.let { radky += "Přenos:  ${if (it) "chráněný (Widevine)" else "nechráněný"}" }
+        if (s.chranene && chranene != null) radky += "Licence:  ${oLicenci()}"
+        if (zkouseno.isNotEmpty()) radky += "Nevyšlo:  $zkouseno"
         radky += "Projektor:  Widevine $widevine"
         radky += "Plátno:  ${ted.sirka}×${ted.vyska} při ${hezky(ted.hz)} Hz" + if (jine.isEmpty()) ", jiný režim nenabízí" else ", umí i ${jine.joinToString(", ")}"
         oPlatne(ted)?.let { radky += it }
         if (vysledky.isNotEmpty()) { radky += ""; vysledky.forEach { (k, v) -> radky += "$k:  $v" } }
         radky += ""
-        radky += "Šipky: druhá stanice     OK: požádat o 50 Hz     Zpět: konec"
+        radky += "Šipky: další zkouška     OK: požádat o 50 Hz     Zpět: konec"
         popis.text = radky.joinToString("\n")
     }
 }
