@@ -35,6 +35,14 @@ internal object Tv {
 
     /** Všechno, co Televize nabízí. Označení jsou stejná jako v doplňku iVysílání pro Kodi. ČT :D a ČT art nevysílají celý den. */
     val VSECHNY = STANICE + listOf(Stanice("CH_1", "ČT1"), Stanice("CH_24", "ČT24"), Stanice("CH_5", "ČT :D", prestavky = true), Stanice("CH_6", "ČT art", prestavky = true))
+    /**
+     * Prima sport, zatím jen pro Zkoušku TV. Stanice se vysílá volně (pozemní vysílání, od srpna 2026). Tohle je její
+     * vysílání pro chytré televize („červené tlačítko“, HbbTV) ze sítě Českých Radiokomunikací: bez přihlášení, bez
+     * ochrany, jeden nepřetržitý proud ve střední kvalitě. Adresu našel veřejný seznam iptv-org. Nikdo ji pro jiné
+     * přehrávače neslíbil, může kdykoli přestat platit. Účet prima+ se k tomu nepoužívá.
+     */
+    val PRIMA_SPORT = Stanice("PRIMA_SPORT", "Prima sport")
+    private const val PRIMA_SPORT_HBBTV = "http://rpprod.hbbtv.cdn.cra.cz:8080/hbbTV/prima_sport/live_mq?offsetSeconds=0"
 
     /** Lístek na plochu. Otevírá [TvObrazovka]. Jméno Televize má svůj hotový obrázek, jiné jméno by dostalo lístek bez něj. */
     val LISTEK = Listek("tv", "", "Televize", "televize")
@@ -94,7 +102,7 @@ internal object Tv {
     }
 
     /** Ptá se po síti, nevolat z hlavního vlákna. */
-    fun vysilani(c: Context, s: Stanice, d: Dotaz? = null): Vysilani = zdroj?.let { it(s) } ?: try {
+    fun vysilani(c: Context, s: Stanice, d: Dotaz? = null): Vysilani = zdroj?.let { it(s) } ?: if (s.id == PRIMA_SPORT.id) Vysilani(PRIMA_SPORT_HBBTV, chranene = false, hls = false) else try {
         rozbor(Kino.sit(c).data(KDE + s.id + JAK, cekej = 10_000, nejvys = 200_000, drz = { d?.drz(it) }).toString(Charsets.UTF_8))
     } catch (e: NenalezenoException) { throw NejdeException("ČT stanici ${s.jmeno} pod tímhle označením nezná") }
 

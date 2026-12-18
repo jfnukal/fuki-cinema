@@ -41,6 +41,8 @@ import kotlin.math.roundToInt
  * nepoužívá. Ukáže, jestli projektor dostane licenci, na jakou kvalitu stačí a jestli je k tomu potřeba tvářit se
  * jako web ČT.
  *
+ * Pátý pokus je Prima sport z vysílání pro chytré televize, viz [Tv.PRIMA_SPORT].
+ *
  * Hraje vždycky jen jeden přehrávač a běží nejvýš jeden dotaz na ČT. Při přepnutí platí jen poslední volba.
  */
 @OptIn(UnstableApi::class)
@@ -53,7 +55,7 @@ class ZkouskaTv : Activity() {
         internal var rezimyPro: (() -> Pair<Rezim, List<Rezim>>)? = null
         /** Jak dlouho musí obraz souvisle běžet, aby se počítal za úspěch. */
         internal var staciMs = 10_000L
-        internal val POKUSY = Tv.STANICE.map { Pokus(it, false) } + Tv.STANICE.map { Pokus(it, true) }
+        internal val POKUSY = Tv.STANICE.map { Pokus(it, false) } + Tv.STANICE.map { Pokus(it, true) } + Pokus(Tv.PRIMA_SPORT, false)
     }
 
     private val hodiny = Handler(Looper.getMainLooper())
