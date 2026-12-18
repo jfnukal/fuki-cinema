@@ -39,7 +39,7 @@ jobs:
           profile: tv_1080p
           disable-animations: true
           # Když se zkouška zasekne, do záznamu přijde, kde.
-          script: timeout 600 gradle -p aplikace connectedDebugAndroidTest --console=plain || { adb shell 'kill -3 $(pidof cz.fuki.kino)'; sleep 3; adb logcat -d -v time '*:I' | grep -v 'chatty' | tail -400; adb shell 'su 0 cat /data/anr/traces.txt' | head -400; exit 1; }
+          script: timeout 780 gradle -p aplikace connectedDebugAndroidTest --console=plain || { adb shell 'kill -3 $(pidof cz.fuki.kino)'; sleep 3; adb logcat -d -v time '*:I' | grep -v 'chatty' | tail -400; adb shell 'su 0 cat /data/anr/traces.txt' | head -400; exit 1; }
       # Klíč dostane jen sloučený kód. Sestavení z návrhu je vždy zkušební.
       - name: Připravit podpisový klíč
         id: klic

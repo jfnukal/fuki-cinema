@@ -756,6 +756,13 @@ class PlochaTest {
     private val VPRAVO = KeyEvent.KEYCODE_DPAD_RIGHT
     private val ZPET = KeyEvent.KEYCODE_BACK
 
+    /** Dojde na řádek, který takhle začíná: nejdřív dolů, pak nahoru. Výběr se mění hned, není na co čekat. */
+    private fun naRadek(o: android.app.Activity, zacatek: String) {
+        for (smer in listOf(DOLU, NAHORU)) repeat(18) { if (!vyber(o).startsWith(zacatek)) { i.sendKeyDownUpSync(smer); i.waitForIdleSync() } }
+        SystemClock.sleep(200)
+        assertTrue("řádek $zacatek, je ${vyber(o)}", vyber(o).startsWith(zacatek))
+    }
+
     @Test fun nastaveniOvladacem() {
         val v = Volby(c)
         val o = spust(Obrazovka::class.java)
@@ -805,7 +812,7 @@ class PlochaTest {
         Doma.zdroj = { Doma.Stav(emptyList(), 0, emptyList(), "", "", 0) }
         try {
             val o = spust(Obrazovka::class.java)
-            fun naRadek(zacatek: String) { repeat(12) { klavesa(NAHORU) }; repeat(12) { if (!vyber(o).startsWith(zacatek)) klavesa(DOLU) }; assertTrue("řádek $zacatek, je ${vyber(o)}", vyber(o).startsWith(zacatek)) }
+            fun naRadek(zacatek: String) = naRadek(o, zacatek)
             fun rika(co: String) = assertTrue("čekám „$co“ v ${na { texty(o.window.decorView) }}", na { texty(o.window.decorView) }.any { co in it })
             naRadek("Lístky na ploše"); klavesa(OK)
 
@@ -849,7 +856,7 @@ class PlochaTest {
         val hdmi = Listek("hdmi", "1", "HDMI 1", "hdmi1"); val aplikace = Listek("vse", "", "Aplikace", "aplikace")
         v.listky = listOf(hdmi, aplikace, hdmi); v.domaZna = true
         val o = spust(Obrazovka::class.java)
-        fun naRadek(zacatek: String) { repeat(16) { klavesa(NAHORU) }; repeat(16) { if (!vyber(o).startsWith(zacatek)) klavesa(DOLU) }; assertTrue("řádek $zacatek, je ${vyber(o)}", vyber(o).startsWith(zacatek)) }
+        fun naRadek(zacatek: String) = naRadek(o, zacatek)
         fun rika(co: String) = assertTrue("čekám „$co“ v ${na { texty(o.window.decorView) }}", na { texty(o.window.decorView) }.any { co in it })
         naRadek("Lístky na ploše"); klavesa(OK)
         naRadek("3.  HDMI 1"); klavesa(OK); klavesa(DOLU); assertEquals("Odebrat", vyber(o)); klavesa(OK)
@@ -883,7 +890,7 @@ class PlochaTest {
         try {
             znovu(11)
             val o = spust(Obrazovka::class.java)
-            fun naRadek(zacatek: String) { repeat(16) { klavesa(NAHORU) }; repeat(16) { if (!vyber(o).startsWith(zacatek)) klavesa(DOLU) }; assertTrue("řádek $zacatek, je ${vyber(o)}", vyber(o).startsWith(zacatek)) }
+            fun naRadek(zacatek: String) = naRadek(o, zacatek)
             fun rika(co: String) = assertTrue("čekám „$co“ v ${na { texty(o.window.decorView) }}", na { texty(o.window.decorView) }.any { co in it })
             naRadek("Lístky na ploše"); klavesa(OK)
             naRadek("Přidat lístek"); klavesa(OK); naRadek("HDMI 2")
