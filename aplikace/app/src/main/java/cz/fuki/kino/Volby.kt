@@ -13,6 +13,8 @@ data class Listek(val druh: String, val cil: String, val jmeno: String, val obra
     companion object {
         private val DRUHY = setOf("app", "hdmi", "vse", "nastaveni", "doma", "tv")
         const val NEJVYS = 12
+        /** Projektor má HDMI 1, 2 a 3 (Fuki 18. 12.). Čtvrtý vstup se dřív nabízel pro jistotu, ale není. */
+        const val VSTUPU = 3
 
         /**
          * Vstup HDMI, na který by po uložení mířilo víc lístků než dosud, nebo null. Dva lístky na jednom vstupu,
@@ -24,7 +26,31 @@ data class Listek(val druh: String, val cil: String, val jmeno: String, val obra
             return pocty(nove).entries.firstOrNull { it.value > maxOf(1, bylo[it.key] ?: 0) }?.key
         }
 
-        /** Nesmyslný lístek se přeskočí, ostatní zůstanou. */
+        /**
+         * Vstup HDMI mimo 1 až [VSTUPU], který by uložením přibyl, nebo null. Starý lístek s takovým vstupem (dřív šla
+         * přidat čtyřka) zůstat smí, ať jde opravit a nezmizí potichu. Nový takový vzniknout nesmí.
+         */
+        fun novyNeznamyVstup(stare: List<Listek>, nove: List<Listek>): String? {
+            fun pocty(l: List<Listek>) = l.filter { it.druh == "hdmi" && it.cil.toIntOrNull() !in 1..VSTUPU }.groupingBy { it.cil }.eachCount()
+            val bylo = pocty(stare)
+            return pocty(nove).entries.firstOrNull { it.value > (bylo[it.key] ?: 0) }?.key
+        }
+
+        /**
+         * Na který vstup přepne lístek [k] šipkou vlevo ([o] = −1) nebo vpravo (+1): nejbližší z 1 až [VSTUPU], který
+         * nemá jiný lístek. Jde se dokola. Starý lístek s neexistujícím vstupem (čtyřka) jde vpravo od jedničky a vlevo
+         * od trojky, ať se dá opravit. Null = volný vstup není, lístek zůstává, kde je.
+         */
+        fun dalsiVstup(ted: List<Listek>, k: Int, o: Int): String? {
+            val obsazene = ted.filterIndexed { n, x -> n != k && x.druh == "hdmi" }.map { it.cil }.toSet()
+            val od = ted[k].cil.toIntOrNull()?.takeIf { it in 1..VSTUPU } ?: if (o > 0) 0 else VSTUPU + 1
+            return (1..VSTUPU).map { "${((od - 1 + o * it) % VSTUPU + VSTUPU) % VSTUPU + 1}" }.firstOrNull { it != ted[k].cil && it !in obsazene }
+        }
+
+        /**
+         * Nesmyslný lístek se přeskočí, ostatní zůstanou. Čtyřka se čte dál, i když ji projektor nemá: starý lístek
+         * s ní nesmí potichu zmizet. Nový s ní uložit nejde, viz [novyNeznamyVstup].
+         */
         fun seznam(p: JSONArray): List<Listek> = (0 until p.length()).mapNotNull { i ->
             val o = p.optJSONObject(i) ?: return@mapNotNull null
             val l = Listek(o.optString("druh"), o.optString("cil"), o.optString("jmeno").trim().take(24), o.optString("obrazek"))

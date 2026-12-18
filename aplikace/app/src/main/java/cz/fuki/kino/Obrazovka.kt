@@ -22,9 +22,6 @@ import android.widget.TextView
  * OK otevře podrobnosti, Zpět vrací o krok. Nezávisí na ploše, je to záchranná cesta k aktualizaci.
  */
 class Obrazovka : Activity() {
-    /** Kolik vstupů HDMI se nabízí. Projektor jich má míň, čtvrtý tu je pro jistotu jako u přidávání lístku. */
-    private val VSTUPU = 4
-
     /** [zmen] dostane −1 nebo +1 od šipek. [dal] = řádek otevírá další obrazovku. */
     private class Radek(val popis: String, val hodnota: () -> String = { "" }, val podpis: String = "", val zmen: ((Int) -> Unit)? = null, val dal: Boolean = false, val ok: () -> Unit = {})
     private class Stranka(var nadpis: String, var co: String, val radky: () -> List<Radek>) { var misto = 0 }
@@ -135,24 +132,18 @@ class Obrazovka : Activity() {
     private val listky = Poradi("Lístky na ploše", "Vstup HDMI změníš přímo u lístku, jméno v telefonu.", { Spousteni.listky(this) }, { f -> synchronized(Volby.LISTKY) { f(Spousteni.listky(this))?.let { volby.listky = it; true } ?: false } }, { it.jmeno }, {
         when (it.druh) { "hdmi" -> "vstup HDMI ${it.cil}"; "vse" -> "všechny aplikace"; "nastaveni" -> "tohle nastavení"; "doma" -> "vzkazy, nákup a myčka"; "tv" -> "živě ČT sport a ČT2"; else -> if (aplikace.any { a -> a.balicek == it.cil }) "aplikace" else "v projektoru není" }
     }, { if (it.druh == "nastaveni") "Nastavení pak otevřeš jen z Projectivy jako aplikaci Fuki Kino." else "" },
-        { l -> if (l.druh == "hdmi") listOf(Uprava<Listek>("Vstup", { "HDMI ${it.cil}" }, "Na který vstup projektoru lístek přepne", "Jiný volný vstup není, ostatní už svůj lístek mají", { if (it.jmeno == "HDMI ${it.cil}") "Lístek teď přepíná na HDMI ${it.cil}" else "${it.jmeno} teď přepíná na HDMI ${it.cil}" }, ::dalsiVstup)) else emptyList() }) { listOfNotNull(
+        { l -> if (l.druh == "hdmi") listOf(Uprava<Listek>("Vstup", { "HDMI ${it.cil}" }, "Na který vstup projektoru lístek přepne", "Jiný volný vstup není, HDMI 1 až ${Listek.VSTUPU} už svůj lístek mají", { if (it.jmeno == "HDMI ${it.cil}") "Lístek teď přepíná na HDMI ${it.cil}" else "${it.jmeno} teď přepíná na HDMI ${it.cil}" }, ::dalsiVstup)) else emptyList() }) { listOfNotNull(
         if (Spousteni.listky(this).size < Listek.NEJVYS) Radek("Přidat lístek", dal = true) { otevri(dalsiListek()) } else null,
         Radek("Vrátit výchozí lístky", dal = true) { otevri(potvrd("Výchozí lístky", "Vrátí se Plex, YouTube, Xbox, Aplikace a Nastavení. Tvoje pořadí a jména se zahodí.", "Vrátit") { synchronized(Volby.LISTKY) { volby.listky = emptyList() }; zpet() }) })
     }
 
     /**
-     * Lístek pro HDMI přepne na další vstup, který ještě svůj lístek nemá. Jméno a obrázek zůstávají (Xbox je pořád
-     * Xbox), jen lístek pojmenovaný podle vstupu se přejmenuje s ním. Null = jiný volný vstup není.
+     * Lístek pro HDMI přepne na další vstup, který ještě svůj lístek nemá ([Listek.dalsiVstup]). Jméno a obrázek
+     * zůstávají (Xbox je pořád Xbox), jen lístek pojmenovaný podle vstupu se přejmenuje s ním. Null = volný vstup není.
      */
-    private fun dalsiVstup(o: Int, ted: List<Listek>, k: Int): Listek? {
+    private fun dalsiVstup(o: Int, ted: List<Listek>, k: Int): Listek? = Listek.dalsiVstup(ted, k, o)?.let { c ->
         val l = ted[k]
-        val obsazene = ted.filterIndexed { n, x -> n != k && x.druh == "hdmi" }.map { it.cil }.toSet()
-        var c = l.cil.toIntOrNull() ?: 1
-        repeat(VSTUPU - 1) {
-            c = (c - 1 + o + VSTUPU) % VSTUPU + 1
-            if ("$c" !in obsazene) return if (l.jmeno == "HDMI ${l.cil}") Spousteni.novy(this, "hdmi", "$c", "HDMI $c") else l.copy(cil = "$c")
-        }
-        return null
+        if (l.jmeno == "HDMI ${l.cil}") Spousteni.novy(this, "hdmi", c, "HDMI $c") else l.copy(cil = c)
     }
 
     /**
@@ -170,7 +161,7 @@ class Obrazovka : Activity() {
 
     private fun dalsiListek() = Stranka("Přidat lístek", "Přidá se na konec, pořadí pak změníš.") {
         val je = Spousteni.listky(this).map { it.druh to it.cil }
-        ((1..VSTUPU).map { Spousteni.novy(this, "hdmi", "$it", "HDMI $it") } + Spousteni.novy(this, "vse", "", "Aplikace") + Spousteni.novy(this, "nastaveni", "", "Nastavení") + Tv.LISTEK + listOfNotNull(Doma.LISTEK.takeIf { Doma.pripojeno(this) }) + aplikace.map { Spousteni.novy(this, "app", it.balicek, it.jmeno) })
+        ((1..Listek.VSTUPU).map { Spousteni.novy(this, "hdmi", "$it", "HDMI $it") } + Spousteni.novy(this, "vse", "", "Aplikace") + Spousteni.novy(this, "nastaveni", "", "Nastavení") + Tv.LISTEK + listOfNotNull(Doma.LISTEK.takeIf { Doma.pripojeno(this) }) + aplikace.map { Spousteni.novy(this, "app", it.balicek, it.jmeno) })
             .filter { it.druh to it.cil !in je && it.jmeno.isNotEmpty() }
             .map { l -> Radek(l.jmeno, { when (l.druh) { "hdmi" -> "vstup"; "vse" -> "všechny aplikace"; "nastaveni" -> "tohle nastavení"; "doma" -> "vzkazy, nákup a myčka z domácího panelu"; "tv" -> "živě ČT sport a ČT2"; else -> "" } }) { pridejListek(l).let { proc -> zpet(); rekni(proc) } } }
             .ifEmpty { listOf(Radek("Všechno už na ploše je") { zpet() }) }

@@ -75,16 +75,14 @@ test('lístku pro HDMI jde v telefonu změnit vstup a zůstane mu jméno i obrá
   const s = stranka({ ...stav(1), listky: [{ druh: 'hdmi', cil: '3', jmeno: 'Xbox', obrazek: 'xbox' }, { druh: 'hdmi', cil: '2', jmeno: 'HDMI 2', obrazek: 'hdmi2' }, listek(1)] })
   await pockej()
   const vyber = (i) => s.el('listky').deti[i].deti.at(-1)
-  assert.deepEqual(vyber(0).deti.map((o) => o.value), ['1', '2', '3', '4'])
+  assert.deepEqual(vyber(0).deti.map((o) => o.value), ['1', '2', '3'], 'projektor má jen tři vstupy')
   assert.equal(vyber(0).value, '3', 'ukazuje vstup, na který lístek přepíná teď')
   vyber(0).value = '1'; vyber(0).onchange()
   assert.deepEqual(JSON.parse(s.js('JSON.stringify(L[0])')), { druh: 'hdmi', cil: '1', jmeno: 'Xbox', obrazek: 'xbox' })
   assert.equal(vyber(0).value, '1', 'po překreslení ukazuje nový vstup')
-  // Lístek pojmenovaný podle vstupu se přejmenuje s ním a vezme si jeho obrázek. Čtvrtý vstup obrázek nemá.
+  // Lístek pojmenovaný podle vstupu se přejmenuje s ním a vezme si jeho obrázek.
   vyber(1).value = '3'; vyber(1).onchange()
   assert.deepEqual(JSON.parse(s.js('JSON.stringify(L[1])')), { druh: 'hdmi', cil: '3', jmeno: 'HDMI 3', obrazek: 'hdmi3' })
-  vyber(1).value = '4'; vyber(1).onchange()
-  assert.deepEqual(JSON.parse(s.js('JSON.stringify(L[1])')), { druh: 'hdmi', cil: '4', jmeno: 'HDMI 4', obrazek: '' })
   // Lístek aplikace výběr vstupu nemá, zůstal mu popis.
   assert.equal(vyber(2).onchange, undefined)
   assert.equal(s.js('L.length'), 3)
@@ -116,4 +114,39 @@ test('vstup HDMI, který už má jiný lístek, v telefonu vybrat ani přidat ne
   assert.deepEqual(L(), [{ druh: 'hdmi', cil: '1', jmeno: 'Xbox', obrazek: 'xbox' }])
   assert.equal(s.el('zprava').textContent, '')
   assert.deepEqual(s.nabidka().filter((v) => v.startsWith('hdmi|')), ['hdmi|2|HDMI 2', 'hdmi|3|HDMI 3'])
+})
+
+// Kontrola GPT u #39, druhé kolo: projektor má jen HDMI 1 až 3. S obsazenou jedničkou i dvojkou šel Xbox přepnout na čtyřku.
+test('čtvrtý vstup HDMI telefon nenabízí a starý lístek se čtyřkou jde opravit', async () => {
+  const xbox = { druh: 'hdmi', cil: '3', jmeno: 'Xbox', obrazek: 'xbox' }
+  const s = stranka({ ...stav(1), listky: [xbox, { druh: 'hdmi', cil: '1', jmeno: 'HDMI 1', obrazek: 'hdmi1' }, { druh: 'hdmi', cil: '2', jmeno: 'HDMI 2', obrazek: 'hdmi2' }] })
+  await pockej()
+  const vyber = (i) => s.el('listky').deti[i].deti.at(-1)
+  const L = () => JSON.parse(s.js('JSON.stringify(L)'))
+  // Všechny tři vstupy mají lístek: Xbox zůstává na trojce, jinam nemůže.
+  assert.deepEqual(vyber(0).deti.map((o) => [o.value, !!o.disabled]), [['1', true], ['2', true], ['3', false]])
+  vyber(0).value = '4'; vyber(0).onchange()
+  assert.deepEqual(L()[0], xbox, 'čtyřka neprojde ani násilím')
+  assert.equal(vyber(0).value, '3')
+  assert.match(s.el('zprava').textContent, /jen HDMI 1 až 3/)
+  assert.deepEqual(s.nabidka().filter((v) => v.startsWith('hdmi|')), [], 'není co přidat')
+  s.vyber('hdmi|4|HDMI 4')
+  assert.equal(L().length, 3, 'lístek pro čtyřku se nepřidal')
+  // Po uvolnění jedničky jde Xbox z trojky na jedničku, se stejným jménem a obrázkem.
+  s.js('L.splice(1,1);kresli()')
+  vyber(0).value = '1'; vyber(0).onchange()
+  assert.deepEqual(L()[0], { ...xbox, cil: '1' })
+
+  // Starý lístek se čtyřkou nezmizí: ukáže ji, jiný vstup jde vybrat a zpátky na čtyřku už ne.
+  const stary = stranka({ ...stav(1), listky: [{ druh: 'hdmi', cil: '4', jmeno: 'HDMI 4', obrazek: '' }, { druh: 'hdmi', cil: '1', jmeno: 'Xbox', obrazek: 'xbox' }] })
+  await pockej()
+  const v = () => stary.el('listky').deti[0].deti.at(-1)
+  const SL = () => JSON.parse(stary.js('JSON.stringify(L)'))
+  assert.deepEqual(v().deti.map((o) => [o.value, !!o.disabled]), [['4', false], ['1', true], ['2', false], ['3', false]])
+  assert.equal(v().value, '4')
+  assert.match(v().deti[0].text, /projektor nemá/)
+  assert.equal(SL().length, 2, 'lístek se čtyřkou zůstal')
+  v().value = '2'; v().onchange()
+  assert.deepEqual(SL()[0], { druh: 'hdmi', cil: '2', jmeno: 'HDMI 2', obrazek: 'hdmi2' })
+  assert.deepEqual(v().deti.map((o) => o.value), ['1', '2', '3'], 'čtyřka z výběru zmizela')
 })
