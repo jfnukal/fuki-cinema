@@ -1237,8 +1237,10 @@ class PlochaTest {
             else -> "nic".toByteArray()
         }
 
+        /** Kdy se film dokoukal. Jedna hodnota na celou zkoušku: s časem dotazu by se dvě odpovědi lišily, kdykoli mezi ně padne celá vteřina. */
+        private val videno = System.currentTimeMillis() / 1000
         private fun dily(vsechny: Boolean): ByteArray {
-            val jedna = """{"ratingKey":"71","type":"movie","title":"Kletba 1","duration":6000000,"viewCount":1,"lastViewedAt":${System.currentTimeMillis() / 1000},"thumb":"/p/3","art":"/a/3"}"""
+            val jedna = """{"ratingKey":"71","type":"movie","title":"Kletba 1","duration":6000000,"viewCount":1,"lastViewedAt":$videno,"thumb":"/p/3","art":"/a/3"}"""
             val dve = """{"ratingKey":"72","type":"movie","title":"Kletba 2","duration":6600000,"thumb":"/p/4","art":"/a/4"}"""
             return """{"MediaContainer":{"Metadata":[$jedna${if (vsechny) ",$dve" else ""}]}}""".toByteArray()
         }
