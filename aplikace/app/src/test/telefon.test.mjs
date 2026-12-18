@@ -64,9 +64,9 @@ test('bez domácího panelu se Doma nenabízí', async () => {
 test('lístek TV jde přidat jednou a telefon ví, co otevírá', async () => {
   const s = stranka(stav(3, false))
   await pockej()
-  assert.ok(s.nabidka().includes('tv||TV'))
-  s.vyber('tv||TV')
-  assert.equal(s.js('JSON.stringify(L[3])'), JSON.stringify({ druh: 'tv', cil: '', jmeno: 'TV', obrazek: 'televize' }))
+  assert.ok(s.nabidka().includes('tv||Televize'))
+  s.vyber('tv||Televize')
+  assert.equal(s.js('JSON.stringify(L[3])'), JSON.stringify({ druh: 'tv', cil: '', jmeno: 'Televize', obrazek: 'televize' }))
   assert.equal(s.js('co(L[3])'), 'Živě ČT sport a ČT2')
-  assert.ok(!s.nabidka().includes('tv||TV'), 'podruhé se nenabízí')
+  assert.ok(!s.nabidka().includes('tv||Televize'), 'podruhé se nenabízí')
 })

@@ -48,7 +48,7 @@ class TvObrazovkaTest {
     }
     @After fun uklid() {
         otevrena?.let { a -> i.runOnMainSync { a.finish() } }
-        Tv.zdroj = null
+        Tv.zdroj = null; TvObrazovka.hlas = null
         TvObrazovka.panelMs = 3_500; TvObrazovka.odkladMs = 300; TvObrazovka.opravaMs = 60_000
         Domu.spusteno = 0
         cisto()
@@ -185,6 +185,52 @@ class TvObrazovkaTest {
         assertEquals(1, na { a.vzniklo - a.uvolneno }); assertEquals(0, Tv.aktivnich.get())
     }
 
+    /** Dotaz na ČT2 už běží, člověk se mezitím vrátí na ČT sport a ČT2 odpoví pozdě chybou. Platí poslední volba. */
+    @Test fun opozdenaOdpovedJineStaniceNicNeprepise() {
+        val pustit = java.util.concurrent.CountDownLatch(1)
+        odpoved = { s ->
+            if (s.id == "CH_2") {
+                // Dotaz, který se nenechá zrušit: odpoví, až když ho zkouška pustí.
+                while (true) try { pustit.await(); break } catch (e: InterruptedException) { /* čeká dál */ }
+                throw Tv.NejdeException("ČT tenhle přenos na tomhle připojení nepouští")
+            } else hrat()
+        }
+        val a = otevri()
+        cekej("ČT sport hraje") { hraje(a, 0) }
+        ptali.clear()
+        klavesa(DOLU)
+        cekej("dotaz na ČT2 běží") { ptali.toList() == listOf("CH_2") }
+        klavesa(NAHORU)
+        SystemClock.sleep(600)
+        assertEquals("dokud starý dotaz neskončí, druhý se neptá", listOf("CH_2"), ptali.toList()); assertEquals(1, Tv.aktivnich.get())
+        pustit.countDown()
+        cekej("hraje ČT sport: ${panel(a)} ${karta(a)}") { hraje(a, 0) }
+        SystemClock.sleep(600)
+        assertEquals("chyba ČT2 se nikde neukázala", "", karta(a)); assertEquals(listOf("CH_2", "CH_4"), ptali.toList())
+        assertEquals(1, na { a.vzniklo - a.uvolneno }); assertEquals("CH_4", Volby(c).tvStanice)
+    }
+
+    /** Přidržené OK je jeden stisk: seznam otevře, ale nic v něm nepotvrdí ani nezopakuje. Šipky se opakují dál. */
+    @Test fun pridrzeneOkNicNezopakuje() {
+        odpoved = { s -> if (s.id == "CH_4") throw Tv.NejdeException("ČT tenhle přenos na tomhle připojení nepouští") else hrat() }
+        val a = otevri()
+        fun drz(k: Int) { for (n in 0..2) na { a.onKeyDown(k, KeyEvent(0L, 0L, KeyEvent.ACTION_DOWN, k, n)) } }
+        cekej("karta: ${karta(a)}") { karta(a).endsWith("▶ Zkusit znovu") }
+        klavesa(DOLU)
+        val dotazu = ptali.size
+        drz(OK)
+        assertEquals("seznam zůstal otevřený na nefunkční stanici", "▶ ČT sport (nejde naladit)|ČT2", seznam(a))
+        SystemClock.sleep(600)
+        assertEquals("a na ČT se nikdo znovu neptal", dotazu, ptali.size)
+        drz(DOLU)
+        assertEquals("šipka se při držení opakuje: tři kroky ze dvou stanic", "ČT sport (nejde naladit)|▶ ČT2", seznam(a))
+        klavesa(OK)
+        cekej("ČT2 hraje") { hraje(a, 1) }
+        val prehravac = na { a.p }
+        drz(OK)
+        assertEquals("při sledování totéž: otevře a nezavře", "ČT sport|▶ ČT2 (právě hraje)", seznam(a)); assertSame(prehravac, na { a.p })
+    }
+
     /** Tlačítko Domů: po odchodu nehraje zvuk a nic neběží, po návratu pokračuje stejná stanice. */
     @Test fun poOdchoduNehrajeAPoNavratuZase() {
         val a = otevri()
@@ -192,11 +238,11 @@ class TvObrazovkaTest {
         klavesa(DOLU)
         cekej("ČT2") { hraje(a, 1) }
         klavesa(OK)
-        na { i.callActivityOnStop(a) }
+        na { i.callActivityOnPause(a) }
         assertNull(na { a.p }); assertEquals(na { a.vzniklo }, na { a.uvolneno })
         SystemClock.sleep(800)
         assertEquals(0, Tv.aktivnich.get())
-        na { i.callActivityOnStart(a) }
+        na { i.callActivityOnResume(a) }
         cekej("po návratu hraje ČT2") { hraje(a, 1) }
         assertEquals("seznam po návratu nezůstal otevřený", "", seznam(a))
     }
@@ -218,7 +264,7 @@ class TvObrazovkaTest {
         val moje = listOf(Listek("hdmi", "3", "Hraní", "xbox"), Doma.LISTEK, Listek("nastaveni", "", "Kolečko", "nastaveni"))
         volby.listky = moje; volby.tvZna = false
         Tv.nabidni(c)
-        assertEquals(listOf("Hraní", "TV", "Doma", "Kolečko"), Spousteni.listky(c).map { it.jmeno })
+        assertEquals(listOf("Hraní", "Televize", "Doma", "Kolečko"), Spousteni.listky(c).map { it.jmeno })
 
         // Plná plocha: nepřidá se a zkusí se to příště.
         volby.listky = (1..Listek.NEJVYS).map { Listek("app", "cz.priklad.a$it", "A$it") }; volby.tvZna = false

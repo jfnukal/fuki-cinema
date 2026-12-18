@@ -50,6 +50,8 @@ class TvObrazovka : Activity() {
         internal var odkladMs = 300L
         /** Po chybě přehrávače se zkusí znovu samo, ale nejvýš jednou za tuhle dobu. Pak už rozhodne člověk. */
         internal var opravaMs = 60_000L
+        /** Zkoušky tudy sledují, kdy přehrávač vznikl a kdy se uvolnil. */
+        @Volatile internal var hlas: ((String) -> Unit)? = null
 
         private const val SVETLA = 0xFFE8E2D5.toInt()
         private const val VEDLEJSI = 0xFFC7BDA8.toInt()
@@ -178,21 +180,27 @@ class TvObrazovka : Activity() {
         })
     }
 
-    override fun onStart() { super.onStart(); videt = true; seznamOtevreny = false; pust(kolikata, hned = true); tik.run() }
+    /**
+     * Přehrávač žije, jen dokud je obrazovka navrchu. Plocha, na kterou se člověk vrací, si svoje video otevírá dřív,
+     * než tahle obrazovka úplně zmizí. Kdyby se čekalo až na zmizení, potkaly by se na chvíli dva přehrávače.
+     */
+    override fun onResume() { super.onResume(); videt = true; seznamOtevreny = false; pust(kolikata, hned = true); tik.run() }
 
     /** I tlačítko Domů: po odchodu nesmí hrát zvuk, nic se stahovat ani zůstat viset dotaz na ČT. */
-    override fun onStop() {
+    override fun onPause() {
         videt = false; cislo++; ceka = false
         dotaz?.zrus()
         hodiny.removeCallbacksAndMessages(null)
         zavri()
-        super.onStop()
+        super.onPause()
     }
 
     override fun onKeyDown(k: Int, e: KeyEvent): Boolean {
         val n = Tv.STANICE.size
         val ok = k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER
         val krok = when (k) { KeyEvent.KEYCODE_DPAD_UP -> -1; KeyEvent.KEYCODE_DPAD_DOWN -> 1; else -> 0 }
+        // Přidržené OK je pořád jeden stisk. Jinak by seznam otevřel a hned v něm něco potvrdil. Šipky se opakují dál.
+        if (ok && e.repeatCount > 0) return true
         when {
             seznamOtevreny -> when {
                 krok != 0 -> { vybrana = (vybrana + krok + n) % n; kresli() }
@@ -262,6 +270,7 @@ class TvObrazovka : Activity() {
         // Hrát smí jen jeden. Kdyby tu nějaký zbyl, napřed se uvolní.
         zavri()
         vzniklo++
+        hlas?.invoke("tv+")
         val exo = ExoPlayer.Builder(this, DefaultRenderersFactory(this).setEnableDecoderFallback(true))
             // Výchozí zásoba je na 2 GB paměti projektoru zbytečně velká.
             .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(10_000, 30_000, 1_500, 3_000).setTargetBufferBytes(48 * 1024 * 1024).setPrioritizeTimeOverSizeThresholds(false).build())
@@ -305,7 +314,7 @@ class TvObrazovka : Activity() {
 
     private fun chyba(proc: String) { zavri(); hraje = false; nejde = proc.replaceFirstChar { it.uppercase() }; volba = 0; kresli() }
 
-    private fun zavri() { p?.let { it.release(); uvolneno++ }; p = null }
+    private fun zavri() { p?.let { it.release(); uvolneno++; hlas?.invoke("tv-") }; p = null }
 
     private fun ramecek(vybrane: Boolean) = GradientDrawable().apply {
         cornerRadius = vzhled.px(20).toFloat()

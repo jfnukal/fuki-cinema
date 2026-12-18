@@ -12,7 +12,7 @@ class TvTest {
     @Test fun posledniStanicePodleOznaceni() {
         assertEquals(0, Tv.kolikata("CH_4")); assertEquals(1, Tv.kolikata("CH_2"))
         assertEquals("poprvé a po zmizení stanice se začíná první", 0, Tv.kolikata("")); assertEquals(0, Tv.kolikata("CH_99"))
-        assertEquals(Listek("tv", "", "TV", "televize"), Tv.LISTEK)
+        assertEquals("jméno, ke kterému je hotový obrázek lístku", Listek("tv", "", "Televize", "televize"), Tv.LISTEK)
     }
 
     @Test fun nechranenyPrenos() {

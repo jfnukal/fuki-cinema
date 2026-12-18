@@ -28,8 +28,8 @@ internal object Tv {
 
     val STANICE = listOf(Stanice("CH_4", "ČT sport"), Stanice("CH_2", "ČT2"))
 
-    /** Lístek na plochu. Otevírá [TvObrazovka]. */
-    val LISTEK = Listek("tv", "", "TV", "televize")
+    /** Lístek na plochu. Otevírá [TvObrazovka]. Jméno Televize má svůj hotový obrázek, jiné jméno by dostalo lístek bez něj. */
+    val LISTEK = Listek("tv", "", "Televize", "televize")
 
     /** Pořadí stanice podle označení. Neznámé nebo žádné = první stanice. */
     fun kolikata(id: String) = STANICE.indexOfFirst { it.id == id }.coerceAtLeast(0)
