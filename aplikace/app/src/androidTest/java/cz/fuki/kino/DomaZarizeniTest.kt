@@ -91,6 +91,57 @@ class DomaZarizeniTest {
         assertTrue(Spousteni.listky(c).none { it.druh == "doma" })
     }
 
+    /** Panel odpovídá pomalu. Člověk si mezitím Doma sám přidá a zase odebere: po odpovědi se lístek vrátit nesmí. */
+    @Test fun listekSeNevratiKdyzHoClovekMezitimOdebral() {
+        val volby = Volby(c)
+        val ptaSe = java.util.concurrent.CountDownLatch(1); val pust = java.util.concurrent.CountDownLatch(1)
+        Doma.zdroj = { ptaSe.countDown(); pust.await(); plna }
+        val nabidka = Thread { Doma.nabidni(c) }.apply { start() }
+        assertTrue(ptaSe.await(10, java.util.concurrent.TimeUnit.SECONDS))
+        // Totéž, co dělá nastavení ovladačem.
+        synchronized(Volby.LISTKY) { volby.domaZna = true; volby.listky = Spousteni.listky(c) + Doma.LISTEK }
+        val bez = Spousteni.listky(c).filter { it.druh != "doma" }.reversed()
+        synchronized(Volby.LISTKY) { volby.listky = bez }
+        pust.countDown(); nabidka.join(10_000)
+        assertEquals("lístek se nevrátil a pořadí, které si člověk mezitím udělal, zůstalo", bez, Spousteni.listky(c))
+    }
+
+    @Test fun naPlnouPlochuSeListekNabidneAzSeUvolniMisto() {
+        val volby = Volby(c)
+        var dotazu = 0
+        Doma.zdroj = { dotazu++; plna }
+        volby.listky = (1..Listek.NEJVYS).map { Listek("app", "cz.priklad.a$it", "A$it") }
+        Doma.nabidni(c)
+        assertFalse("nevešel se, takže nabídka není vyřízená", volby.domaZna); assertEquals("a panelu se zbytečně neptá", 0, dotazu)
+        assertEquals(Listek.NEJVYS, Spousteni.listky(c).size)
+        volby.listky = Spousteni.listky(c).drop(1)
+        Doma.nabidni(c)
+        assertEquals(1, Spousteni.listky(c).count { it.druh == "doma" }); assertTrue(volby.domaZna)
+    }
+
+    /** Pět nejdelších vzkazů a dvanáct dlouhých položek se na plátno nevejde. Šipkami se dá dojít až na konec. */
+    @Test fun dlouhyObsahSeDaDocistOvladacem() {
+        odpoved = Doma.Stav((1..5).map { Doma.Vzkaz("Babička z Brna $it", "Vzkaz $it " + "dlouhé povídání ".repeat(13).take(190), System.currentTimeMillis() - it * 60_000) },
+            30, (1..12).map { "Položka $it " + "s hodně dlouhým názvem ".repeat(3).take(48) }, "Táta", "Máma", 0)
+        val a = otevri()
+        cekej("načte se") { stav(a).startsWith("načteno v ") }
+        cekej("první sloupec dostane výběr") { na { a.posuvy[0].isFocused } }
+        for (n in 0..1) {
+            val p = a.posuvy[n]
+            assertTrue("sloupec $n se má nevejít, jinak zkouška nic nezkouší", na { p.getChildAt(0).height > p.height })
+            cekej("sloupec $n má výběr") { na { p.isFocused } }
+            var kroku = 0
+            while (na { p.canScrollVertically(1) }) { assertTrue("sloupec $n nejde dočíst", kroku++ < 60); i.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_DOWN); SystemClock.sleep(450) }
+            assertTrue(kroku > 0)
+            assertTrue("poslední řádek sloupce $n je vidět", na { p.scrollY + p.height >= p.getChildAt(0).bottom })
+            if (n == 0) { i.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_RIGHT); SystemClock.sleep(450) }
+        }
+        assertTrue("konec posledního vzkazu i poslední položka", sloupec(a, 0).contains("Vzkaz 5") && sloupec(a, 1).contains("Položka 12") && sloupec(a, 1).endsWith("a 18 dalších"))
+        assertFalse("krátká myčka se nelistuje", na { a.posuvy[2].isFocusable })
+        i.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_UP); SystemClock.sleep(450)
+        assertTrue("a jde to i zpátky nahoru", na { a.posuvy[1].canScrollVertically(1) })
+    }
+
     @Test fun listekOtevreObrazovkuDoma() {
         val hlidac = i.addMonitor(DomaObrazovka::class.java.name, null, true)
         try {

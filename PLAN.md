@@ -30,7 +30,7 @@ Stav 17. 12. 2026, aplikace Fuki Kino 0.42. Rozhoduje Fuki. Kdo něco dokončí 
   - 🟡 Etapa 0: **Zkouška TV** v Nastavení → Připojení a systém. Pustí obě stanice a napíše obraz, zvuk, plynulost, ochranu přenosu a co umí plátno. Na projektoru zatím nevyzkoušeno.
   - ⬜ Etapa 1: lístek TV, dvě stanice, přepínání, návrat. Až podle výsledku zkoušky.
   - ⬜ Etapa 2: program a ČT sport Plus.
-- 🟡 **Kino samo po zapnutí projektoru** (Nastavení → Připojení a systém, výchozí vypnuto). Po startu i po probuzení ze spánku, každé zapnutí jednou. Hlavní plochou Androidu zůstává Projectivy. Když se plocha dvakrát za sebou nerozběhne, volba se sama vypne. Nouzový návrat ji vypíná taky. Na projektoru nevyzkoušeno: nevíme, jestli Xiaomi zprávu o startu aplikaci pošle a jestli se při spánku plátno opravdu „zhasíná“.
+- 🟡 **Kino samo po zapnutí projektoru** (Nastavení → Připojení a systém, výchozí vypnuto). Po startu i po probuzení ze spánku, každé zapnutí jednou. Hlavní plochou Androidu zůstává Projectivy. Když se plocha dvakrát za sebou nerozběhne, volba se sama vypne. Nouzový návrat ji vypíná taky. Po probuzení se neotevře přes to, co sis z plochy pustil (film, Xbox); co sis pustil z Projectivy, poznat neumí. Na projektoru nevyzkoušeno: nevíme, jestli Xiaomi zprávu o startu aplikaci pošle a jestli se při spánku plátno opravdu „zhasíná“. Stejně tak nevíme, jestli projektor vydá značku běhu, podle které se pozná restart (jinak se odhaduje z hodin).
 - ✅ **Zvuk videí na pozadí** (verze 0.56, Nastavení → Pozadí). V klidu a u filmů je ticho. Na projektoru nepotvrzeno.
 - ✅ **Zhasnutí obrazu** po 10 až 120 minutách bez ovladače (verze 0.56): černo, tlumené hodiny, video stojí. Na projektoru nepotvrzeno.
 - ✅ **Opakování videí bez zaseknutí** (verze 0.56). Nový přehrávač, ten z Androidu zůstává jako záloha. Na projektoru nepotvrzeno.
@@ -40,7 +40,7 @@ Stav 17. 12. 2026, aplikace Fuki Kino 0.42. Rozhoduje Fuki. Kdo něco dokončí 
 - 🟡 **Značky CZ zvuk a HDR** na plakátech. 3D ne, má v Plexu vlastní sekci.
 - 🟡 **Další díl filmové série** mezi rozkoukanými.
 - 🟡 **Řádek s počasím** čitelný i přes světlé video.
-- 🟡 **Obrazovka Doma:** vzkazy, nákupní seznam a myčka z domácího panelu, jen ke čtení. Lístek Doma se na plochu přidá sám, až panel poprvé odpoví. Čeká na nasazení funkce `domaProjektor` v iottuyapp (IoTuyApp#4). Na projektoru nevyzkoušeno.
+- 🟡 **Obrazovka Doma:** vzkazy, nákupní seznam a myčka z domácího panelu, jen ke čtení. Lístek Doma se na plochu přidá sám, až panel poprvé odpoví. Dlouhým sloupcem se listuje šipkami. Čeká na nasazení funkce `domaProjektor` v iottuyapp (IoTuyApp#4). Na projektoru nevyzkoušeno.
 
 ## Později
 

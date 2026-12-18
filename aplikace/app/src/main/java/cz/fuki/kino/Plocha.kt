@@ -71,6 +71,8 @@ class Plocha : Activity() {
         private set
     private var ukazaneListky: List<Listek>? = null
     private var otevrena = 0L
+    /** Číslo samočinného otevření po zapnutí, které má plocha potvrdit. 0 = otevřel ji člověk. */
+    private var pokus = 0L
 
     private val tik = object : Runnable {
         override fun run() {
@@ -95,6 +97,7 @@ class Plocha : Activity() {
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
+        pokus = intent?.getLongExtra(PoZapnuti.POKUS, 0) ?: 0
         if (Pojistka.spadlaOpakovane(this)) {
             Toast.makeText(this, "Plocha se minule nepovedla otevřít, proto nastavení", Toast.LENGTH_LONG).show()
             startActivity(Intent(this, Obrazovka::class.java))
@@ -198,12 +201,16 @@ class Plocha : Activity() {
         tik.run()
         pravidelne.run()
         hlidejKlid()
-        casovac.postDelayed({ Pojistka.vporadku(this); PoZapnuti.povedloSe(this) }, 8_000)
+        // Číslo pokusu platné teď. Kdyby ho časovač četl až při doběhnutí, potvrdil by i pokus, který přišel později.
+        val cislo = pokus
+        casovac.postDelayed({ Pojistka.vporadku(this); PoZapnuti.povedloSe(this, cislo) }, drziMs)
     }
 
     /** Tlačítko Domů: návrat z filmu nechá výběr tam, kde byl. Teprve na otevřené ploše skočí na začátek. */
     override fun onNewIntent(z: Intent?) {
         super.onNewIntent(z)
+        // Plocha už byla vidět a potvrzení dávno proběhlo: nový samočinný pokus potřebuje vlastní.
+        z?.getLongExtra(PoZapnuti.POKUS, 0)?.takeIf { it != 0L }?.let { cislo -> pokus = cislo; casovac.postDelayed({ PoZapnuti.povedloSe(this, cislo) }, drziMs) }
         if (!::obsah.isInitialized || android.os.SystemClock.uptimeMillis() - otevrena < 1_000) return
         klid(false)
         hlidejKlid()
@@ -221,7 +228,7 @@ class Plocha : Activity() {
         klid(false)
         // Kdo plochu v klidu opustil, tomu nespadla. Jinak by tři rychlá otevření vypadala jako tři pády.
         Pojistka.vporadku(this)
-        PoZapnuti.povedloSe(this)
+        PoZapnuti.povedloSe(this, pokus)
     }
     override fun onDestroy() { super.onDestroy(); prace.shutdownNow(); hledani.shutdownNow(); if (::obrazky.isInitialized) obrazky.konec() }
 
@@ -545,6 +552,8 @@ class Plocha : Activity() {
         private val SCENA = Any()
         /** Minuta nečinnosti, zkoušky ji zkracují. */
         internal var minuta = 60_000L
+        /** Po jak dlouhé době se plocha bere za rozběhnutou, zkoušky to zkracují. */
+        internal var drziMs = 8_000L
         /** Hodiny po zhasnutí: přečíst jdou, místnost neosvítí. */
         private val NOC = 0xFF4A4843.toInt()
         /** Výška jedné řady plakátů i s nadpisem. */

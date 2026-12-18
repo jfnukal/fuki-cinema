@@ -42,6 +42,10 @@ data class Rada(val druh: String, val klic: String, val jmeno: String) {
 
 /** Co si Fuki nastavil. Zůstává jen v projektoru, nikam se neposílá. */
 class Volby(c: Context) {
+    companion object {
+        /** Kdo lístky čte a hned zase ukládá, drží tenhle zámek. Jinak by si ovladač, telefon a lístek Doma přepisovali změny. */
+        val LISTKY = Any()
+    }
     private val p = c.getSharedPreferences("volby", Context.MODE_PRIVATE)
 
     /** Prázdné = ještě si nevybral, platí výchozí lístky. */

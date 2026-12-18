@@ -113,6 +113,8 @@ class PlochaDataTest {
         assertFalse("přepínání na HDMI", Domu.vratit(11_000, 0, 10_000))
         assertFalse("Fuki si Projectivy otevřel sám", Domu.vratit(9_000_000, 0, 0))
         assertFalse("dávný stisk", Domu.vratit(20_000, 10_000, 0))
+        assertTrue("z filmu odešel na Projectivy, i když Domů na plochu nevrací", Domu.odesel(9_000_000, 10_000))
+        assertFalse("Projectivy jen problikla při přepnutí na HDMI", Domu.odesel(11_000, 10_000)); assertFalse(Domu.odesel(9_000_000, 0))
     }
 
     @Test fun poPoslednimVideuZasePrvni() {

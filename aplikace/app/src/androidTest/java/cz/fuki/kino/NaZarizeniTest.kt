@@ -54,6 +54,9 @@ class NaZarizeniTest {
 
     /** Servery GitHubu mají společnou adresu, limit dotazů tam občas vyčerpá někdo cizí. Pak se zkouška přeskočí. */
     private fun naSkutecnemGitHubu(co: () -> Unit) = try { co() } catch (e: LimitException) { assumeNoException(e) }
+        // Emulátor se na GitHub vůbec nedostal (DNS stroje, odmítnuté spojení). To není chyba aplikace, zkouška se přeskočí
+        // a ve výsledcích je vidět jako přeskočená. Špatný certifikát chyba je a propadne.
+        catch (e: java.net.UnknownHostException) { assumeNoException(e) } catch (e: java.net.ConnectException) { assumeNoException(e) }
 
     /** Skutečný GitHub: zabezpečené spojení i stažení souboru z vydání přes přesměrování. Jen s vlastními certifikáty. */
     @Test fun stahneZeSkutecnehoGitHubu() = naSkutecnemGitHubu {

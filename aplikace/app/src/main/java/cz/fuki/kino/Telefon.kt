@@ -170,7 +170,7 @@ class Telefon(private val c: Context, private val pocasi: Pocasi, private val ul
         .put("listky", JSONArray(Spousteni.listky(c).map { it.json() }))
         .put("aplikace", JSONArray(Spousteni.aplikace(c).map { JSONObject().put("balicek", it.balicek).put("jmeno", it.jmeno) }))
         .put("rady", JSONArray(volby.rady.map { it.json() }))
-        .put("kalendar", volby.kalendar.isNotEmpty()).put("cidlo", volby.cidlo.isNotEmpty())
+        .put("kalendar", volby.kalendar.isNotEmpty()).put("cidlo", volby.cidlo.isNotEmpty()).put("doma", Doma.pripojeno(c))
         .put("mesto", volby.mesto).put("stridani", volby.stridani).put("klid", volby.klid).put("podleKarty", volby.podleKarty).put("vanoce", volby.vanoce)
 
     /** Uloží jen to, co stránka poslala. */
@@ -198,7 +198,13 @@ class Telefon(private val c: Context, private val pocasi: Pocasi, private val ul
             volby.mesto = if (p.isEmpty()) "" else o.getString("mesto").take(80)
             volby.poloha = p
         }
-        if (o.has("listky")) volby.listky = Listek.seznam(o.getJSONArray("listky")).also { require(it.isNotEmpty()) { "Aspoň jeden lístek musí zůstat" } }
+        if (o.has("listky")) {
+            // Delší seznam by se potichu ořízl a o lístek by člověk přišel se zprávou „Uloženo“.
+            require(o.getJSONArray("listky").length() <= Listek.NEJVYS) { "Na plochu se vejde nejvýš ${Listek.NEJVYS} lístků" }
+            val l = Listek.seznam(o.getJSONArray("listky")).also { require(it.isNotEmpty()) { "Aspoň jeden lístek musí zůstat" } }
+            // Kdo si Doma přidal sám, tomu už se lístek sám nenabízí.
+            synchronized(Volby.LISTKY) { if (l.any { it.druh == "doma" }) volby.domaZna = true; volby.listky = l }
+        }
         if (o.has("stridani")) volby.stridani = o.getInt("stridani")
         if (o.has("klid")) volby.klid = o.getInt("klid")
         if (o.has("vanoce")) volby.vanoce = o.getBoolean("vanoce")

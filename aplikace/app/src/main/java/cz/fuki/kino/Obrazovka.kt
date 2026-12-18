@@ -107,7 +107,7 @@ class Obrazovka : Activity() {
         }) })
     }
 
-    private val filmy = Poradi("Filmy z Plexu", "Řady pod lístky v tomhle pořadí. Další díl filmové série se ukáže sám mezi rozkoukanými.", { volby.rady }, { volby.rady = it }, { it.jmeno }, {
+    private val filmy = Poradi("Filmy z Plexu", "Řady pod lístky v tomhle pořadí. Další díl filmové série se ukáže sám mezi rozkoukanými.", { volby.rady }, { f -> f(volby.rady)?.let { volby.rady = it; true } ?: false }, { it.jmeno }, {
         when (it.druh) { "rozkoukane" -> "co máš rozkoukané"; "nove" -> "ze všech knihoven"; "stihnu" -> "podle času"; else -> "novinky z knihovny" }
     }) { listOfNotNull(
         if (volby.rady.size < Rada.NEJVYS) Radek("Přidat řadu", dal = true) { otevri(dalsiRada()); nactiKnihovny() } else null,
@@ -129,18 +129,31 @@ class Obrazovka : Activity() {
             })
     }
 
-    private val listky = Poradi("Lístky na ploše", "Jméno lístku změníš v telefonu.", { Spousteni.listky(this) }, { volby.listky = it }, { it.jmeno }, {
+    private val listky = Poradi("Lístky na ploše", "Jméno lístku změníš v telefonu.", { Spousteni.listky(this) }, { f -> synchronized(Volby.LISTKY) { f(Spousteni.listky(this))?.let { volby.listky = it; true } ?: false } }, { it.jmeno }, {
         when (it.druh) { "hdmi" -> "vstup HDMI ${it.cil}"; "vse" -> "všechny aplikace"; "nastaveni" -> "tohle nastavení"; "doma" -> "vzkazy, nákup a myčka"; else -> if (aplikace.any { a -> a.balicek == it.cil }) "aplikace" else "v projektoru není" }
     }, { if (it.druh == "nastaveni") "Nastavení pak otevřeš jen z Projectivy jako aplikaci Fuki Kino." else "" }) { listOfNotNull(
-        if (Spousteni.listky(this).size < 12) Radek("Přidat lístek", dal = true) { otevri(dalsiListek()) } else null,
-        Radek("Vrátit výchozí lístky", dal = true) { otevri(potvrd("Výchozí lístky", "Vrátí se Plex, YouTube, Xbox, Aplikace a Nastavení. Tvoje pořadí a jména se zahodí.", "Vrátit") { volby.listky = emptyList(); zpet() }) })
+        if (Spousteni.listky(this).size < Listek.NEJVYS) Radek("Přidat lístek", dal = true) { otevri(dalsiListek()) } else null,
+        Radek("Vrátit výchozí lístky", dal = true) { otevri(potvrd("Výchozí lístky", "Vrátí se Plex, YouTube, Xbox, Aplikace a Nastavení. Tvoje pořadí a jména se zahodí.", "Vrátit") { synchronized(Volby.LISTKY) { volby.listky = emptyList() }; zpet() }) })
+    }
+
+    /**
+     * Nabídka mohla zestárnout: lístek Doma se přidává sám, ukládá i telefon. Proto se místo i to, jestli lístek na ploše
+     * už není, ověřuje znovu těsně před zápisem. Vrací větu pro člověka, prázdnou = přidáno.
+     */
+    private fun pridejListek(l: Listek): String = synchronized(Volby.LISTKY) {
+        val ted = Spousteni.listky(this)
+        when {
+            ted.any { it.druh == l.druh && it.cil == l.cil } -> "${l.jmeno} už na ploše je"
+            ted.size >= Listek.NEJVYS -> "Plocha je plná, víc než ${Listek.NEJVYS} lístků se na ni nevejde"
+            else -> { if (l.druh == "doma") volby.domaZna = true; volby.listky = ted + l; "" }
+        }
     }
 
     private fun dalsiListek() = Stranka("Přidat lístek", "Přidá se na konec, pořadí pak změníš.") {
         val je = Spousteni.listky(this).map { it.druh to it.cil }
         ((1..4).map { Spousteni.novy(this, "hdmi", "$it", "HDMI $it") } + Spousteni.novy(this, "vse", "", "Aplikace") + Spousteni.novy(this, "nastaveni", "", "Nastavení") + listOfNotNull(Doma.LISTEK.takeIf { Doma.pripojeno(this) }) + aplikace.map { Spousteni.novy(this, "app", it.balicek, it.jmeno) })
             .filter { it.druh to it.cil !in je && it.jmeno.isNotEmpty() }
-            .map { l -> Radek(l.jmeno, { when (l.druh) { "hdmi" -> "vstup"; "vse" -> "všechny aplikace"; "nastaveni" -> "tohle nastavení"; "doma" -> "vzkazy, nákup a myčka z domácího panelu"; else -> "" } }) { if (l.druh == "doma") volby.domaZna = true; volby.listky = Spousteni.listky(this) + l; zpet() } }
+            .map { l -> Radek(l.jmeno, { when (l.druh) { "hdmi" -> "vstup"; "vse" -> "všechny aplikace"; "nastaveni" -> "tohle nastavení"; "doma" -> "vzkazy, nákup a myčka z domácího panelu"; else -> "" } }) { pridejListek(l).let { proc -> zpet(); rekni(proc) } } }
             .ifEmpty { listOf(Radek("Všechno už na ploše je") { zpet() }) }
     }
 
@@ -202,23 +215,51 @@ class Obrazovka : Activity() {
 
     private fun potvrd(nadpis: String, co: String, ano: String, akce: () -> Unit) = Stranka(nadpis, co) { listOf(Radek("Nechat být") { zpet() }, Radek(ano) { zpet(); akce() }) }
 
-    /** Seznam, kterému jde měnit pořadí a odebírat položky. Při přesunu šipky hýbou položkou, OK ji položí a Zpět vrátí. */
-    private inner class Poradi<T>(nadpis: String, co: String, private val cti: () -> List<T>, private val zapis: (List<T>) -> Unit, private val jmeno: (T) -> String,
+    /**
+     * Seznam, kterému jde měnit pořadí a odebírat položky. Při přesunu šipky hýbou položkou, OK ji položí a Zpět vrátí.
+     *
+     * Seznam se může změnit, i když je nabídka otevřená (lístek Doma se přidává sám, ukládá i telefon). Proto se nic
+     * neukládá naslepo: [zmen] dostane seznam, jaký je právě teď, a vrátí nový, nebo null = nic neměnit. Čtení i zápis
+     * dělá volající v jednom kroku. Vrací true, když se zapsalo.
+     */
+    private inner class Poradi<T>(nadpis: String, co: String, private val cti: () -> List<T>, private val zmen: ((List<T>) -> List<T>?) -> Boolean, private val jmeno: (T) -> String,
         private val popis: (T) -> String, private val varovani: (T) -> String = { "" }, private val dalsi: () -> List<Radek>) {
+        private val zmenilSe = "Seznam se mezitím změnil, zkus to znovu"
         private var prac: MutableList<T>? = null
+        /** Seznam ve chvíli, kdy přesun začal. Uloží se jen přes něj. */
+        private var puvodni: List<T> = emptyList()
         private var odkud = 0
         val stranka = Stranka(nadpis, co) { radky() }
 
         private fun radky(): List<Radek> {
             val p = prac
-            return (p ?: cti()).mapIndexed { i, x -> Radek("${i + 1}.  ${jmeno(x)}", { if (p == null) popis(x) else if (i == tady.misto) "▲ ▼  přesouváš" else "" }, dal = p == null) { otevri(akce(i, x)) } } + if (p == null) dalsi() else emptyList()
+            val videl = p ?: cti()
+            return videl.mapIndexed { i, x -> Radek("${i + 1}.  ${jmeno(x)}", { if (p == null) popis(x) else if (i == tady.misto) "▲ ▼  přesouváš" else "" }, dal = p == null) { otevri(akce(i, x, videl)) } } + if (p == null) dalsi() else emptyList()
         }
 
-        private fun akce(i: Int, x: T) = Stranka(jmeno(x), popis(x)) { listOf(
-            Radek("Přesunout") { zpet(); prac = cti().toMutableList(); odkud = i; tady.misto = i; presun = this; rekni("Šipkami nahoru a dolů přesouvej, OK položí, Zpět vrátí."); kresli() },
+        /**
+         * Kde je teď položka, kterou člověk vybral na místě [i] seznamu [videl]. Dokud se seznam nezměnil, platí místo:
+         * dvě stejné položky (dvakrát HDMI 1) jinak rozlišit nejde. Po změně se hledá položka sama, a když je jich
+         * stejných víc nebo zmizela, je to null = nejde to říct jistě.
+         */
+        private fun kde(ted: List<T>, videl: List<T>, i: Int, x: T): Int? = when {
+            ted == videl -> i
+            ted.count { it == x } == 1 -> ted.indexOf(x)
+            else -> null
+        }
+
+        private fun akce(i: Int, x: T, videl: List<T>) = Stranka(jmeno(x), popis(x)) { listOf(
+            Radek("Přesunout") {
+                val ted = cti()
+                val k = kde(ted, videl, i, x)
+                zpet()
+                if (k == null) rekni(zmenilSe)
+                else { puvodni = ted; prac = ted.toMutableList(); odkud = k; tady.misto = k; presun = this; rekni("Šipkami nahoru a dolů přesouvej, OK položí, Zpět vrátí."); kresli() }
+            },
             Radek("Odebrat", podpis = varovani(x)) {
-                val zbyde = cti().filterIndexed { n, _ -> n != i }
-                if (zbyde.isEmpty()) rekni("Aspoň jedna položka musí zůstat") else { zapis(zbyde); zpet(); rekni("${jmeno(x)}: odebráno") }
+                var posledni = false
+                val ok = zmen { ted -> kde(ted, videl, i, x)?.let { k -> if (ted.size < 2) { posledni = true; null } else ted.filterIndexed { n, _ -> n != k } } }
+                if (posledni) rekni("Aspoň jedna položka musí zůstat") else { zpet(); rekni(if (ok) "${jmeno(x)}: odebráno" else zmenilSe) }
             }) }
 
         fun klavesa(k: Int) {
@@ -229,7 +270,8 @@ class Obrazovka : Activity() {
                     val n = if (k == KeyEvent.KEYCODE_DPAD_UP) i - 1 else i + 1
                     if (n in p.indices) { p.add(n, p.removeAt(i)); tady.misto = n; kresli() }
                 }
-                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> { zapis(p); konec("Uloženo") }
+                // Kdyby se seznam mezitím změnil, uložení staré kopie by změnu zahodilo.
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> konec(if (zmen { ted -> p.toList().takeIf { ted == puvodni } }) "Uloženo" else zmenilSe)
                 KeyEvent.KEYCODE_BACK -> { tady.misto = odkud; konec("") }
             }
         }
