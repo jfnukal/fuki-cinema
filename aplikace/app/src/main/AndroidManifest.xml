@@ -47,6 +47,7 @@
         <activity android:name=".VsechnyAplikace" android:exported="false" android:theme="@style/Cela" />
         <activity android:name=".PresTelefon" android:exported="false" android:theme="@style/Cela" />
         <activity android:name=".PresPlex" android:exported="false" android:theme="@style/Cela" />
+        <activity android:name=".DomaObrazovka" android:exported="false" android:theme="@style/Cela" />
         <!-- Přepnutí plátna na 50 Hz nesmí zkoušku spustit znovu od začátku. -->
         <activity
             android:name=".ZkouskaTv"

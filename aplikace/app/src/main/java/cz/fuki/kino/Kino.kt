@@ -187,6 +187,8 @@ class Kontrola : JobService() {
         zastavene.remove(p.jobId)
         Thread {
             val ok = Kino.zkontroluj(applicationContext, stop = { p.jobId in zastavene })
+            // Lístek Doma, až panel poprvé odpoví. Chyba tady nesmí shodit kontrolu videí.
+            try { Doma.nabidni(applicationContext) } catch (e: RuntimeException) { android.util.Log.w("FukiKino", "Doma: ${e.javaClass.simpleName}") }
             if (p.jobId !in zastavene) jobFinished(p, !ok)
         }.start()
         return true

@@ -40,6 +40,7 @@ Stav 17. 12. 2026, aplikace Fuki Kino 0.42. Rozhoduje Fuki. Kdo něco dokončí 
 - 🟡 **Značky CZ zvuk a HDR** na plakátech. 3D ne, má v Plexu vlastní sekci.
 - 🟡 **Další díl filmové série** mezi rozkoukanými.
 - 🟡 **Řádek s počasím** čitelný i přes světlé video.
+- 🟡 **Obrazovka Doma:** vzkazy, nákupní seznam a myčka z domácího panelu, jen ke čtení. Lístek Doma se na plochu přidá sám, až panel poprvé odpoví. Čeká na nasazení funkce `domaProjektor` v iottuyapp (IoTuyApp#4). Na projektoru nevyzkoušeno.
 
 ## Později
 
