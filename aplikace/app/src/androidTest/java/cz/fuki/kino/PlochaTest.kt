@@ -1357,7 +1357,7 @@ class PlochaTest {
         val vsechna = listOf("More", "Kinosal", "Dest", "Zima", "Tunel", "Vesmir")
         videa(*vsechna.toTypedArray())
         i.setInTouchMode(false)
-        val zamek = Any(); var bezi = 0; var nejvic = 0; var pomalu = 2_500L
+        val zamek = Any(); var bezi = 0; var nejvic = 0; var pomalu = 4_000L
         val cteno = java.util.Collections.synchronizedList(ArrayList<String>())
         Vzhled.ctecka = { cesta ->
             synchronized(zamek) { bezi++; nejvic = maxOf(nejvic, bezi) }
@@ -1368,7 +1368,8 @@ class PlochaTest {
         }
         fun dlouho(co: String, kdy: () -> Boolean) { val k = SystemClock.uptimeMillis() + 40_000; while (!kdy()) { assertTrue(co, SystemClock.uptimeMillis() < k); SystemClock.sleep(100) } }
         fun klid() = synchronized(zamek) { bezi } == 0
-        fun doMrizky(o: android.app.Activity) { naRadek(o, "Pozadí"); klavesa(OK); naRadek(o, "Videa"); i.sendKeyDownUpSync(OK) }
+        // Po otevření stránky chvíli počkat: šipka hned v té chvíli ještě nemá kam jít. První snímek se proto čte dlouho.
+        fun doMrizky(o: android.app.Activity) { naRadek(o, "Pozadí"); klavesa(OK); naRadek(o, "Videa"); klavesa(OK) }
         val VPRAVO = KeyEvent.KEYCODE_DPAD_RIGHT
         try {
             var o = spust(Obrazovka::class.java)
