@@ -63,7 +63,7 @@ object Kino {
      * Jedno video v přehledu Nastavení → Pozadí → Videa. [klic] se ukládá do [Volby.videaVypnuta] a [Volby.videaSmazana].
      * [stav] říká člověku, jestli a kdy hraje.
      */
-    data class Polozka(val klic: String, val jmeno: String, val video: Uri, val zGitHubu: Boolean, val stav: String) {
+    data class Polozka(val klic: String, val jmeno: String, val video: Uri, val zGitHubu: Boolean, val stav: String, val hraje: Boolean) {
         val vypnute get() = stav == VYPNUTE
     }
     const val VYPNUTE = "vypnuté"
@@ -73,12 +73,14 @@ object Kino {
         val v = Volby(c)
         val vypnuta = v.videaVypnuta
         val vse = videa(c)
-        val vObdobiTed = vObdobi(c, vse).toSet()
+        // „Hraje“ je to, co plocha opravdu střídá ([naPlochu]), ne odhad. Video lístku se na ploše Kino střídá taky,
+        // navíc ho pustí jeho lístek; jen Projectivy ho ze střídání vynechává.
+        val hraje = naPlochu(c).toSet()
         val scen = if (v.podleKarty) karty(c).values.toSet() else emptySet()
         return vse.map { u ->
             val jmeno = Video.popis(u.lastPathSegment!!)
-            Polozka(jmeno, jmeno, u, true, when { jmeno in vypnuta -> VYPNUTE; u !in vObdobiTed -> "mimo období"; jmeno in scen -> "jen k lístku"; else -> "hraje" })
-        } + Vlastni.videa(v.vlastni).map { f -> Polozka(f.name, f.name.substringBeforeLast('.'), Uri.fromFile(f), false, if (f.name in vypnuta) VYPNUTE else "hraje") }
+            Polozka(jmeno, jmeno, u, true, when { jmeno in vypnuta -> VYPNUTE; u !in hraje -> "mimo období"; jmeno in scen -> "hraje i u lístku"; else -> "hraje" }, u in hraje)
+        } + Vlastni.videa(v.vlastni).map { f -> Uri.fromFile(f).let { u -> Polozka(f.name, f.name.substringBeforeLast('.'), u, false, if (f.name in vypnuta) VYPNUTE else "hraje", u in hraje) } }
     }
 
     /** Vypne nebo zapne video na ploše a řekne to i Projectivy. */
@@ -92,9 +94,11 @@ object Kino {
      * rozdělanou kontrolu. Volat mimo hlavní vlákno.
      */
     fun smaz(c: Context, klic: String) {
-        Volby(c).let { it.videaSmazana = it.videaSmazana + klic; it.videaVypnuta = it.videaVypnuta - klic }
-        if (Synchronizace.smaz(slozka(c), klic)) ohlas(c)
+        if (Synchronizace.smaz(slozka(c), klic) { Volby(c).let { it.videaSmazana = it.videaSmazana + klic; it.videaVypnuta = it.videaVypnuta - klic } }) ohlas(c)
     }
+
+    /** Smazaná videa se smějí stáhnout znovu. Může chvíli trvat jako [smaz], volat mimo hlavní vlákno. */
+    fun vratSmazana(c: Context) = Synchronizace.podZamkem { Volby(c).videaSmazana = emptySet() }
 
     private fun karty(c: Context) = mapa(c, "karty")
     private fun mapa(c: Context, klic: String): Map<String, String> = try {
@@ -134,7 +138,7 @@ object Kino {
     fun zkontroluj(c: Context, zdroj: Zdroj = Zdroj(), stop: () -> Boolean = { false }): Boolean {
         var vporadku = false
         val zprava = try {
-            val v = Synchronizace(slozka(c), sit(c), zdroj, vynechat = Volby(c).videaSmazana).spust(stop)
+            val v = Synchronizace(slozka(c), sit(c), zdroj, vynechat = { Volby(c).videaSmazana }).spust(stop)
             var jineKarty = false
             for ((klic, nove) in listOf("karty" to v.karty, "obdobi" to v.obdobi)) if (nove != null && nove != mapa(c, klic)) {
                 pamet(c).edit().putString(klic, JSONObject(nove).toString()).apply()

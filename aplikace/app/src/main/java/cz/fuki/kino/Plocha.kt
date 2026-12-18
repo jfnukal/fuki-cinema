@@ -210,7 +210,7 @@ class Plocha : Activity() {
         // Nastavení → Pozadí → Videa → Přehrát na ploše: tohle video hraje hned, i kdyby bylo vypnuté. Jednou.
         ukazka = ukazat
         ukazat = null
-        ukazka?.let(video::scena)
+        ukazka?.let { video.ukazka(it) }
         // První výběr a návrat z jiné aplikace nehlásí změnu výběru, video k lístku by se nepustilo.
         listky.post { if (currentFocus == null) listky.getChildAt(0)?.requestFocusFromTouch(); currentFocus?.let(::vybrano) }
         tik.run()

@@ -39,8 +39,40 @@ class Obrazovka : Activity() {
     internal lateinit var nahled: android.widget.FrameLayout
     /** Co náhled zrovna ukazuje: vzhled a lístky, nebo video. */
     private var ukazanyNahled: Any? = null
-    /** Snímky z videí, ať se při každém přejetí řádku nepočítají znovu. Null = snímek se získat nepovedlo. */
-    private val snimky = HashMap<Uri, android.graphics.Bitmap?>()
+    /**
+     * Posledních pár snímků z videí, ať se při každém přejetí řádku nečtou znovu. Null = snímek se získat nepovedlo.
+     * Čtou se jeden po druhém: dekódovat několik 4K videí najednou by projektor zahltilo. Při rychlém listování čeká
+     * jen poslední vybrané, ta mezi tím se přeskočí. Všechno tohle se děje na hlavním vlákně, kromě čtení samého.
+     */
+    private val snimky = object : LinkedHashMap<Uri, android.graphics.Bitmap?>(8, 0.75f, true) {
+        override fun removeEldestEntry(nejstarsi: MutableMap.MutableEntry<Uri, android.graphics.Bitmap?>?) = size > SNIMKU
+    }
+    private var snimekCeka: Uri? = null
+    private var snimekSeCte: Uri? = null
+    /** Ukáže výsledek v náhledu, který je právě na obrazovce. */
+    private var ukazSnimek: ((android.graphics.Bitmap?) -> Unit)? = null
+
+    private fun chciSnimek(u: Uri) {
+        // Už se čte: nespouští se podruhé a nic dalšího nečeká.
+        snimekCeka = u.takeIf { it != snimekSeCte }
+        if (snimekSeCte == null) ctiDalsiSnimek()
+    }
+
+    private fun ctiDalsiSnimek() {
+        val u = snimekCeka ?: return
+        snimekCeka = null
+        snimekSeCte = u
+        Thread {
+            val b = try { Vzhled.snimekVidea(u.path) } catch (e: Exception) { null }
+            runOnUiThread {
+                snimekSeCte = null
+                if (isDestroyed) return@runOnUiThread
+                snimky[u] = b
+                if (ukazanyNahled == u) ukazSnimek?.invoke(b)
+                ctiDalsiSnimek()
+            }
+        }.start()
+    }
     private lateinit var posuv: ScrollView
     private val cesta = ArrayList<Stranka>()
     private val tady get() = cesta.last()
@@ -204,7 +236,7 @@ class Obrazovka : Activity() {
     }
 
     private fun pozadi() = Stranka("Pozadí", "Co hraje za lístky.") { listOf(
-        Radek("Videa", { Kino.prehled(this).let { p -> if (p.isEmpty()) "žádná" else "hraje ${p.count { !it.vypnute }} z ${p.size}" } }, "Prohlédnout, pustit, vypnout, smazat a pořadí", dal = true) { otevri(videa()) },
+        Radek("Videa", { Kino.prehled(this).let { p -> if (p.isEmpty()) "žádná" else "hraje ${p.count { it.hraje }} z ${p.size}" } }, "Prohlédnout, pustit, vypnout, smazat a pořadí", dal = true) { otevri(videa()) },
         Radek("Vlastní videa", { when {
             !Vlastni.povoleno(this) -> "povolit"
             volby.vlastni.isEmpty() -> "nepoužívat"
@@ -225,7 +257,12 @@ class Obrazovka : Activity() {
             Kino.prehled(this).map { x -> Radek(x.jmeno, { x.stav }, if (x.zGitHubu) "" else "Vlastní video ze složky v projektoru", dal = true, video = x.video) { otevri(video(x)) } }
                 .ifEmpty { listOf(Radek("V projektoru zatím žádné video není")) } +
             listOfNotNull(if (smazana.isEmpty()) null else Radek("Vrátit smazaná videa", { smazana.sorted().joinToString() }, "Stáhnou se znovu při příští kontrole") {
-                volby.videaSmazana = emptySet(); kresli(); rekni("Smazaná videa se stáhnou při příští kontrole")
+                // Čeká na rozdělanou kontrolu videí stejně jako mazání, proto bokem.
+                rekni("Vracím smazaná videa…")
+                Thread {
+                    Kino.vratSmazana(applicationContext)
+                    runOnUiThread { if (!isDestroyed) { kresli(); rekni("Smazaná videa se stáhnou při příští kontrole") } }
+                }.start()
             })
     }
 
@@ -477,11 +514,8 @@ class Obrazovka : Activity() {
         addView(obrazek, MATCH_PARENT, MATCH_PARENT)
         addView(popisek, android.widget.FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP or Gravity.START).apply { leftMargin = v.px(22); topMargin = v.px(16) })
         fun ukaz(b: android.graphics.Bitmap?) { obrazek.setImageBitmap(b); popisek.text = if (b == null) "Náhled se nepovedlo načíst" else "Náhled" }
-        if (u in snimky) ukaz(snimky[u])
-        else Thread {
-            val b = Vzhled.snimekVidea(u.path)
-            runOnUiThread { snimky[u] = b; if (!isDestroyed && ukazanyNahled == u) ukaz(b) }
-        }.start()
+        ukazSnimek = ::ukaz
+        if (u in snimky) ukaz(snimky[u]) else chciSnimek(u)
     }
 
     private fun otevri(s: Stranka) { s.misto = 0; cesta += s; rekni(""); kresli() }
@@ -549,6 +583,8 @@ class Obrazovka : Activity() {
     }
 
     private companion object {
+        /** Kolik snímků z videí si nastavení pamatuje. Jeden má necelý megabajt. */
+        const val SNIMKU = 8
         val STRIDANI = listOf(0 to "až dohrají", 10 to "po 10 sekundách", 20 to "po 20 sekundách", 30 to "po 30 sekundách", 60 to "po 1 minutě", 180 to "po 3 minutách", 300 to "po 5 minutách", 600 to "po 10 minutách", 1800 to "po 30 minutách", 3600 to "po hodině")
         val ZHASNOUT = listOf(0 to "nikdy", 10 to "po 10 minutách", 20 to "po 20 minutách", 30 to "po 30 minutách", 60 to "po hodině", 120 to "po 2 hodinách")
         val ZVUK = listOf(0 to "vypnutý", 30 to "potichu", 60 to "středně", 100 to "naplno")

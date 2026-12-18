@@ -127,8 +127,11 @@ class Synchronizace(
     private val sit: Sit,
     private val zdroj: Zdroj = Zdroj(),
     private val volno: () -> Long = { slozka.usableSpace },
-    /** Názvy videí ([Video.popis]), která Fuki z projektoru smazal. Nestahují se a nehrají, i když na GitHubu jsou. */
-    private val vynechat: Set<String> = emptySet(),
+    /**
+     * Názvy videí ([Video.popis]), která Fuki z projektoru smazal. Nestahují se a nehrají, i když na GitHubu jsou.
+     * Čte se až pod zámkem kontroly: kontrola, která na zámek čekala, zatímco Fuki mazal, musí vidět už nový seznam.
+     */
+    private val vynechat: () -> Set<String> = { emptySet() },
 ) {
     data class Vysledek(val zmena: Boolean, val zprava: String, val karty: Map<String, String>? = null, val obdobi: Map<String, String>? = null)
 
@@ -148,7 +151,8 @@ class Synchronizace(
         // null = seznam je poškozený. Pak se za hrající bere každé video v projektoru a seznam se zapíše znovu.
         val ted = try { seznam.hraje().map { it.name } } catch (e: IOException) { null }
         val naGitHubu = Vyber.vyber(soubory, nastaveni, (ted ?: seznam.videa()).map(Video::nazev).toSet())
-        val chci = naGitHubu.filter { Video.popis(it.soubor) !in vynechat }
+        val smazana = vynechat()
+        val chci = naGitHubu.filter { Video.popis(it.soubor) !in smazana }
         val karty = Vyber.karty(nastaveni)
         val obdobi = Vyber.obdobi(nastaveni)
         if (naGitHubu.isEmpty()) return Vysledek(false, "Na GitHubu není žádné video, hraje dál to poslední")
@@ -183,9 +187,11 @@ class Synchronizace(
         /**
          * Vyřadí video [nazev] ([Video.popis]) ze seznamu a uklidí jeho soubor. Počká, až doběhne rozdělaná kontrola:
          * ta by ho jinak do seznamu vrátila. Soubor, který zrovna drží Projectivy, zmizí až při dalším úklidu.
-         * Vrací true, když v seznamu bylo.
+         * [zapis] si pod stejným zámkem poznamená, že je video smazané: dvě mazání se tak nepřepíšou a další kontrola
+         * už zápis uvidí. Vrací true, když v seznamu bylo.
          */
-        fun smaz(slozka: File, nazev: String): Boolean = synchronized(ZAMEK) {
+        fun smaz(slozka: File, nazev: String, zapis: () -> Unit = {}): Boolean = synchronized(ZAMEK) {
+            zapis()
             val s = Seznam(slozka)
             val ted = s.hraje().map { it.name }
             val nove = ted.filter { Video.popis(it) != nazev }
@@ -193,5 +199,8 @@ class Synchronizace(
             s.uklid()
             nove != ted
         }
+
+        /** Změna toho, co je smazané (třeba vrácení všech), pod zámkem kontroly. */
+        fun <T> podZamkem(co: () -> T): T = synchronized(ZAMEK) { co() }
     }
 }
