@@ -27,8 +27,9 @@ Stav 17. 12. 2026, aplikace Fuki Kino 0.42. Rozhoduje Fuki. Kdo něco dokončí 
 ## Rozpracované (čeká na kontrolu a schválení)
 
 - 🟡 **TV: ČT sport a ČT2.** Návrh v issue #24, vzhled v #25 (Fuki vybral variantu C: lístek TV pustí rovnou poslední stanici, OK vysune seznam přes obraz).
-  - 🟡 Etapa 0: **Zkouška TV** v Nastavení → Připojení a systém. Pustí obě stanice a napíše obraz, zvuk, plynulost, ochranu přenosu a co umí plátno. Na projektoru zatím nevyzkoušeno.
-  - ⬜ Etapa 1: lístek TV, dvě stanice, přepínání, návrat. Až podle výsledku zkoušky.
+  - ✅ Etapa 0: **Zkouška TV** v Nastavení → Připojení a systém. Na projektoru 18. 12.: obě stanice 1920 × 1080, 50 snímků, český zvuk, žádný zahozený snímek. Plátno umí jen 60 Hz, takže rychlý pohyb kamery může lehce cukat. ČT2 místo jednoho pořadu vysílala ceduli „pořad nelze přehrát“: některé pořady pouští ČT jen chráněně a Kino je nepřehraje.
+  - 🟡 Etapa 1: **lístek TV.** Pustí rovnou naposledy sledovanou stanici. Šipky nahoru a dolů přepínají, OK vysune seznam stanic přes obraz, Zpět vrací na plochu. Když to nejde, řekne proč a nabídne zkusit znovu nebo jinou stanici. Lístek se na plochu přidá sám, jednou. Na projektoru nevyzkoušeno.
+  - ⬜ Etapa 2: co stanice právě vysílá a co bude následovat, přenosy ČT sport Plus.
   - ⬜ Etapa 2: program a ČT sport Plus.
 - 🟡 **Kino samo po zapnutí projektoru** (Nastavení → Připojení a systém, výchozí vypnuto). Po startu i po probuzení ze spánku, každé zapnutí jednou. Hlavní plochou Androidu zůstává Projectivy. Když se plocha dvakrát za sebou nerozběhne, volba se sama vypne. Nouzový návrat ji vypíná taky. Po probuzení se neotevře přes to, co sis z plochy pustil (film, Xbox); co sis pustil z Projectivy, poznat neumí. Na projektoru nevyzkoušeno: nevíme, jestli Xiaomi zprávu o startu aplikaci pošle a jestli se při spánku plátno opravdu „zhasíná“. Stejně tak nevíme, jestli projektor vydá značku běhu, podle které se pozná restart (jinak se odhaduje z hodin).
 - ✅ **Zvuk videí na pozadí** (verze 0.56, Nastavení → Pozadí). V klidu a u filmů je ticho. Na projektoru nepotvrzeno.

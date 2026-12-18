@@ -189,6 +189,8 @@ class Plocha : Activity() {
         if (isFinishing) return
         otevrena = android.os.SystemClock.uptimeMillis()
         Domu.spusteno = 0
+        // Lístek TV přibude po aktualizaci sám, jednou.
+        Tv.nabidni(this)
         nakresliListky()
         if (strana == 0) ukazOdlozene()
         video.stoji = false

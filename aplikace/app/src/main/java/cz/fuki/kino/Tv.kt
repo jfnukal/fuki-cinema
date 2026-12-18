@@ -8,7 +8,12 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.util.Log
 import androidx.media3.common.util.UnstableApi
 import java.io.IOException
+import androidx.media3.datasource.HttpDataSource
+import java.net.ConnectException
 import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
+import javax.net.ssl.SSLException
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -22,6 +27,32 @@ internal object Tv {
     class Stanice(val id: String, val jmeno: String)
 
     val STANICE = listOf(Stanice("CH_4", "ČT sport"), Stanice("CH_2", "ČT2"))
+
+    /** Lístek na plochu. Otevírá [TvObrazovka]. */
+    val LISTEK = Listek("tv", "", "TV", "televize")
+
+    /** Pořadí stanice podle označení. Neznámé nebo žádné = první stanice. */
+    fun kolikata(id: String) = STANICE.indexOfFirst { it.id == id }.coerceAtLeast(0)
+
+    /**
+     * Lístek TV se na plochu přidá sám, jednou, a pořadí ani jména ostatních lístků nezmění. Kdo ho pak odebere, tomu se
+     * nevrátí. Na plnou plochu se zkusí přidat příště.
+     */
+    fun nabidni(c: Context) {
+        val volby = Volby(c)
+        if (volby.tvZna) return
+        synchronized(Volby.LISTKY) {
+            if (volby.tvZna) return
+            val ted = Spousteni.listky(c)
+            if (ted.none { it.druh == "tv" }) {
+                if (ted.size >= Listek.NEJVYS) return
+                // Před Doma, Aplikace a Nastavení, ty bývají na konci.
+                val kam = ted.indexOfFirst { it.druh == "doma" || it.druh == "vse" || it.druh == "nastaveni" }.let { if (it < 0) ted.size else it }
+                volby.listky = ted.take(kam) + LISTEK + ted.drop(kam)
+            }
+            volby.tvZna = true
+        }
+    }
 
     /** [chranene] = ČT přenos označila jako chráněný (DRM). [hls] false = obyčejný soubor, jen ve zkouškách. */
     class Vysilani(val adresa: String, val chranene: Boolean, val hls: Boolean = true)
@@ -71,6 +102,24 @@ internal object Tv {
             android.util.Log.w("FukiKino", "přehrávač vysílání: $tag $druh")
         }
     })
+
+    /** Na obrazovku jen bezpečný popis. Zpráva výjimky může obsahovat adresu vysílání, proto se nevypisuje. */
+    fun proc(e: Exception): String {
+        val retez = generateSequence<Throwable>(e) { it.cause }.take(8).toList()
+        retez.firstOrNull { it is NejdeException }?.let { return it.message!! }
+        retez.filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()?.let { return "server vysílání odpověděl ${it.responseCode}" }
+        return when {
+            retez.any { it is SSLException } -> "projektor nevěří certifikátu serveru"
+            retez.any { it is UnknownHostException || it is ConnectException || it is SocketTimeoutException } -> "projektor je bez internetu nebo server neodpovídá"
+            e is PlaybackException -> when (e.errorCode) {
+                PlaybackException.ERROR_CODE_DECODER_INIT_FAILED, PlaybackException.ERROR_CODE_DECODING_FAILED, PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES,
+                PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED -> "projektor tenhle obraz nebo zvuk neumí dekódovat (${e.errorCodeName})"
+                else -> "přehrávač hlásí ${e.errorCodeName}"
+            }
+            e is IOException && e.message?.startsWith("Server odpověděl") == true -> "ČT: ${e.message}"
+            else -> e.javaClass.simpleName
+        }
+    }
 
     fun rozbor(odpoved: String): Vysilani {
         val adresy = try { JSONObject(odpoved).optJSONObject("streamUrls") } catch (e: JSONException) { null }

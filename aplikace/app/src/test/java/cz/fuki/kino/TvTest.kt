@@ -9,6 +9,12 @@ class TvTest {
     private fun odpoved(main: String, blok: Boolean = false) = """{"id":402,"streamUrls":{"main":"$main","timeshift":"$main","isBlocked":$blok,"audioTracks":[]},"title":"ČT sport"}"""
     private fun nejde(odpoved: String): String = try { Tv.rozbor(odpoved); fail("mělo to odmítnout: ${odpoved.take(40)}"); "" } catch (e: Tv.NejdeException) { e.message!! }
 
+    @Test fun posledniStanicePodleOznaceni() {
+        assertEquals(0, Tv.kolikata("CH_4")); assertEquals(1, Tv.kolikata("CH_2"))
+        assertEquals("poprvé a po zmizení stanice se začíná první", 0, Tv.kolikata("")); assertEquals(0, Tv.kolikata("CH_99"))
+        assertEquals(Listek("tv", "", "TV", "televize"), Tv.LISTEK)
+    }
+
     @Test fun nechranenyPrenos() {
         val v = Tv.rozbor(odpoved(adresa))
         assertEquals(adresa, v.adresa); assertFalse(v.chranene); assertTrue(v.hls)

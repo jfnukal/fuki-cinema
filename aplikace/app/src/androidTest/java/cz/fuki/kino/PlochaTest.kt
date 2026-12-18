@@ -60,6 +60,8 @@ class PlochaTest {
         File(c.filesDir, "kalendar.ics").delete()
         // Ostatní zkoušky nesmějí záležet na tom, jestli je prosinec a jestli se projektor právě zapnul.
         Volby(c).vanoce = false
+        // Lístek TV přidává plocha sama. Ostatní zkoušky počítají s lístky, jaké byly před ním.
+        Volby(c).tvZna = true
         Volby(c).rady = Rada.VYCHOZI
         Plex.zapomen()
         Vanoce.dnes = { Calendar.getInstance() }
@@ -287,6 +289,21 @@ class PlochaTest {
         assertTrue("starý časovač doběhl a nový pokus pořád čeká: kdyby plocha teď spadla, pojistka to započítá", pamet.getBoolean("ceka", false))
         cekej("vlastní časovač pokusu ho potvrdí") { !pamet.getBoolean("ceka", true) }
         na { p.finish() }
+    }
+
+    /** Po aktualizaci přibude lístek TV sám, jakmile se plocha otevře. Podruhé už ne. */
+    @Test fun listekTvPribudeSPlochou() {
+        videa()
+        Volby(c).tvZna = false
+        val p = otevri()
+        cekej("lístek TV je na ploše") { Spousteni.listky(c).count { it.druh == "tv" } == 1 }
+        assertEquals(listOf("Plex", "Xbox", "TV", "Aplikace", "Nastavení"), Spousteni.listky(c).map { it.jmeno }.filter { it != "YouTube" })
+        na { p.finish() }
+        Volby(c).listky = Spousteni.listky(c).filter { it.druh != "tv" }
+        val d = otevri()
+        SystemClock.sleep(500)
+        assertTrue("odebraný se nevrátil", Spousteni.listky(c).none { it.druh == "tv" })
+        na { d.finish() }
     }
 
     @Test fun uvodJednouZaZapnuti() {
