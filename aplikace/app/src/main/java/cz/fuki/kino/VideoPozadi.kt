@@ -82,6 +82,8 @@ class VideoPozadi(c: Context) : FrameLayout(c), SurfaceHolder.Callback {
         videa = v; vadnych = 0
         // Video k lístku patřilo ke starému seznamu. Jestli ještě existuje, plocha ho při výběru lístku nahlásí znovu.
         scena = null
+        // Rozehraná ukázka z nastavení dohraje, i když ve střídání není. Nový seznam si pak vezme [poUkazce].
+        if (ukazka != null) return
         pust(v.firstOrNull { it == hrajeUri } ?: v.firstOrNull { jmeno(it) == jmeno(hrajeUri) } ?: v.firstOrNull())
     }
 

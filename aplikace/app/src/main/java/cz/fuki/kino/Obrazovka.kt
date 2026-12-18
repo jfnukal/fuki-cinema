@@ -496,6 +496,8 @@ class Obrazovka : Activity() {
         nahled.visibility = if (p == null) View.GONE else View.VISIBLE
         if (p == ukazanyNahled) return
         ukazanyNahled = p
+        // Snímek, který čekal pro opuštěný řádek, už nikdo neuvidí. Rozečtený doběhne a uloží se.
+        snimekCeka = null
         nahled.removeAllViews()
         // Video má poměr stran plátna, kus plochy je nižší.
         nahled.layoutParams = nahled.layoutParams.apply { height = v.px(if (p is Uri) 338 else 250) }
