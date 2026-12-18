@@ -70,3 +70,50 @@ test('lístek TV jde přidat jednou a telefon ví, co otevírá', async () => {
   assert.equal(s.js('co(L[3])'), 'Živě ČT sport a ČT2')
   assert.ok(!s.nabidka().includes('tv||Televize'), 'podruhé se nenabízí')
 })
+
+test('lístku pro HDMI jde v telefonu změnit vstup a zůstane mu jméno i obrázek', async () => {
+  const s = stranka({ ...stav(1), listky: [{ druh: 'hdmi', cil: '3', jmeno: 'Xbox', obrazek: 'xbox' }, { druh: 'hdmi', cil: '2', jmeno: 'HDMI 2', obrazek: 'hdmi2' }, listek(1)] })
+  await pockej()
+  const vyber = (i) => s.el('listky').deti[i].deti.at(-1)
+  assert.deepEqual(vyber(0).deti.map((o) => o.value), ['1', '2', '3', '4'])
+  assert.equal(vyber(0).value, '3', 'ukazuje vstup, na který lístek přepíná teď')
+  vyber(0).value = '1'; vyber(0).onchange()
+  assert.deepEqual(JSON.parse(s.js('JSON.stringify(L[0])')), { druh: 'hdmi', cil: '1', jmeno: 'Xbox', obrazek: 'xbox' })
+  assert.equal(vyber(0).value, '1', 'po překreslení ukazuje nový vstup')
+  // Lístek pojmenovaný podle vstupu se přejmenuje s ním a vezme si jeho obrázek. Čtvrtý vstup obrázek nemá.
+  vyber(1).value = '3'; vyber(1).onchange()
+  assert.deepEqual(JSON.parse(s.js('JSON.stringify(L[1])')), { druh: 'hdmi', cil: '3', jmeno: 'HDMI 3', obrazek: 'hdmi3' })
+  vyber(1).value = '4'; vyber(1).onchange()
+  assert.deepEqual(JSON.parse(s.js('JSON.stringify(L[1])')), { druh: 'hdmi', cil: '4', jmeno: 'HDMI 4', obrazek: '' })
+  // Lístek aplikace výběr vstupu nemá, zůstal mu popis.
+  assert.equal(vyber(2).onchange, undefined)
+  assert.equal(s.js('L.length'), 3)
+})
+
+// Kontrola GPT u #39: Xbox na HDMI 3 šel v telefonu přepnout na jedničku, kterou už měl jiný lístek, a uložily se oba.
+test('vstup HDMI, který už má jiný lístek, v telefonu vybrat ani přidat nejde', async () => {
+  const s = stranka({ ...stav(1), listky: [{ druh: 'hdmi', cil: '3', jmeno: 'Xbox', obrazek: 'xbox' }, { druh: 'hdmi', cil: '1', jmeno: 'HDMI 1', obrazek: 'hdmi1' }] })
+  await pockej()
+  const vyber = (i) => s.el('listky').deti[i].deti.at(-1)
+  const vypnute = (i) => vyber(i).deti.filter((o) => o.disabled).map((o) => o.value)
+  const L = () => JSON.parse(s.js('JSON.stringify(L)'))
+  assert.deepEqual(vypnute(0), ['1'], 'Xbox jedničku nenabízí')
+  assert.deepEqual(vypnute(1), ['3'], 'a lístek HDMI 1 nenabízí trojku')
+  assert.match(vyber(0).deti[0].text, /má jiný lístek/)
+  // Ani násilím: výběr se vrátí a nic se nezmění.
+  vyber(0).value = '1'; vyber(0).onchange()
+  assert.deepEqual(L().map((l) => l.cil), ['3', '1'])
+  assert.equal(vyber(0).value, '3')
+  assert.match(s.el('zprava').textContent, /HDMI 1 už má jiný lístek/)
+  // Přidat jde jen volný vstup.
+  assert.deepEqual(s.nabidka().filter((v) => v.startsWith('hdmi|')), ['hdmi|2|HDMI 2'])
+  s.vyber('hdmi|1|HDMI 1')
+  assert.equal(L().length, 2, 'druhý lístek pro jedničku se nepřidal')
+  // Po uvolnění jedničky na ni Xbox smí a zůstane mu jméno i obrázek.
+  s.js('L.splice(1,1);kresli()')
+  assert.deepEqual(vypnute(0), [])
+  vyber(0).value = '1'; vyber(0).onchange()
+  assert.deepEqual(L(), [{ druh: 'hdmi', cil: '1', jmeno: 'Xbox', obrazek: 'xbox' }])
+  assert.equal(s.el('zprava').textContent, '')
+  assert.deepEqual(s.nabidka().filter((v) => v.startsWith('hdmi|')), ['hdmi|2|HDMI 2', 'hdmi|3|HDMI 3'])
+})

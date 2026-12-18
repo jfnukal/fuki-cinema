@@ -14,6 +14,16 @@ data class Listek(val druh: String, val cil: String, val jmeno: String, val obra
         private val DRUHY = setOf("app", "hdmi", "vse", "nastaveni", "doma", "tv")
         const val NEJVYS = 12
 
+        /**
+         * Vstup HDMI, na který by po uložení mířilo víc lístků než dosud, nebo null. Dva lístky na jednom vstupu,
+         * které už na ploše jsou, zůstat smějí: odmítá se jen nová dvojice, ne starý stav.
+         */
+        fun novaDvojice(stare: List<Listek>, nove: List<Listek>): String? {
+            fun pocty(l: List<Listek>) = l.filter { it.druh == "hdmi" }.groupingBy { it.cil }.eachCount()
+            val bylo = pocty(stare)
+            return pocty(nove).entries.firstOrNull { it.value > maxOf(1, bylo[it.key] ?: 0) }?.key
+        }
+
         /** Nesmyslný lístek se přeskočí, ostatní zůstanou. */
         fun seznam(p: JSONArray): List<Listek> = (0 until p.length()).mapNotNull { i ->
             val o = p.optJSONObject(i) ?: return@mapNotNull null

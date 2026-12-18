@@ -22,9 +22,12 @@ import android.widget.TextView
  * OK otevře podrobnosti, Zpět vrací o krok. Nezávisí na ploše, je to záchranná cesta k aktualizaci.
  */
 class Obrazovka : Activity() {
+    /** Kolik vstupů HDMI se nabízí. Projektor jich má míň, čtvrtý tu je pro jistotu jako u přidávání lístku. */
+    private val VSTUPU = 4
+
     /** [zmen] dostane −1 nebo +1 od šipek. [dal] = řádek otevírá další obrazovku. */
     private class Radek(val popis: String, val hodnota: () -> String = { "" }, val podpis: String = "", val zmen: ((Int) -> Unit)? = null, val dal: Boolean = false, val ok: () -> Unit = {})
-    private class Stranka(val nadpis: String, val co: String, val radky: () -> List<Radek>) { var misto = 0 }
+    private class Stranka(var nadpis: String, var co: String, val radky: () -> List<Radek>) { var misto = 0 }
 
     private lateinit var v: Vzhled
     private lateinit var volby: Volby
@@ -129,11 +132,27 @@ class Obrazovka : Activity() {
             })
     }
 
-    private val listky = Poradi("Lístky na ploše", "Jméno lístku změníš v telefonu.", { Spousteni.listky(this) }, { f -> synchronized(Volby.LISTKY) { f(Spousteni.listky(this))?.let { volby.listky = it; true } ?: false } }, { it.jmeno }, {
+    private val listky = Poradi("Lístky na ploše", "Vstup HDMI změníš přímo u lístku, jméno v telefonu.", { Spousteni.listky(this) }, { f -> synchronized(Volby.LISTKY) { f(Spousteni.listky(this))?.let { volby.listky = it; true } ?: false } }, { it.jmeno }, {
         when (it.druh) { "hdmi" -> "vstup HDMI ${it.cil}"; "vse" -> "všechny aplikace"; "nastaveni" -> "tohle nastavení"; "doma" -> "vzkazy, nákup a myčka"; "tv" -> "živě ČT sport a ČT2"; else -> if (aplikace.any { a -> a.balicek == it.cil }) "aplikace" else "v projektoru není" }
-    }, { if (it.druh == "nastaveni") "Nastavení pak otevřeš jen z Projectivy jako aplikaci Fuki Kino." else "" }) { listOfNotNull(
+    }, { if (it.druh == "nastaveni") "Nastavení pak otevřeš jen z Projectivy jako aplikaci Fuki Kino." else "" },
+        { l -> if (l.druh == "hdmi") listOf(Uprava<Listek>("Vstup", { "HDMI ${it.cil}" }, "Na který vstup projektoru lístek přepne", "Jiný volný vstup není, ostatní už svůj lístek mají", { if (it.jmeno == "HDMI ${it.cil}") "Lístek teď přepíná na HDMI ${it.cil}" else "${it.jmeno} teď přepíná na HDMI ${it.cil}" }, ::dalsiVstup)) else emptyList() }) { listOfNotNull(
         if (Spousteni.listky(this).size < Listek.NEJVYS) Radek("Přidat lístek", dal = true) { otevri(dalsiListek()) } else null,
         Radek("Vrátit výchozí lístky", dal = true) { otevri(potvrd("Výchozí lístky", "Vrátí se Plex, YouTube, Xbox, Aplikace a Nastavení. Tvoje pořadí a jména se zahodí.", "Vrátit") { synchronized(Volby.LISTKY) { volby.listky = emptyList() }; zpet() }) })
+    }
+
+    /**
+     * Lístek pro HDMI přepne na další vstup, který ještě svůj lístek nemá. Jméno a obrázek zůstávají (Xbox je pořád
+     * Xbox), jen lístek pojmenovaný podle vstupu se přejmenuje s ním. Null = jiný volný vstup není.
+     */
+    private fun dalsiVstup(o: Int, ted: List<Listek>, k: Int): Listek? {
+        val l = ted[k]
+        val obsazene = ted.filterIndexed { n, x -> n != k && x.druh == "hdmi" }.map { it.cil }.toSet()
+        var c = l.cil.toIntOrNull() ?: 1
+        repeat(VSTUPU - 1) {
+            c = (c - 1 + o + VSTUPU) % VSTUPU + 1
+            if ("$c" !in obsazene) return if (l.jmeno == "HDMI ${l.cil}") Spousteni.novy(this, "hdmi", "$c", "HDMI $c") else l.copy(cil = "$c")
+        }
+        return null
     }
 
     /**
@@ -151,7 +170,7 @@ class Obrazovka : Activity() {
 
     private fun dalsiListek() = Stranka("Přidat lístek", "Přidá se na konec, pořadí pak změníš.") {
         val je = Spousteni.listky(this).map { it.druh to it.cil }
-        ((1..4).map { Spousteni.novy(this, "hdmi", "$it", "HDMI $it") } + Spousteni.novy(this, "vse", "", "Aplikace") + Spousteni.novy(this, "nastaveni", "", "Nastavení") + Tv.LISTEK + listOfNotNull(Doma.LISTEK.takeIf { Doma.pripojeno(this) }) + aplikace.map { Spousteni.novy(this, "app", it.balicek, it.jmeno) })
+        ((1..VSTUPU).map { Spousteni.novy(this, "hdmi", "$it", "HDMI $it") } + Spousteni.novy(this, "vse", "", "Aplikace") + Spousteni.novy(this, "nastaveni", "", "Nastavení") + Tv.LISTEK + listOfNotNull(Doma.LISTEK.takeIf { Doma.pripojeno(this) }) + aplikace.map { Spousteni.novy(this, "app", it.balicek, it.jmeno) })
             .filter { it.druh to it.cil !in je && it.jmeno.isNotEmpty() }
             .map { l -> Radek(l.jmeno, { when (l.druh) { "hdmi" -> "vstup"; "vse" -> "všechny aplikace"; "nastaveni" -> "tohle nastavení"; "doma" -> "vzkazy, nákup a myčka z domácího panelu"; "tv" -> "živě ČT sport a ČT2"; else -> "" } }) { pridejListek(l).let { proc -> zpet(); rekni(proc) } } }
             .ifEmpty { listOf(Radek("Všechno už na ploše je") { zpet() }) }
@@ -213,6 +232,12 @@ class Obrazovka : Activity() {
 
     private fun naTelefon() = startActivity(Intent(this, PresTelefon::class.java))
 
+    /**
+     * Vlastnost položky seznamu, která jde měnit šipkami vlevo a vpravo. [dalsi] dostane směr, seznam, jaký je právě
+     * teď, a místo položky v něm. Vrátí změněnou položku, nebo null = změnit nejde ([nejde] řekne proč).
+     */
+    private class Uprava<T>(val popis: String, val hodnota: (T) -> String, val podpis: String, val nejde: String, val hotovo: (T) -> String, val dalsi: (Int, List<T>, Int) -> T?)
+
     private fun potvrd(nadpis: String, co: String, ano: String, akce: () -> Unit) = Stranka(nadpis, co) { listOf(Radek("Nechat být") { zpet() }, Radek(ano) { zpet(); akce() }) }
 
     /**
@@ -223,7 +248,7 @@ class Obrazovka : Activity() {
      * dělá volající v jednom kroku. Vrací true, když se zapsalo.
      */
     private inner class Poradi<T>(nadpis: String, co: String, private val cti: () -> List<T>, private val zmen: ((List<T>) -> List<T>?) -> Boolean, private val jmeno: (T) -> String,
-        private val popis: (T) -> String, private val varovani: (T) -> String = { "" }, private val dalsi: () -> List<Radek>) {
+        private val popis: (T) -> String, private val varovani: (T) -> String = { "" }, private val upravy: (T) -> List<Uprava<T>> = { emptyList() }, private val dalsi: () -> List<Radek>) {
         private val zmenilSe = "Seznam se mezitím změnil, zkus to znovu"
         private var prac: MutableList<T>? = null
         /** Seznam ve chvíli, kdy přesun začal. Uloží se jen přes něj. */
@@ -248,19 +273,39 @@ class Obrazovka : Activity() {
             else -> null
         }
 
-        private fun akce(i: Int, x: T, videl: List<T>) = Stranka(jmeno(x), popis(x)) { listOf(
-            Radek("Přesunout") {
-                val ted = cti()
-                val k = kde(ted, videl, i, x)
-                zpet()
-                if (k == null) rekni(zmenilSe)
-                else { puvodni = ted; prac = ted.toMutableList(); odkud = k; tady.misto = k; presun = this; rekni("Šipkami nahoru a dolů přesouvej, OK položí, Zpět vrátí."); kresli() }
-            },
-            Radek("Odebrat", podpis = varovani(x)) {
-                var posledni = false
-                val ok = zmen { ted -> kde(ted, videl, i, x)?.let { k -> if (ted.size < 2) { posledni = true; null } else ted.filterIndexed { n, _ -> n != k } } }
-                if (posledni) rekni("Aspoň jedna položka musí zůstat") else { zpet(); rekni(if (ok) "${jmeno(x)}: odebráno" else zmenilSe) }
-            }) }
+        /**
+         * Co s položkou. Úprava (třeba jiný vstup HDMI) položku změní a nabídka zůstane otevřená: [i], [x] a [videl]
+         * se proto drží aktuální, ať Přesunout a Odebrat potom míří na tu změněnou.
+         */
+        private fun akce(i0: Int, x0: T, videl0: List<T>): Stranka {
+            var i = i0; var x = x0; var videl = videl0
+            lateinit var s: Stranka
+            s = Stranka(jmeno(x), popis(x)) { listOf(
+                Radek("Přesunout") {
+                    val ted = cti()
+                    val k = kde(ted, videl, i, x)
+                    zpet()
+                    if (k == null) rekni(zmenilSe)
+                    else { puvodni = ted; prac = ted.toMutableList(); odkud = k; tady.misto = k; presun = this; rekni("Šipkami nahoru a dolů přesouvej, OK položí, Zpět vrátí."); kresli() }
+                },
+                Radek("Odebrat", podpis = varovani(x)) {
+                    var posledni = false
+                    val ok = zmen { ted -> kde(ted, videl, i, x)?.let { k -> if (ted.size < 2) { posledni = true; null } else ted.filterIndexed { n, _ -> n != k } } }
+                    if (posledni) rekni("Aspoň jedna položka musí zůstat") else { zpet(); rekni(if (ok) "${jmeno(x)}: odebráno" else zmenilSe) }
+                }) + upravy(x).map { u ->
+                    val zmena: (Int) -> Unit = { o ->
+                        var nasel = false
+                        var po: List<T>? = null
+                        var kam = 0
+                        zmen { ted -> kde(ted, videl, i, x)?.let { k -> nasel = true; u.dalsi(o, ted, k)?.let { nova -> ted.toMutableList().also { it[k] = nova; po = it; kam = k } } } }
+                        val p = po
+                        if (p == null) rekni(if (nasel) u.nejde else zmenilSe)
+                        else { videl = p; i = kam; x = p[kam]; s.nadpis = jmeno(x); s.co = popis(x); kresli(); rekni(u.hotovo(x)) }
+                    }
+                    Radek(u.popis, { "‹  ${u.hodnota(x)}  ›" }, u.podpis, zmen = zmena) { zmena(1) }
+                } }
+            return s
+        }
 
         fun klavesa(k: Int) {
             val p = prac ?: return

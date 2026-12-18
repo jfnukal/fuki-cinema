@@ -156,6 +156,19 @@ class PlochaDataTest {
         assertEquals(emptyList<Plex.Knihovna>(), Plex.prectiKnihovny(JSONObject("""{"MediaContainer":{}}""")))
     }
 
+    /** Kontrola GPT u #39: telefon uměl poslat dva lístky na stejný vstup HDMI, ovladač ho přitom přeskočí. */
+    @Test fun novaDvojiceNaJednomVstupuHdmi() {
+        val xbox = Listek("hdmi", "3", "Xbox", "xbox"); val jedna = Listek("hdmi", "1", "HDMI 1", "hdmi1"); val plex = Listek("app", "com.plexapp.android", "Plex", "plex")
+        assertNull("každý vstup jednou", Listek.novaDvojice(listOf(xbox, jedna), listOf(jedna, xbox, plex)))
+        assertEquals("Xbox přepnutý na obsazenou jedničku", "1", Listek.novaDvojice(listOf(xbox, jedna), listOf(xbox.copy(cil = "1"), jedna)))
+        assertEquals("druhý lístek pro tentýž vstup", "3", Listek.novaDvojice(listOf(xbox), listOf(xbox, Listek("hdmi", "3", "HDMI 3", "hdmi3"))))
+        assertNull("po uvolnění jedničky na ni Xbox smí", Listek.novaDvojice(listOf(xbox, jedna), listOf(xbox.copy(cil = "1"))))
+        // Dvojice, která na ploše už je, se neodmítá: jinak by nešlo uložit nic jiného. Třetí lístek na tentýž vstup už ne.
+        assertNull(Listek.novaDvojice(listOf(jedna, jedna), listOf(jedna, plex, jedna)))
+        assertEquals("1", Listek.novaDvojice(listOf(jedna, jedna), listOf(jedna, jedna, jedna)))
+        assertNull("stejný balíček aplikace dvakrát se netýká vstupů", Listek.novaDvojice(emptyList(), listOf(plex, plex)))
+    }
+
     @Test fun nesmyslnyListekSePreskoci() {
         val l = Listek.seznam(JSONArray("""[{"druh":"hdmi","cil":"9","jmeno":"x"},{"druh":"smaz","jmeno":"y"},{"druh":"app","cil":"a.b","jmeno":" "},5,{"druh":"hdmi","cil":"3","jmeno":"Xbox","obrazek":"xbox"}]"""))
         assertEquals(listOf(Listek("hdmi", "3", "Xbox", "xbox")), l)

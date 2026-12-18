@@ -757,6 +757,10 @@ class PlochaTest {
         assertEquals("co stránka neposlala, zůstává", "plexovy-klic", Volby(c).plexKlic)
         for (spatne in listOf("""{"kalendar":"http://nezabezpecene.example"}""", """{"listky":[]}""", """{"listky":[${(1..13).joinToString(",") { """{"druh":"app","cil":"cz.priklad.a$it","jmeno":"A$it"}""" }}]}""", """{"rady":[]}""", """{"cidlo":"http://x"}""", """{"mesto":"x","poloha":"nesmysl"}""")) assertTrue(spatne, p.zeptej("""{"co":"uloz","data":$spatne}""").has("chyba"))
         assertEquals("třináct lístků se odmítlo celé, nic se neořízlo", "Xbox Dětský", Volby(c).listky.single().jmeno)
+        // Dva lístky na jeden vstup HDMI telefon neuloží a řekne proč. Žádný lístek se potichu neodebere.
+        val dvojice = p.zeptej("""{"co":"uloz","data":{"listky":[{"druh":"hdmi","cil":"1","jmeno":"Xbox Dětský","obrazek":"xbox"},{"druh":"hdmi","cil":"1","jmeno":"HDMI 1","obrazek":"hdmi1"}]}}""")
+        assertTrue("$dvojice", "Vstup HDMI 1 už má jiný lístek" in dvojice.optString("chyba"))
+        assertEquals(Listek("hdmi", "3", "Xbox Dětský", "xbox"), Volby(c).listky.single())
         assertEquals(413, http(p.adresa, "x".repeat(70_000)).first)
         assertEquals(1, ulozeno.get())
         // Plná plocha, jeden lístek pryč, místo něj Doma: uloží se všech dvanáct a Doma se už sám nenabízí.
@@ -947,6 +951,60 @@ class PlochaTest {
         assertEquals("Přesunout", vyber(o)); klavesa(OK)
         rika("Seznam se mezitím změnil"); assertTrue("přesun ani nezačal: ${vyber(o)}", na { texty(o.window.decorView) }.none { "přesouváš" in it })
         assertEquals(listOf(hdmi, hdmi, aplikace), Spousteni.listky(c))
+        na { o.finish() }
+    }
+
+    /**
+     * Fuki 18. 12.: lístek Xbox měl napevno HDMI 3 a jeho Xbox je na HDMI 1. Vstup jde teď změnit přímo u lístku,
+     * šipkami vlevo a vpravo. Jméno a obrázek lístku zůstávají.
+     */
+    @Test fun vstupHdmiJdeZmenitUListku() {
+        val v = Volby(c)
+        val xbox = Listek("hdmi", "3", "Xbox", "xbox"); val aplikace = Listek("vse", "", "Aplikace", "aplikace"); val dvojka = Listek("hdmi", "2", "HDMI 2", "hdmi2")
+        v.listky = listOf(xbox, aplikace, dvojka); v.domaZna = true; v.tvZna = true
+        val o = spust(Obrazovka::class.java)
+        fun naRadek(zacatek: String) = naRadek(o, zacatek)
+        fun rika(co: String) = assertTrue("čekám „$co“ v ${na { texty(o.window.decorView) }}", na { texty(o.window.decorView) }.any { co in it })
+        val VPRAVO = KeyEvent.KEYCODE_DPAD_RIGHT; val VLEVO = KeyEvent.KEYCODE_DPAD_LEFT
+        naRadek("Lístky na ploše"); klavesa(OK)
+        naRadek("1.  Xbox"); klavesa(OK)
+        assertEquals("Přesunout a Odebrat zůstaly první", "Přesunout", vyber(o))
+        naRadek("Vstup"); assertEquals("Vstup: HDMI 3", vyber(o)); rika("vstup HDMI 3")
+        klavesa(VPRAVO)
+        assertEquals(Listek("hdmi", "4", "Xbox", "xbox"), Spousteni.listky(c)[0]); assertEquals("Vstup: HDMI 4", vyber(o))
+        klavesa(VPRAVO)
+        assertEquals("za čtvrtým je první, jméno a obrázek zůstaly", listOf(Listek("hdmi", "1", "Xbox", "xbox"), aplikace, dvojka), Spousteni.listky(c))
+        assertEquals("výběr zůstal na řádku Vstup", "Vstup: HDMI 1", vyber(o)); rika("Xbox teď přepíná na HDMI 1"); rika("vstup HDMI 1")
+        // Vstup, který už má jiný lístek, se přeskočí: z jedničky doprava je trojka, ne dvojka.
+        klavesa(VPRAVO)
+        assertEquals("3", Spousteni.listky(c)[0].cil)
+        klavesa(VLEVO)
+        assertEquals("1", Spousteni.listky(c)[0].cil)
+        // OK na řádku dělá totéž co šipka vpravo.
+        klavesa(OK); assertEquals("3", Spousteni.listky(c)[0].cil); klavesa(VLEVO)
+        // Lístek po změně jde dál přesunout a odebrat: nabídka ví, že je to pořád on.
+        naRadek("Odebrat"); klavesa(OK)
+        assertEquals(listOf(aplikace, dvojka), Spousteni.listky(c)); rika("Xbox: odebráno")
+
+        // Lístek pojmenovaný podle vstupu se přejmenuje s ním a vezme si jeho obrázek.
+        naRadek("2.  HDMI 2"); klavesa(OK); naRadek("Vstup"); klavesa(VPRAVO)
+        assertEquals(listOf(aplikace, Listek("hdmi", "3", "HDMI 3", "hdmi3")), Spousteni.listky(c)); rika("Lístek teď přepíná na HDMI 3")
+        klavesa(ZPET)
+        naRadek("2.  HDMI 3")
+
+        // Všechny vstupy mají svůj lístek: není kam přepnout a nic se nezmění.
+        val vsechny = (1..4).map { Listek("hdmi", "$it", if (it == 1) "Xbox" else "HDMI $it", if (it == 1) "xbox" else "") }
+        v.listky = vsechny
+        klavesa(ZPET); naRadek("Lístky na ploše"); klavesa(OK)
+        naRadek("1.  Xbox"); klavesa(OK); naRadek("Vstup"); klavesa(VPRAVO)
+        assertEquals(vsechny, Spousteni.listky(c)); rika("Jiný volný vstup není")
+        // Seznam se mezitím změnil a lístek v něm není: nic se nepřepíše.
+        v.listky = listOf(aplikace, dvojka)
+        klavesa(VPRAVO)
+        assertEquals(listOf(aplikace, dvojka), Spousteni.listky(c)); rika("Seznam se mezitím změnil")
+        // Jiný lístek než HDMI řádek Vstup nemá.
+        klavesa(ZPET); naRadek("1.  Aplikace"); klavesa(OK)
+        assertEquals("Přesunout", vyber(o)); assertTrue("řádek Vstup tu není", na { texty(o.window.decorView) }.none { it == "Vstup" })
         na { o.finish() }
     }
 
