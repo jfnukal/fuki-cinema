@@ -149,6 +149,16 @@ class TvObrazovkaTest {
         cekej("Zpět z karty vrátí na plochu") { a.isDestroyed }
     }
 
+    /** Fuki 18. 12.: po spuštění byl obraz dlouho v nejhorší kvalitě. Přehrávač teď začíná s odhadem, na který stačí 1080p. */
+    @Test fun zacinaNejlepsiKvalitou() {
+        val m = Tv.meric(c)
+        assertEquals(Tv.ODHAD_RYCHLOSTI, m.bitrateEstimate)
+        // Vysílání ČT má v plné kvalitě asi 6,5 Mb/s a přehrávač si bere stopu do 70 % odhadu.
+        assertTrue(Tv.ODHAD_RYCHLOSTI * 0.7 > 6_500_000 * 1.5)
+        val a = otevri()
+        cekej("s vlastním měřičem přehrávač hraje") { hraje(a, 0) }
+    }
+
     /** Přehrávač spadne: jednou se zeptá ČT znovu sám, podruhé hned po sobě už ne. */
     @Test fun poPaduPrehravaceSeJednouZkusiSamo() {
         odpoved = { Tv.Vysilani(Uri.fromFile(File(c.cacheDir, "tohle-neexistuje.mp4")).toString(), chranene = false, hls = false) }
