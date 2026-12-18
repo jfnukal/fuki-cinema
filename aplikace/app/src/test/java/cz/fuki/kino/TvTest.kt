@@ -125,9 +125,23 @@ class TvTest {
     @Test fun nabidkaStanic() {
         fun plus(id: String) = Tv.Radek(Tv.Stanice(id, "ČT sport Plus", true), Tv.Porad("Přenos $id", 0, 0), null)
         val sport = Tv.Radek(Tv.STANICE[0], Tv.Porad("Lyžování", 0, 0), null)
-        assertEquals("bez programu jen pevné stanice", listOf("CH_4", "CH_2"), Tv.nabidka(emptyList(), null).map { it.id })
-        assertEquals(listOf("CH_4", "CH_2", "CH_29", "CH_27"), Tv.nabidka(listOf(plus("CH_29"), sport, plus("CH_27")), null).map { it.id })
-        assertEquals("naladěný přenos zůstane, i když z programu zmizel", listOf("CH_4", "CH_2", "CH_27", "CH_29"), Tv.nabidka(listOf(plus("CH_27")), Tv.Stanice("CH_29", "ČT sport Plus", true)).map { it.id })
-        assertEquals("pevná stanice se nezdvojí, ani kdyby ji ČT označila za přenos Plus", listOf("CH_4", "CH_2"), Tv.nabidka(listOf(plus("CH_4")), Tv.STANICE[1]).map { it.id })
+        val pevne = listOf("CH_4", "CH_2", "CH_1", "CH_24", "CH_5", "CH_6")
+        assertEquals("bez programu jen pevné stanice, sportovní první", pevne, Tv.nabidka(emptyList(), null).map { it.id })
+        assertEquals(pevne + listOf("CH_29", "CH_27"), Tv.nabidka(listOf(plus("CH_29"), sport, plus("CH_27")), null).map { it.id })
+        assertEquals("naladěný přenos zůstane, i když z programu zmizel", pevne + listOf("CH_27", "CH_29"), Tv.nabidka(listOf(plus("CH_27")), Tv.Stanice("CH_29", "ČT sport Plus", true)).map { it.id })
+        assertEquals("pevná stanice se nezdvojí, ani kdyby ji ČT označila za přenos Plus", pevne, Tv.nabidka(listOf(plus("CH_4")), Tv.STANICE[1]).map { it.id })
+        // Přenosy stejného jména jsou u sebe, i když je ČT pošle na přeskáčku.
+        fun jiny(id: String) = Tv.Radek(Tv.Stanice(id, "ČT24 Plus", true), Tv.Porad("Tiskovka", 0, 0), null)
+        assertEquals(pevne + listOf("CH_29", "CH_27", "CH_40"), Tv.nabidka(listOf(plus("CH_29"), jiny("CH_40"), plus("CH_27")), null).map { it.id })
+    }
+
+    @Test fun kteraStaniceTedNevysila() {
+        val art = Tv.VSECHNY.first { it.id == "CH_6" }
+        val sport = Tv.Radek(Tv.STANICE[0], Tv.Porad("Lyžování", 0, 0), null)
+        assertFalse("bez programu se netvrdí nic", Tv.nevysila(emptyMap(), art))
+        assertTrue(Tv.nevysila(mapOf("CH_4" to sport), art)); assertFalse(Tv.nevysila(mapOf("CH_4" to sport), Tv.STANICE[0]))
+        assertFalse("přenos, který skončil naladěný, se takhle neoznačuje", Tv.nevysila(mapOf("CH_4" to sport), Tv.Stanice("CH_29", "ČT sport Plus", true)))
+        assertEquals(listOf("CH_4" to "ČT sport", "CH_2" to "ČT2", "CH_1" to "ČT1", "CH_24" to "ČT24", "CH_5" to "ČT :D", "CH_6" to "ČT art"), Tv.VSECHNY.map { it.id to it.jmeno })
+        assertEquals("naposledy sledovaná se najde i mezi novými", 5, Tv.kolikata("CH_6"))
     }
 }

@@ -27,13 +27,17 @@ internal object Tv {
     /** [plus] = souběžný přenos ČT sport Plus. Ten existuje, jen dokud běží, a pozná se podle pořadu, ne podle jména stanice. */
     class Stanice(val id: String, val jmeno: String, val plus: Boolean = false)
 
+    /** Dvě stanice, kvůli kterým Televize vznikla. Jsou v seznamu první a měří je Zkouška TV. */
     val STANICE = listOf(Stanice("CH_4", "ČT sport"), Stanice("CH_2", "ČT2"))
+
+    /** Všechno, co Televize nabízí. Označení jsou stejná jako v doplňku iVysílání pro Kodi. ČT :D a ČT art nevysílají celý den. */
+    val VSECHNY = STANICE + listOf(Stanice("CH_1", "ČT1"), Stanice("CH_24", "ČT24"), Stanice("CH_5", "ČT :D"), Stanice("CH_6", "ČT art"))
 
     /** Lístek na plochu. Otevírá [TvObrazovka]. Jméno Televize má svůj hotový obrázek, jiné jméno by dostalo lístek bez něj. */
     val LISTEK = Listek("tv", "", "Televize", "televize")
 
     /** Pořadí stanice podle označení. Neznámé nebo žádné = první stanice. */
-    fun kolikata(id: String) = STANICE.indexOfFirst { it.id == id }.coerceAtLeast(0)
+    fun kolikata(id: String) = VSECHNY.indexOfFirst { it.id == id }.coerceAtLeast(0)
 
     /**
      * Lístek TV se na plochu přidá sám, jednou, a pořadí ani jména ostatních lístků nezmění. Kdo ho pak odebere, tomu se
@@ -174,7 +178,7 @@ internal object Tv {
             val ted = o.optJSONObject("current") ?: return@mapNotNull null
             val id = ted.optString("encoder").takeIf { OZNACENI.matches(it) } ?: return@mapNotNull null
             val plus = ted.optBoolean("isExtra")
-            val jmeno = STANICE.firstOrNull { it.id == id }?.jmeno ?: ted.optJSONObject("channelSettings")?.optString("channelName").orEmpty().trim().take(24).ifEmpty { if (plus) "ČT sport Plus" else return@mapNotNull null }
+            val jmeno = VSECHNY.firstOrNull { it.id == id }?.jmeno ?: ted.optJSONObject("channelSettings")?.optString("channelName").orEmpty().trim().take(24).ifEmpty { if (plus) "ČT sport Plus" else return@mapNotNull null }
             Radek(Stanice(id, jmeno, plus), porad(ted) ?: return@mapNotNull null, porad(o.optJSONObject("next")))
         }.distinctBy { it.stanice.id }
     }
@@ -208,11 +212,20 @@ internal object Tv {
     /** Kolik z běžícího pořadu už uběhlo, 0 až 1. Null = neví se. */
     fun prubeh(r: Radek?, ted: Long): Float? = aktualni(r, ted)?.ted?.takeIf { it.konec > it.od && it.od > 0 }?.let { ((ted - it.od).toFloat() / (it.konec - it.od)).coerceIn(0f, 1f) }
 
-    /** Co jde naladit: pevné stanice a za nimi přenosy ČT sport Plus, které právě běží. [drz] v seznamu zůstane, i kdyby z programu zmizela. */
+    /**
+     * Co jde naladit: pevné stanice a za nimi souběžné přenosy (ČT sport Plus), které právě běží. Přenosy stejného jména
+     * jsou u sebe. [drz] v seznamu zůstane, i kdyby z programu zmizela.
+     */
     fun nabidka(program: List<Radek>, drz: Stanice?): List<Stanice> {
-        val plus = program.filter { it.stanice.plus && STANICE.none { s -> s.id == it.stanice.id } }.map { it.stanice }
-        return (STANICE + plus).let { v -> if (drz == null || v.any { it.id == drz.id }) v else v + drz }
+        val plus = program.filter { it.stanice.plus && VSECHNY.none { s -> s.id == it.stanice.id } }.map { it.stanice }.sortedBy { it.jmeno }
+        return (VSECHNY + plus).let { v -> if (drz == null || v.any { it.id == drz.id }) v else v + drz }
     }
+
+    /**
+     * Stanice teď podle programu nevysílá (ČT :D v noci, ČT art přes den). Pozná se tak, že v načteném programu chybí.
+     * Bez programu se neví nic a nic se netvrdí.
+     */
+    fun nevysila(program: Map<String, Radek>, s: Stanice) = program.isNotEmpty() && !s.plus && s.id !in program
 
     fun rozbor(odpoved: String): Vysilani {
         val adresy = try { JSONObject(odpoved).optJSONObject("streamUrls") } catch (e: JSONException) { null }
