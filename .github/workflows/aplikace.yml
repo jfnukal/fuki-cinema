@@ -15,7 +15,7 @@ env:
 jobs:
   sestaveni:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -39,7 +39,9 @@ jobs:
           profile: tv_1080p
           disable-animations: true
           # Když se zkouška zasekne, do záznamu přijde, kde.
-          script: timeout 780 gradle -p aplikace connectedDebugAndroidTest --console=plain || { adb shell 'kill -3 $(pidof cz.fuki.kino)'; sleep 3; adb logcat -d -v time '*:I' | grep -v 'chatty' | tail -400; adb shell 'su 0 cat /data/anr/traces.txt' | head -400; exit 1; }
+          # Zkoušek přibylo a celý běh trvá kolem 13 minut: starý limit 780 s ho občas utnul těsně před koncem.
+          # Výpis vláken jen když aplikace běží: prázdné „kill -3“ by poslalo signál všemu v emulátoru.
+          script: timeout 1260 gradle -p aplikace connectedDebugAndroidTest --console=plain || { adb shell 'p=$(pidof cz.fuki.kino); [ -n "$p" ] && kill -3 $p'; sleep 3; adb logcat -d -v time '*:I' | grep -v 'chatty' | tail -400; adb shell 'su 0 cat /data/anr/traces.txt' | head -400; exit 1; }
       # Klíč dostane jen sloučený kód. Sestavení z návrhu je vždy zkušební.
       - name: Připravit podpisový klíč
         id: klic
