@@ -76,6 +76,9 @@ internal object Tv {
     /** Lístek na plochu. Otevírá [TvObrazovka]. Jméno Televize má svůj hotový obrázek, jiné jméno by dostalo lístek bez něj. */
     val LISTEK = Listek("tv", "", "Televize", "televize")
 
+    /** Pořadí stanice podle označení. Neznámé nebo žádné = první stanice. */
+    fun kolikata(id: String) = VSECHNY.indexOfFirst { it.id == id }.coerceAtLeast(0)
+
     /**
      * Lístek TV se na plochu přidá sám, jednou, a pořadí ani jména ostatních lístků nezmění. Kdo ho pak odebere, tomu se
      * nevrátí. Na plnou plochu se zkusí přidat příště.
