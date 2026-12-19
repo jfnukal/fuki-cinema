@@ -157,6 +157,13 @@ class PlochaDataTest {
     }
 
     /** Fuki 18. 12.: „zvolit pořadí… popořadě, náhodně“. */
+    @Test fun vlastniPoradiVidei() {
+        val v = listOf("A", "B", "C", "D")
+        assertEquals("bez vlastního pořadí zůstává, jak přišla", v, Kino.serad(v, emptyList()) { it })
+        assertEquals(listOf("C", "A", "B", "D"), Kino.serad(v, listOf("C", "A", "B", "D")) { it })
+        assertEquals("nové video jde na konec, smazané v pořadí nevadí", listOf("C", "A", "B", "D"), Kino.serad(v, listOf("C", "X", "A")) { it })
+    }
+
     @Test fun poradiVideiNaPozadi() {
         val v = listOf("A", "B", "C", "D")
         assertEquals(listOf("B", "A"), listOf("A", "D").map { VideoPozadi.dalsi(v, it, false) })

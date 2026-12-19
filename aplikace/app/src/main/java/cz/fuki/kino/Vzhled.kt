@@ -107,6 +107,36 @@ class Vzhled(private val c: Context) {
         /** Výplň a okraj skla podle [Podoba.PRUH]: tmavý, střední, světlý, žádný. */
         private val SKLO = listOf(0xCC090C11.toInt() to 0x1CFFFFFF, 0x80090C11.toInt() to 0x1FFFFFFF, 0x4296A2B4 to 0x38FFFFFF, 0 to 0)
 
+        /**
+         * Podle čeho se pozná snímek z videa v paměti i na disku: celá cesta, velikost a čas změny. Stejně pojmenované
+         * video v jiné složce nebo přepsaný soubor tak dostane vlastní snímek.
+         */
+        fun klicNahledu(video: java.io.File): String =
+            java.security.MessageDigest.getInstance("SHA-1").digest("${video.absolutePath}|${video.length()}|${video.lastModified()}".toByteArray()).joinToString("") { "%02x".format(it) }.take(24)
+
+        /**
+         * Snímek z videa pro nastavení. Z videa se vytáhne jednou a uloží do [slozka], příště se jen načte ze souboru:
+         * u 4K videa trvá to první vteřiny.
+         */
+        fun nahledVidea(slozka: java.io.File, video: java.io.File, klic: String = klicNahledu(video)): Bitmap? {
+            val s = java.io.File(slozka, "$klic.jpg")
+            if (s.isFile) BitmapFactory.decodeFile(s.path)?.let { return it }
+            val b = snimekVidea(video.path) ?: return null
+            try {
+                slozka.mkdirs()
+                val docasny = java.io.File(slozka, s.name + ".tmp")
+                docasny.outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 85, it) }
+                if (!docasny.renameTo(s)) docasny.delete()
+            } catch (e: java.io.IOException) { android.util.Log.w("FukiKino", "snímek z videa se neuložil: ${e.message}") }
+            return b
+        }
+
+        /** Smaže uložené snímky videí, která už v projektoru nejsou nebo se změnila. */
+        fun uklidNahledu(slozka: java.io.File, videa: List<java.io.File>) {
+            val platne = videa.map { klicNahledu(it) + ".jpg" }.toSet()
+            slozka.listFiles()?.forEach { if (it.name !in platne) it.delete() }
+        }
+
         /** Zkoušky si místo skutečného čtení snímku dosadí vlastní, třeba pomalé. */
         internal var ctecka: ((String?) -> Bitmap?)? = null
 
