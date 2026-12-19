@@ -121,6 +121,18 @@ internal object Tv {
         }
     }
 
+    /** S jak rychlým připojením přehrávač počítá, než si ho změří sám. */
+    const val ODHAD_RYCHLOSTI = 20_000_000L
+
+    /**
+     * Přehrávač si kvalitu vybírá podle rychlosti připojení. Než ji změří, vychází z opatrného odhadu a začínal by
+     * nejhorším obrazem (na plátně bylo vidět asi 180 řádků), lepší by přidával až po desítkách vteřin. S tímhle odhadem
+     * začne rovnou nejlepší kvalitou. Když na ni připojení nestačí, ubere sám jako dřív.
+     */
+    @OptIn(UnstableApi::class)
+    fun meric(c: Context): androidx.media3.exoplayer.upstream.DefaultBandwidthMeter =
+        androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.Builder(c).setInitialBitrateEstimate(ODHAD_RYCHLOSTI).build()
+
     fun rozbor(odpoved: String): Vysilani {
         val adresy = try { JSONObject(odpoved).optJSONObject("streamUrls") } catch (e: JSONException) { null }
             ?: throw NejdeException("ČT odpověděla jinak, než aplikace čeká")

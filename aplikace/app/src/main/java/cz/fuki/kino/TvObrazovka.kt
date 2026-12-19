@@ -274,6 +274,7 @@ class TvObrazovka : Activity() {
         val exo = ExoPlayer.Builder(this, DefaultRenderersFactory(this).setEnableDecoderFallback(true))
             // Výchozí zásoba je na 2 GB paměti projektoru zbytečně velká.
             .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(10_000, 30_000, 1_500, 3_000).setTargetBufferBytes(48 * 1024 * 1024).setPrioritizeTimeOverSizeThresholds(false).build())
+            .setBandwidthMeter(Tv.meric(this))
             .build()
         exo.addListener(object : Player.Listener {
             override fun onRenderedFirstFrame() { if (moje == cislo) naladeno() }
