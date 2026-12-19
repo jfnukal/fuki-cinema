@@ -44,7 +44,7 @@ class ZkouskaTvTest {
     }
     @After fun uklid() {
         otevrena?.let { a -> i.runOnMainSync { a.finish() } }
-        Tv.zdroj = null; ZkouskaTv.rezimyPro = null; ZkouskaTv.staciMs = 10_000
+        Tv.zdroj = null; Tv.zdrojChraneny = null; ZkouskaTv.rezimyPro = null; ZkouskaTv.staciMs = 10_000
     }
 
     private fun otevri() = (i.startActivitySync(Intent(c, ZkouskaTv::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as ZkouskaTv).also { otevrena = it; i.waitForIdleSync() }
@@ -61,13 +61,13 @@ class ZkouskaTvTest {
         cekej("změří obraz, zvuk a plynulost: ${text(a)}") { text(a).let { it.contains("snímků za vteřinu") && it.contains("Zvuk:  AAC") && it.contains("Plynulost:  zahozeno") && it.contains("Přenos:  nechráněný") } }
         cekej("po souvislém hraní zapíše výsledek: ${text(a)}") { text(a).contains("ČT sport:  hraje 320×240") }
         text(a).let { t ->
-            assertTrue(t, t.contains("ČT sport  (1 ze 2)")); assertTrue(t, t.contains("Projektor:  Widevine")); assertTrue(t, t.contains("Plátno:  1920×1080 při 60 Hz, jiný režim nenabízí"))
+            assertTrue(t, t.contains("ČT sport  (1 ze 4)")); assertTrue(t, t.contains("Projektor:  Widevine")); assertTrue(t, t.contains("Plátno:  1920×1080 při 60 Hz, jiný režim nenabízí"))
             assertTrue("výsledek nese skutečnou frekvenci plátna: $t", t.contains("zvuk ano") && t.contains("plátno 60 Hz"))
             assertFalse("adresa vysílání není vidět: $t", t.contains("file:") || t.contains("http") || t.contains(klip.name))
         }
         val prvni = na { a.p }
         klavesa(KeyEvent.KEYCODE_DPAD_RIGHT)
-        cekej("druhá stanice hraje: ${text(a)}") { text(a).contains("ČT2  (2 ze 2)") && hraje(a) }
+        cekej("druhá stanice hraje: ${text(a)}") { text(a).contains("ČT2  (2 ze 4)") && hraje(a) }
         assertNotSame("starý přehrávač je pryč", prvni, na { a.p }); assertEquals(listOf("CH_4", "CH_2"), ptali.toList())
         assertTrue("výsledek první stanice zůstal: ${text(a)}", text(a).contains("ČT sport:  hraje 320×240"))
         klavesa(KeyEvent.KEYCODE_DPAD_CENTER)
@@ -131,7 +131,7 @@ class ZkouskaTvTest {
         SystemClock.sleep(800)
         assertNull("druhý dotaz čeká, až první skončí", na { a.p }); assertEquals(listOf("CH_4"), ptali.toList())
         pustit.countDown()
-        cekej("hraje druhá, ne opožděná první: ${text(a)}") { text(a).contains("ČT2  (2 ze 2)") && hraje(a) }
+        cekej("hraje druhá, ne opožděná první: ${text(a)}") { text(a).contains("ČT2  (2 ze 4)") && hraje(a) }
         val druhy = na { a.p }
         SystemClock.sleep(1_000)
         assertSame(druhy, na { a.p }); assertEquals(listOf("CH_4", "CH_2"), ptali.toList())
@@ -154,7 +154,7 @@ class ZkouskaTvTest {
         i.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_LEFT)
         SystemClock.sleep(50)
         pustit.countDown()
-        cekej("první stanice hraje: ${text(a)}") { text(a).contains("ČT sport  (1 ze 2)") && hraje(a) }
+        cekej("první stanice hraje: ${text(a)}") { text(a).contains("ČT sport  (1 ze 4)") && hraje(a) }
         SystemClock.sleep(1_500)
         assertEquals("původní dotaz a jeden nový, na druhou stanici se nikdo neptal", listOf("CH_4", "CH_4"), ptali.toList())
         assertEquals("vznikl jediný přehrávač", 1, na { a.vzniklo }); assertEquals(0, na { a.uvolneno }); assertTrue(hraje(a))
@@ -207,10 +207,55 @@ class ZkouskaTvTest {
     @Test fun chranenyPrenosNepusti() {
         Tv.zdroj = { Tv.Vysilani("https://vysilani.priklad.test/tajne?drmOnly=true", chranene = true) }
         val a = otevri()
-        cekej("řekne, že je chráněný: ${text(a)}") { text(a).contains("chráněný (DRM), zkouška ho nepouští") }
+        cekej("řekne, že je chráněný: ${text(a)}") { text(a).contains("ČT tenhle přenos pouští jen chráněně") }
         val t = text(a)
-        assertNull(na { a.p }); assertTrue(t, t.contains("Přenos:  chráněný (DRM)")); assertTrue(t, t.contains("ČT sport:  nejde"))
+        assertNull(na { a.p }); assertTrue(t, t.contains("Přenos:  chráněný (Widevine)")); assertTrue(t, t.contains("ČT sport:  nejde"))
+        assertFalse("obyčejný pokus o licenci nežádá: $t", t.contains("Licence:"))
         assertFalse(t, t.contains("priklad") || t.contains("tajne"))
+    }
+
+    /**
+     * Chráněná cesta má vlastní dotaz na ČT a vlastní řádky ve výpisu. Emulátor chráněné vysílání nemá, hraje tu obyčejné
+     * video: zkouška říká jen to, že se cesty nepletou. Jestli projektor dostane licenci, ukáže až projektor.
+     */
+    @Test fun chranenyPokusSePtaZvlastAMaVlastniRadky() {
+        val chranene = Collections.synchronizedList(ArrayList<String>())
+        Tv.zdrojChraneny = { s -> chranene += s.id; if (s.id == "CH_2") throw Tv.NejdeException("ČT tenhle přenos na tomhle připojení nepouští") else Tv.Vysilani(Uri.fromFile(klip).toString(), chranene = true, hls = false) }
+        val a = otevri()
+        cekej("obyčejně hraje") { hraje(a) }
+        assertFalse("obyčejný pokus řádek o licenci nemá: ${text(a)}", text(a).contains("Licence:"))
+        klavesa(KeyEvent.KEYCODE_DPAD_RIGHT)
+        cekej("druhá zkouška hraje: ${text(a)}") { text(a).contains("ČT2  (2 ze 4)") && hraje(a) }
+        klavesa(KeyEvent.KEYCODE_DPAD_RIGHT)
+        cekej("třetí zkouška je ČT sport chráněně: ${text(a)}") { text(a).contains("ČT sport chráněně  (3 ze 4)") && hraje(a) }
+        assertEquals(listOf("CH_4"), chranene.toList()); assertEquals("obyčejný zdroj se na chráněný pokus neptal", listOf("CH_4", "CH_2"), ptali.toList())
+        cekej("výpis: ${text(a)}") { text(a).let { it.contains("Přenos:  chráněný (Widevine)") && it.contains("Licence:  zatím žádná, zkouší se bez hlaviček webu, plná kvalita") } }
+        cekej("výsledek: ${text(a)}") { text(a).contains("ČT sport chráněně:  hraje 320×240") }
+        assertTrue(text(a), text(a).lines().first { it.startsWith("ČT sport chráněně:") }.contains("licence 0× (bez hlaviček webu, plná kvalita)"))
+        assertEquals("hraje jen jeden", 1, na { a.vzniklo - a.uvolneno })
+        klavesa(KeyEvent.KEYCODE_DPAD_RIGHT)
+        cekej("čtvrtá nejde a řekne proč: ${text(a)}") { text(a).contains("ČT2 chráněně  (4 ze 4)") && text(a).contains("Nejde: ČT tenhle přenos na tomhle připojení nepouští") }
+        val t = text(a)
+        assertNull(na { a.p }); assertTrue(t, t.contains("ČT2 chráněně:  nejde")); assertTrue("dřívější výsledky zůstaly: $t", t.contains("ČT sport chráněně:  hraje"))
+        assertFalse("adresa ani server licencí na plátně nejsou: $t", t.contains("file:") || t.contains("http") || t.contains("o2tv") || t.contains("access_token"))
+        klavesa(KeyEvent.KEYCODE_DPAD_RIGHT)
+        cekej("za poslední je zase první: ${text(a)}") { text(a).contains("ČT sport  (1 ze 4)") && hraje(a) }
+    }
+
+    /** Chráněné vysílání, které nejde načíst: zkusí se druhá adresa, a když nejde ani ta, zůstane napsané, co všechno nevyšlo. */
+    @Test fun chranenyPokusZkusiDruhouAdresu() {
+        val neni = Uri.fromFile(File(c.cacheDir, "tohle-neexistuje.mp4")).toString()
+        Tv.zdrojChraneny = { s -> if (s.id == "CH_4") Tv.Vysilani(neni, chranene = true, hls = false, zalozni = Uri.fromFile(klip).toString()) else Tv.Vysilani(neni, chranene = true, hls = false, zalozni = neni + "2") }
+        val a = otevri()
+        klavesa(KeyEvent.KEYCODE_DPAD_LEFT); klavesa(KeyEvent.KEYCODE_DPAD_LEFT)
+        cekej("z druhé adresy hraje: ${text(a)}") { text(a).contains("ČT sport chráněně  (3 ze 4)") && hraje(a) }
+        cekej("a je napsané, co nevyšlo: ${text(a)}") { text(a).let { it.contains("Nevyšlo:  bez hlaviček webu, plná kvalita: ") && it.contains("zkouší se bez hlaviček webu, plná kvalita, druhá adresa") } }
+        assertEquals("první přehrávač se uvolnil", 1, na { a.vzniklo - a.uvolneno })
+        klavesa(KeyEvent.KEYCODE_DPAD_RIGHT)
+        cekej("nejde žádná: ${text(a)}") { text(a).contains("ČT2 chráněně:  nejde") && text(a).contains("(předtím bez hlaviček webu, plná kvalita: ") }
+        val t = text(a)
+        assertNull(na { a.p }); assertEquals(na { a.vzniklo }, na { a.uvolneno })
+        assertFalse("adresa na plátně není: $t", t.contains("file:") || t.contains("neexistuje"))
     }
 
     @Test fun chybuNapiseBezAdresy() {
