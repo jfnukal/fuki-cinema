@@ -27,6 +27,11 @@ jobs:
           gradle -p aplikace testDebugUnitTest --console=plain
           # Stránka pro telefon bez prohlížeče.
           node --test aplikace/app/src/test/telefon.test.mjs
+      # Zkouška nepřetržitého vysílání potřebuje krátký vzorek. Videa do gitu nepatří, vyrobí se tady.
+      - name: Vzorek vysílání pro zkoušky
+        run: |
+          command -v ffmpeg >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg; }
+          sh aplikace/vzorek-ts.sh
       - name: Povolit rychlý emulátor
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules

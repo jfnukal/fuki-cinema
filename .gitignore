@@ -1,2 +1,4 @@
 node_modules/
 *.mp4
+# Zkušební proud pro zkoušky, vyrábí ho aplikace/vzorek-ts.sh.
+aplikace/app/src/androidTest/assets/vzorek.ts
