@@ -49,12 +49,11 @@ Stav 17. 12. 2026, aplikace Fuki Kino 0.42. Rozhoduje Fuki. Kdo něco dokončí 
 - 🟡 **Značky CZ zvuk a HDR** na plakátech. 3D ne, má v Plexu vlastní sekci.
 - 🟡 **Další díl filmové série** mezi rozkoukanými.
 - 🟡 **Řádek s počasím** čitelný i přes světlé video.
-- 🟡 **Obrazovka Doma:** vzkazy, nákupní seznam a myčka z domácího panelu, jen ke čtení. Lístek Doma se na plochu přidá sám, až panel poprvé odpoví. Dlouhým sloupcem se listuje šipkami. Čeká na nasazení funkce `domaProjektor` v iottuyapp (IoTuyApp#4). Na projektoru nevyzkoušeno.
+- 🟡 **Obrazovka Doma:** vzkazy, nákupní seznam a myčka z domácího panelu, jen ke čtení. Lístek Doma se na plochu přidá sám, až panel poprvé odpoví. Dlouhým sloupcem se listuje šipkami. Funkce `domaProjektor` v domácím panelu je nasazená (IoTuyApp#4). Fuki 18. 12. viděl na projektoru vzkazy; nákup a myčku ještě nepotvrdil.
 
 ## Později
 
 - ⬜ **Kino jako skutečná hlavní plocha Androidu** místo Projectivy. Zatím ne: plocha se po zapnutí umí otevřít sama (viz výš) a Projectivy zůstává jako cesta zpátky.
-- ⬜ **Kinosál:** paprsek jako opravdový kužel. **Moře:** výraznější krátery na měsíci (issue #16).
 
 ## Nápady bez rozhodnutí
 
