@@ -54,7 +54,7 @@ Stav 17. 12. 2026, aplikace Fuki Kino 0.42. Rozhoduje Fuki. Kdo něco dokončí 
 ## Později
 
 - ⬜ **Kino jako skutečná hlavní plocha Androidu** místo Projectivy. Zatím ne: plocha se po zapnutí umí otevřít sama (viz výš) a Projectivy zůstává jako cesta zpátky.
-- ⬜ **Kinosál:** paprsek jako opravdový kužel. **Moře:** výraznější krátery na měsíci (issue #16).
+- 🟡 **Kinosál:** paprsek je kužel od promítačky pod stropem, u ní úzký a k plátnu se rozšiřuje. **Moře:** měsíc má tmavá moře a krátery a je o čtvrtinu větší (issue #16). Nová videa vyjdou po sloučení, to až Fuki schválí vzhled.
 
 ## Nápady bez rozhodnutí
 

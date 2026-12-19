@@ -4,10 +4,10 @@ Původní videa v náladě „Temný kinosál“. Nejsou natočená ani generova
 
 | Soubor | Co je vidět | Ke kterému lístku |
 |---|---|---|
-| `kinosal.c` | prázdný kinosál, paprsek projektoru s prachem | Plex |
+| `kinosal.c` | prázdný kinosál, promítačka pod stropem a kužel světla s prachem | Plex |
 | `dest.c` | déšť na okně, rozmazaná světla města | YouTube |
 | `tunel.c` | zelená chodba | Xbox (HDMI 3) |
-| `more.c` | moře v noci, měsíc a mraky | běžné střídání |
+| `more.c` | moře v noci, měsíc s moři a krátery, mraky | běžné střídání |
 | `zima.c` | chalupa se světýlky, sněží | běžné střídání, jen 1. 12. až 6. 1. |
 | `krb.c` | krb, stromeček a punčochy | běžné střídání, jen 1. 12. až 6. 1. |
 
