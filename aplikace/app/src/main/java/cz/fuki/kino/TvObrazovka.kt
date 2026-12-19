@@ -419,7 +419,9 @@ class TvObrazovka : Activity() {
             val stav = when { s.id != naladena.id -> ""; nejde != null -> "nejde naladit"; hraje -> "právě hraje"; else -> "ladí se" }
             // Naladěná stanice, která hraje, vysílá, ať si program říká cokoli.
             val ticha = mlci(s) && !(s.id == naladena.id && hraje)
-            if (s.aplikace) Polozka(s.id, Tv.ODDIL_PRIMA, "Aplikace prima+", if (prima == null) "V projektoru není nainstalovaná" else "OK ji otevře, zpátky tlačítkem Domů", "Kvalita podle tarifu prima+", primaNejde, s.id == vybrana, tlumena = prima == null)
+            // Proč se neotevřela, stojí v řádku jednou: po nepovedeném OK důvod nahradí běžný popisek.
+            if (s.aplikace) Polozka(s.id, Tv.ODDIL_PRIMA, "Aplikace prima+", if (primaNejde.isNotEmpty()) "" else if (prima == null) "V projektoru není nainstalovaná" else "OK ji otevře, zpátky tlačítkem Domů",
+                "Kvalita podle tarifu prima+", primaNejde, s.id == vybrana, tlumena = prima == null)
             else if (s.id == Tv.PRIMA_SPORT.id) Polozka(s.id, Tv.ODDIL_PRIMA, "Vlastní přehrávání", "Bez účtu, střední kvalita (432 řádků)", "", stav, s.id == vybrana)
             else if (ticha) Polozka(s.id, "", s.jmeno, "Teď nevysílá", "", stav, s.id == vybrana, tlumena = true)
             else if (s.plus) Polozka(s.id, s.jmeno, Tv.aktualni(r, ted)?.ted?.nazev ?: s.jmeno, Tv.aktualni(r, ted)?.ted?.konec?.takeIf { it > 0 }?.let { "do " + SimpleDateFormat("H:mm", Locale.ROOT).format(Date(it)) }.orEmpty(), "", stav, s.id == vybrana)

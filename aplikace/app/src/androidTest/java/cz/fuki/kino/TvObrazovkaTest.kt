@@ -487,6 +487,7 @@ class TvObrazovkaTest {
         assertEquals("ČT sport (právě hraje)|ČT2$DALSI|Vlastní přehrávání|▶ Aplikace prima+", seznam(a))
         klavesa(OK)
         assertEquals("ČT sport (právě hraje)|ČT2$DALSI|Vlastní přehrávání|▶ Aplikace prima+ (V projektoru není nainstalovaná)", seznam(a))
+        assertTrue("důvod je v řádku jen jednou: ${program(a)}", program(a).endsWith("Prima sport, na porovnání / Aplikace prima+ /  / Kvalita podle tarifu prima+"))
         assertSame("vysílání běží dál", prehravac, na { a.p }); assertTrue(hraje(a, "CH_4"))
         // Vlastní přehrávání je stanice jako každá jiná.
         klavesa(NAHORU); klavesa(OK)
@@ -519,6 +520,10 @@ class TvObrazovkaTest {
         klavesa(OK)
         assertEquals(2, spusteno.size)
         assertEquals("ČT sport|ČT2$DALSI|Vlastní přehrávání (právě hraje)|▶ Aplikace prima+ (Aplikace v projektoru není)", seznam(b))
+        assertTrue(program(b), program(b).endsWith("Aplikace prima+ /  / Kvalita podle tarifu prima+"))
+        // Skutečné hledání v zařízení: emulátor prima+ nemá a nic jiného si za ni nevezme.
+        Tv.hledacPrimy = null
+        assertNull(Tv.primaAplikace(c))
 
         // Vypnuté v nastavení: seznam je zase jen ČT.
         na { b.finish() }

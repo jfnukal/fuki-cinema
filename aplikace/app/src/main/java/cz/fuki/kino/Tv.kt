@@ -52,21 +52,23 @@ internal object Tv {
      */
     val NA_POROVNANI = listOf(PRIMA_SPORT, PRIMA_APLIKACE)
     const val ODDIL_PRIMA = "Prima sport, na porovnání"
-    /** Verze prima+ pro televize v Obchodě Play. */
-    private const val PRIMA_PLUS_TV = "cz.prima.tvapp"
+    /**
+     * Oficiální aplikace prima+ podle označení v Obchodě Play: verze pro televize a verze pro telefony. Televizní má
+     * přednost, na plátně se ovládá ovladačem. Podle jména se nehledá: na „prima“ může začínat cokoli cizího.
+     */
+    internal val PRIMA_PLUS = listOf("cz.prima.tvapp", "cz.iprima.app")
 
     /** Zkoušky si dosadí, jestli v projektoru aplikace prima+ je. */
     internal var hledacPrimy: ((Context) -> String?)? = null
 
-    /**
-     * Balíček oficiální aplikace prima+ v projektoru, nebo null. Verze pro televize má známý balíček. Projektor nemá
-     * Obchod Play a Fuki může nainstalovat i jinou verzi, ta se pozná podle jména, které začíná na „prima“.
-     */
+    /** Balíček oficiální aplikace prima+ v projektoru, nebo null. */
     fun primaAplikace(c: Context): String? {
         hledacPrimy?.let { return it(c) }
-        val a = Spousteni.aplikace(c)
-        return (a.firstOrNull { it.balicek == PRIMA_PLUS_TV } ?: a.firstOrNull { it.jmeno.trim().lowercase(java.util.Locale.ROOT).startsWith("prima") })?.balicek
+        return vyberPrimu(Spousteni.aplikace(c).map { it.balicek })
     }
+
+    /** Která z nainstalovaných aplikací je prima+. Jen přesné označení, jinak nic. */
+    internal fun vyberPrimu(balicky: List<String>): String? = PRIMA_PLUS.firstOrNull { it in balicky }
 
     /** Stanice podle označení uloženého z minula. Neznámé nebo žádné = první stanice. [navic] viz [nabidka]. */
     fun podleOznaceni(id: String, navic: List<Stanice> = emptyList()): Stanice = (VSECHNY + navic.filter { !it.aplikace }).firstOrNull { it.id == id } ?: VSECHNY[0]

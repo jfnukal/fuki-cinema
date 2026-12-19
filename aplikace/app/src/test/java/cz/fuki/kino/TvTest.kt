@@ -154,6 +154,17 @@ class TvTest {
         assertTrue(Tv.PRIMA_APLIKACE.aplikace); assertFalse(Tv.PRIMA_SPORT.aplikace); assertTrue(Tv.VSECHNY.none { it.aplikace })
     }
 
+    /** Kontrola GPT u #47: aplikace se hledala i podle jména a řádek mohl otevřít cizí „Prima poznámky“. */
+    @Test fun primaPlusSePoznaJenPodleOznaceni() {
+        // Jména tu schválně nejsou: výběr je vůbec nedostane.
+        assertNull("cizí aplikace sama", Tv.vyberPrimu(listOf("example.notes", "com.plexapp.android")))
+        assertNull("podobné označení nestačí", Tv.vyberPrimu(listOf("cz.prima.tvapp.fake", "cz.iprima.cnn", "xcz.prima.tvapp", "CZ.PRIMA.TVAPP")))
+        assertNull(Tv.vyberPrimu(emptyList()))
+        assertEquals("cz.prima.tvapp", Tv.vyberPrimu(listOf("example.notes", "cz.prima.tvapp")))
+        assertEquals("verze pro telefony, když televizní není", "cz.iprima.app", Tv.vyberPrimu(listOf("cz.iprima.app", "example.notes")))
+        assertEquals("televizní má přednost, ať jsou v seznamu jakkoli", "cz.prima.tvapp", Tv.vyberPrimu(listOf("cz.iprima.app", "example.notes", "cz.prima.tvapp")))
+    }
+
     @Test fun kteraStaniceTedNevysila() {
         val art = Tv.VSECHNY.first { it.id == "CH_6" }
         val decko = Tv.VSECHNY.first { it.id == "CH_5" }
