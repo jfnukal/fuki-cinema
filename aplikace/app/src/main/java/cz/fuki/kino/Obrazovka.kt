@@ -407,6 +407,7 @@ class Obrazovka : Activity() {
         Radek("Po zapnutí projektoru", { if (volby.poZapnuti) "‹  otevře Kino  ›" else "‹  nechá Projectivy  ›" },
             if (PoZapnuti.vypnulaPojistka(this)) "Vypnulo se samo: plocha se po zapnutí dvakrát nerozběhla" else "Po startu i po probuzení ze spánku", zmen = { PoZapnuti.nastav(this, !volby.poZapnuti) }) { PoZapnuti.nastav(this, !volby.poZapnuti) },
         Radek("Zkontrolovat nová videa a verzi") { prace("Kontroluji GitHub…") { Kino.zkontroluj(applicationContext); hledejNovou() } },
+        prepinac("Prima sport v Televizi", "Na porovnání: vlastní přehrávání a aplikace prima+, na konci seznamu stanic", { volby.tvPrima }) { volby.tvPrima = it },
         Radek("Zkouška TV", { "ČT sport a ČT2" }, "Jestli projektor přehraje živé vysílání", dal = true) { startActivity(Intent(this, ZkouskaTv::class.java)) })
     }
 

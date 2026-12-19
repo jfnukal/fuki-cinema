@@ -329,7 +329,7 @@ class ZkouskaTvTest {
         Tv.zdroj = null
         val v = Tv.vysilani(c, Tv.PRIMA_SPORT)
         assertTrue(v.adresa.startsWith("http://") && v.adresa.contains("prima_sport")); assertFalse(v.chranene); assertFalse(v.hls); assertFalse(v.dash); assertNull(v.zalozni)
-        assertEquals("jen Zkouška TV, do Televize zatím nepatří", 1, ZkouskaTv.POKUSY.count { it.stanice.id == "PRIMA_SPORT" }); assertTrue(Tv.STANICE.none { it.id == "PRIMA_SPORT" })
+        assertEquals("ve Zkoušce TV je jednou, mezi stanice ČT nepatří", 1, ZkouskaTv.POKUSY.count { it.stanice.id == "PRIMA_SPORT" }); assertTrue(Tv.VSECHNY.none { it.id == "PRIMA_SPORT" })
         val neni = Uri.fromFile(File(c.cacheDir, "tohle-neexistuje.ts")).toString()
         Tv.zdroj = { s -> ptali += s.id; Tv.Vysilani(neni, chranene = false, hls = false) }
         val a = otevri()

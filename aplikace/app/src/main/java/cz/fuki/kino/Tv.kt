@@ -27,8 +27,9 @@ internal object Tv {
     /**
      * [plus] = souběžný přenos ČT sport Plus. Ten existuje, jen dokud běží, a pozná se podle pořadu, ne podle jména stanice.
      * [prestavky] = stanice nevysílá celý den a v programu ČT pak chybí.
+     * [aplikace] = není to vysílání, které Kino samo hraje, ale řádek v seznamu, který otevře jinou aplikaci.
      */
-    class Stanice(val id: String, val jmeno: String, val plus: Boolean = false, val prestavky: Boolean = false)
+    class Stanice(val id: String, val jmeno: String, val plus: Boolean = false, val prestavky: Boolean = false, val aplikace: Boolean = false)
 
     /** Dvě stanice, kvůli kterým Televize vznikla. Jsou v seznamu první a měří je Zkouška TV. */
     val STANICE = listOf(Stanice("CH_4", "ČT sport"), Stanice("CH_2", "ČT2"))
@@ -36,12 +37,40 @@ internal object Tv {
     /** Všechno, co Televize nabízí. Označení jsou stejná jako v doplňku iVysílání pro Kodi. ČT :D a ČT art nevysílají celý den. */
     val VSECHNY = STANICE + listOf(Stanice("CH_1", "ČT1"), Stanice("CH_24", "ČT24"), Stanice("CH_5", "ČT :D", prestavky = true), Stanice("CH_6", "ČT art", prestavky = true))
     /**
-     * Prima sport, zatím jen pro Zkoušku TV. Stanice se vysílá volně (pozemní vysílání, od srpna 2026). Tohle je její
+     * Prima sport. Ve Zkoušce TV a na porovnání v seznamu stanic ([NA_POROVNANI]). Stanice se vysílá volně (pozemní vysílání, od srpna 2026). Tohle je její
      * vysílání pro chytré televize („červené tlačítko“, HbbTV) ze sítě Českých Radiokomunikací: bez přihlášení, bez
      * ochrany, jeden nepřetržitý proud ve střední kvalitě. Adresu našel veřejný seznam iptv-org. Nikdo ji pro jiné
      * přehrávače neslíbil, může kdykoli přestat platit. Účet prima+ se k tomu nepoužívá.
      */
     val PRIMA_SPORT = Stanice("PRIMA_SPORT", "Prima sport")
+    /** Řádek v seznamu, který otevře oficiální aplikaci prima+, když v projektoru je. Viz [primaAplikace]. */
+    val PRIMA_APLIKACE = Stanice("PRIMA_APLIKACE", "Prima sport v aplikaci prima+", aplikace = true)
+    /**
+     * Fuki 19. 12.: „Připrav i aplikaci Prima i vlastní a porovnáme.“ Obě cesty k Prima sport vedle sebe na konci seznamu
+     * stanic, dokud je zapnuté [Volby.tvPrima]. Vlastní přehrávání je bez účtu a jen ve střední kvalitě (768 × 432).
+     * Přihlášení účtem prima+ z Kina se nestaví: podmínky Primy vlastní software zakazují (issue #33).
+     */
+    val NA_POROVNANI = listOf(PRIMA_SPORT, PRIMA_APLIKACE)
+    const val ODDIL_PRIMA = "Prima sport, na porovnání"
+    /** Verze prima+ pro televize v Obchodě Play. */
+    private const val PRIMA_PLUS_TV = "cz.prima.tvapp"
+
+    /** Zkoušky si dosadí, jestli v projektoru aplikace prima+ je. */
+    internal var hledacPrimy: ((Context) -> String?)? = null
+
+    /**
+     * Balíček oficiální aplikace prima+ v projektoru, nebo null. Verze pro televize má známý balíček. Projektor nemá
+     * Obchod Play a Fuki může nainstalovat i jinou verzi, ta se pozná podle jména, které začíná na „prima“.
+     */
+    fun primaAplikace(c: Context): String? {
+        hledacPrimy?.let { return it(c) }
+        val a = Spousteni.aplikace(c)
+        return (a.firstOrNull { it.balicek == PRIMA_PLUS_TV } ?: a.firstOrNull { it.jmeno.trim().lowercase(java.util.Locale.ROOT).startsWith("prima") })?.balicek
+    }
+
+    /** Stanice podle označení uloženého z minula. Neznámé nebo žádné = první stanice. [navic] viz [nabidka]. */
+    fun podleOznaceni(id: String, navic: List<Stanice> = emptyList()): Stanice = (VSECHNY + navic.filter { !it.aplikace }).firstOrNull { it.id == id } ?: VSECHNY[0]
+
     private const val PRIMA_SPORT_HBBTV = "http://rpprod.hbbtv.cdn.cra.cz:8080/hbbTV/prima_sport/live_mq?offsetSeconds=0"
 
     /** Lístek na plochu. Otevírá [TvObrazovka]. Jméno Televize má svůj hotový obrázek, jiné jméno by dostalo lístek bez něj. */
@@ -305,11 +334,11 @@ internal object Tv {
 
     /**
      * Co jde naladit: pevné stanice a za nimi souběžné přenosy (ČT sport Plus), které právě běží. Přenosy stejného jména
-     * jsou u sebe. [drz] v seznamu zůstane, i kdyby z programu zmizela.
+     * jsou u sebe. [drz] v seznamu zůstane, i kdyby z programu zmizela. [navic] jde na konec, viz [NA_POROVNANI].
      */
-    fun nabidka(program: List<Radek>, drz: Stanice?): List<Stanice> {
+    fun nabidka(program: List<Radek>, drz: Stanice?, navic: List<Stanice> = emptyList()): List<Stanice> {
         val plus = program.filter { it.stanice.plus && VSECHNY.none { s -> s.id == it.stanice.id } }.map { it.stanice }.sortedBy { it.jmeno }
-        return (VSECHNY + plus).let { v -> if (drz == null || v.any { it.id == drz.id }) v else v + drz }
+        return (VSECHNY + plus).let { v -> if (drz == null || (v + navic).any { it.id == drz.id }) v else v + drz } + navic
     }
 
     /**

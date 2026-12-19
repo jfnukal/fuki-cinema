@@ -135,6 +135,25 @@ class TvTest {
         assertEquals(pevne + listOf("CH_29", "CH_27", "CH_40"), Tv.nabidka(listOf(plus("CH_29"), jiny("CH_40"), plus("CH_27")), null).map { it.id })
     }
 
+    /** Fuki 19. 12.: Prima sport na porovnání, vlastní přehrávání i oficiální aplikace, na konci seznamu. */
+    @Test fun primaNaPorovnani() {
+        fun plus(id: String) = Tv.Radek(Tv.Stanice(id, "ČT sport Plus", true), Tv.Porad("Přenos $id", 0, 0), null)
+        val pevne = listOf("CH_4", "CH_2", "CH_1", "CH_24", "CH_5", "CH_6")
+        val prima = listOf("PRIMA_SPORT", "PRIMA_APLIKACE")
+        assertEquals(prima, Tv.NA_POROVNANI.map { it.id })
+        assertEquals("na konci, i za běžícími přenosy", pevne + "CH_29" + prima, Tv.nabidka(listOf(plus("CH_29")), null, Tv.NA_POROVNANI).map { it.id })
+        assertEquals("naladěná Prima se nezdvojí", pevne + prima, Tv.nabidka(emptyList(), Tv.PRIMA_SPORT, Tv.NA_POROVNANI).map { it.id })
+        assertEquals("po vypnutí v nastavení zůstane jen ta, která zrovna hraje", pevne + "PRIMA_SPORT", Tv.nabidka(emptyList(), Tv.PRIMA_SPORT).map { it.id })
+        // Naposledy sledovaná stanice: Prima jen když je zapnutá, řádek s aplikací nikdy.
+        assertEquals("PRIMA_SPORT", Tv.podleOznaceni("PRIMA_SPORT", Tv.NA_POROVNANI).id)
+        assertEquals("CH_4", Tv.podleOznaceni("PRIMA_SPORT").id); assertEquals("CH_4", Tv.podleOznaceni("PRIMA_APLIKACE", Tv.NA_POROVNANI).id)
+        assertEquals("CH_24", Tv.podleOznaceni("CH_24").id); assertEquals("CH_4", Tv.podleOznaceni("").id)
+        // Šipky při sledování řádek s aplikací přeskočí, v obou směrech.
+        val vse = Tv.nabidka(emptyList(), null, Tv.NA_POROVNANI)
+        assertEquals("CH_4", Tv.vedle(vse, "PRIMA_SPORT", 1) { it.aplikace }.id); assertEquals("PRIMA_SPORT", Tv.vedle(vse, "CH_4", -1) { it.aplikace }.id)
+        assertTrue(Tv.PRIMA_APLIKACE.aplikace); assertFalse(Tv.PRIMA_SPORT.aplikace); assertTrue(Tv.VSECHNY.none { it.aplikace })
+    }
+
     @Test fun kteraStaniceTedNevysila() {
         val art = Tv.VSECHNY.first { it.id == "CH_6" }
         val decko = Tv.VSECHNY.first { it.id == "CH_5" }
