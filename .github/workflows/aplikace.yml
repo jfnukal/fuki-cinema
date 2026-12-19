@@ -13,9 +13,47 @@ concurrency:
 env:
   CISLO_VERZE: ${{ github.run_number }}
 jobs:
+  # Zkoušky na Androidu trvaly v jednom kuse 13 minut. Běží proto ve třech dílech vedle sebe, každý na vlastním
+  # emulátoru. Které zkoušky do kterého dílu patří, si rozdělí Android sám; dohromady proběhnou všechny.
+  zkousky:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        dil: [0, 1, 2]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: 9.4.1 }
+      # Zkouška nepřetržitého vysílání potřebuje krátký vzorek. Videa do gitu nepatří, vyrobí se tady.
+      - name: Vzorek vysílání pro zkoušky
+        run: |
+          command -v ffmpeg >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg; }
+          sh aplikace/vzorek-ts.sh
+      - name: Povolit rychlý emulátor
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Zkoušky na Androidu 6, díl ${{ matrix.dil }}
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 23
+          arch: x86_64
+          profile: tv_1080p
+          disable-animations: true
+          # Když se zkouška zasekne, do záznamu přijde, kde.
+          # Výpis vláken jen když aplikace běží: prázdné „kill -3“ by poslalo signál všemu v emulátoru.
+          script: timeout 900 gradle -p aplikace connectedDebugAndroidTest --console=plain -Pandroid.testInstrumentationRunnerArguments.numShards=3 -Pandroid.testInstrumentationRunnerArguments.shardIndex=${{ matrix.dil }} || { adb shell 'p=$(pidof cz.fuki.kino); [ -n "$p" ] && kill -3 $p'; sleep 3; adb logcat -d -v time '*:I' | grep -v 'chatty' | tail -400; adb shell 'su 0 cat /data/anr/traces.txt' | head -400; exit 1; }
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with: { name: 'zpravy-zkousek-${{ matrix.dil }}', path: aplikace/app/build/reports, if-no-files-found: ignore }
+
   sestaveni:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -27,26 +65,6 @@ jobs:
           gradle -p aplikace testDebugUnitTest --console=plain
           # Stránka pro telefon bez prohlížeče.
           node --test aplikace/app/src/test/telefon.test.mjs
-      # Zkouška nepřetržitého vysílání potřebuje krátký vzorek. Videa do gitu nepatří, vyrobí se tady.
-      - name: Vzorek vysílání pro zkoušky
-        run: |
-          command -v ffmpeg >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg; }
-          sh aplikace/vzorek-ts.sh
-      - name: Povolit rychlý emulátor
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-      - name: Zkoušky na Androidu 6
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 23
-          arch: x86_64
-          profile: tv_1080p
-          disable-animations: true
-          # Když se zkouška zasekne, do záznamu přijde, kde.
-          # Zkoušek přibylo a celý běh trvá kolem 13 minut: starý limit 780 s ho občas utnul těsně před koncem.
-          # Výpis vláken jen když aplikace běží: prázdné „kill -3“ by poslalo signál všemu v emulátoru.
-          script: timeout 1260 gradle -p aplikace connectedDebugAndroidTest --console=plain || { adb shell 'p=$(pidof cz.fuki.kino); [ -n "$p" ] && kill -3 $p'; sleep 3; adb logcat -d -v time '*:I' | grep -v 'chatty' | tail -400; adb shell 'su 0 cat /data/anr/traces.txt' | head -400; exit 1; }
       # Klíč dostane jen sloučený kód. Sestavení z návrhu je vždy zkušební.
       - name: Připravit podpisový klíč
         id: klic
@@ -72,13 +90,13 @@ jobs:
         with: { name: fuki-kino, path: ven/*.apk, if-no-files-found: error }
       - uses: actions/upload-artifact@v4
         if: failure()
-        with: { name: zpravy-zkousek, path: aplikace/app/build/reports, if-no-files-found: ignore }
+        with: { name: zpravy-zkousek-pocitac, path: aplikace/app/build/reports, if-no-files-found: ignore }
     outputs:
       podepsano: ${{ steps.klic.outputs.soubor != '' }}
 
-  # Do projektoru se verze dostane jen ze sloučeného a podepsaného kódu.
+  # Do projektoru se verze dostane jen ze sloučeného a podepsaného kódu, a jen když prošly všechny díly zkoušek.
   vydani:
-    needs: sestaveni
+    needs: [sestaveni, zkousky]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.sestaveni.outputs.podepsano == 'true'
     runs-on: ubuntu-latest
     permissions:
