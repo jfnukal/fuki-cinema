@@ -34,6 +34,8 @@ class TvObrazovkaTest {
     private val NAHORU = KeyEvent.KEYCODE_DPAD_UP
     private val ZPET = KeyEvent.KEYCODE_BACK
     private val NAPOVED = "OK stanice      ▲ ▼ přepnout"
+    /** Stanice za prvními dvěma, jak jdou v seznamu po sobě. */
+    private val DALSI = "|ČT1|ČT24|ČT :D|ČT art"
 
     private fun hrat() = Tv.Vysilani(Uri.fromFile(klip).toString(), chranene = false, hls = false)
     private fun cisto() = c.getSharedPreferences("volby", Context.MODE_PRIVATE).edit().clear().commit()
@@ -45,14 +47,14 @@ class TvObrazovkaTest {
         Tv.zdroj = { s -> ptali += s.id; odpoved(s) }
         TvObrazovka.panelMs = 1_500; TvObrazovka.odkladMs = 300; TvObrazovka.opravaMs = 60_000
         // Program se ve zkouškách ptá a překresluje často, ať se nečeká minutu.
-        TvObrazovka.programMs = 300; TvObrazovka.tikMs = 150
+        TvObrazovka.programMs = 300; TvObrazovka.tikMs = 150; TvObrazovka.programPlatiMs = 5 * 60_000
         Domu.spusteno = 0
     }
     @After fun uklid() {
         otevrena?.let { a -> i.runOnMainSync { a.finish() } }
         Tv.zdroj = null; Tv.zdrojProgramu = null; TvObrazovka.hlas = null
         TvObrazovka.panelMs = 3_500; TvObrazovka.odkladMs = 300; TvObrazovka.opravaMs = 60_000
-        TvObrazovka.programMs = 60_000; TvObrazovka.tikMs = 10_000
+        TvObrazovka.programMs = 60_000; TvObrazovka.tikMs = 10_000; TvObrazovka.programPlatiMs = 5 * 60_000
         Domu.spusteno = 0
         cisto()
     }
@@ -62,6 +64,8 @@ class TvObrazovkaTest {
     private fun cekej(co: String, kdy: () -> Boolean) { val k = SystemClock.uptimeMillis() + 20_000; while (!kdy()) { assertTrue(co, SystemClock.uptimeMillis() < k); SystemClock.sleep(100) } }
     private fun klavesa(k: Int) { i.sendKeyDownUpSync(k); SystemClock.sleep(400) }
     private fun hraje(a: TvObrazovka, kolikata: Int) = na { a.p?.isPlaying == true && a.kolikata == kolikata }
+    private fun hraje(a: TvObrazovka, id: String) = na { a.p?.isPlaying == true && a.ladi == id }
+    private fun dolu(n: Int) = repeat(n) { klavesa(DOLU) }
     private fun panel(a: TvObrazovka) = na { a.naPanelu }
     private fun seznam(a: TvObrazovka) = na { a.vSeznamu }
     private fun karta(a: TvObrazovka) = na { a.naKarte }
@@ -99,21 +103,33 @@ class TvObrazovkaTest {
         cekej("hraje") { hraje(a, 0) }
         val prehravac = na { a.p }
         klavesa(OK)
-        assertEquals("▶ ČT sport (právě hraje)|ČT2", seznam(a)); assertEquals("pruh dole se přes seznam nekreslí", "", panel(a))
+        assertEquals("▶ ČT sport (právě hraje)|ČT2$DALSI", seznam(a)); assertEquals("pruh dole se přes seznam nekreslí", "", panel(a))
         assertTrue("vysílání pod seznamem běží dál", hraje(a, 0)); assertSame(prehravac, na { a.p })
         klavesa(DOLU)
-        assertEquals("ČT sport (právě hraje)|▶ ČT2", seznam(a)); assertTrue("výběr v seznamu ještě nic nepřepíná", hraje(a, 0))
+        assertEquals("ČT sport (právě hraje)|▶ ČT2$DALSI", seznam(a)); assertTrue("výběr v seznamu ještě nic nepřepíná", hraje(a, 0))
         klavesa(OK)
         assertEquals("OK přepne a seznam schová", "", seznam(a))
         cekej("ČT2 hraje") { hraje(a, 1) }
         klavesa(OK)
-        assertEquals("ČT sport|▶ ČT2 (právě hraje)", seznam(a))
+        assertEquals("ČT sport|▶ ČT2 (právě hraje)$DALSI", seznam(a))
         val druhy = na { a.p }
         val dotazu = ptali.size
         klavesa(OK)
         assertEquals("", seznam(a)); assertSame("OK na hrající stanici vysílání nepřeruší", druhy, na { a.p }); assertEquals(dotazu, ptali.size); assertTrue(hraje(a, 1))
         klavesa(OK); klavesa(NAHORU)
-        assertEquals("▶ ČT sport|ČT2 (právě hraje)", seznam(a))
+        assertEquals("▶ ČT sport|ČT2 (právě hraje)$DALSI", seznam(a))
+        // V seznamu se jde dokola: nad první stanicí je poslední.
+        klavesa(NAHORU)
+        assertEquals("ČT sport|ČT2 (právě hraje)|ČT1|ČT24|ČT :D|▶ ČT art", seznam(a))
+        klavesa(OK)
+        cekej("ČT art hraje") { hraje(a, "CH_6") }
+        assertEquals("CH_6", ptali.last())
+        cekej("a pamatuje se jako každá jiná") { Volby(c).tvStanice == "CH_6" }
+        klavesa(DOLU)
+        cekej("šipka dolů z poslední jde zase na první") { hraje(a, 0) }
+        klavesa(DOLU)
+        cekej("ČT2") { hraje(a, 1) }
+        klavesa(OK)
         klavesa(ZPET)
         assertEquals("Zpět schová jen seznam", "", seznam(a)); assertFalse(a.isFinishing); assertTrue(hraje(a, 1))
         klavesa(ZPET)
@@ -134,18 +150,18 @@ class TvObrazovkaTest {
 
         // Druhá možnost vede do seznamu a z něj na jinou stanici.
         odpoved = { s -> if (s.id == "CH_4") throw Tv.NejdeException("ČT tenhle přenos na tomhle připojení nepouští") else hrat() }
-        klavesa(NAHORU); klavesa(NAHORU)
+        klavesa(DOLU); klavesa(NAHORU)
         cekej("ČT sport nejde: ${karta(a)}") { karta(a) == "ČT sport|ČT tenhle přenos na tomhle připojení nepouští|▶ Zkusit znovu" }
         klavesa(DOLU)
         assertEquals("ČT sport|ČT tenhle přenos na tomhle připojení nepouští|▶ Jiná stanice", karta(a))
         klavesa(OK)
-        assertEquals("▶ ČT sport (nejde naladit)|ČT2", seznam(a)); assertEquals("karta se přes seznam nekreslí", "", karta(a))
+        assertEquals("▶ ČT sport (nejde naladit)|ČT2$DALSI", seznam(a)); assertEquals("karta se přes seznam nekreslí", "", karta(a))
         klavesa(DOLU); klavesa(OK)
         cekej("ČT2 hraje") { hraje(a, 1) }
 
         // Chráněný přenos se nepouští a řekne se to.
         odpoved = { Tv.Vysilani(Uri.fromFile(klip).toString(), chranene = true, hls = false) }
-        klavesa(DOLU)
+        klavesa(NAHORU)
         cekej("chráněný: ${karta(a)}") { karta(a).startsWith("ČT sport|ČT tenhle přenos pouští jen chráněně") }
         assertNull("nic nehraje", na { a.p })
         klavesa(ZPET)
@@ -232,16 +248,17 @@ class TvObrazovkaTest {
         klavesa(DOLU)
         val dotazu = ptali.size
         drz(OK)
-        assertEquals("seznam zůstal otevřený na nefunkční stanici", "▶ ČT sport (nejde naladit)|ČT2", seznam(a))
+        assertEquals("seznam zůstal otevřený na nefunkční stanici", "▶ ČT sport (nejde naladit)|ČT2$DALSI", seznam(a))
         SystemClock.sleep(600)
         assertEquals("a na ČT se nikdo znovu neptal", dotazu, ptali.size)
         drz(DOLU)
-        assertEquals("šipka se při držení opakuje: tři kroky ze dvou stanic", "ČT sport (nejde naladit)|▶ ČT2", seznam(a))
+        assertEquals("šipka se při držení opakuje: tři kroky", "ČT sport (nejde naladit)|ČT2|ČT1|▶ ČT24|ČT :D|ČT art", seznam(a))
+        klavesa(NAHORU); klavesa(NAHORU)
         klavesa(OK)
         cekej("ČT2 hraje") { hraje(a, 1) }
         val prehravac = na { a.p }
         drz(OK)
-        assertEquals("při sledování totéž: otevře a nezavře", "ČT sport|▶ ČT2 (právě hraje)", seznam(a)); assertSame(prehravac, na { a.p })
+        assertEquals("při sledování totéž: otevře a nezavře", "ČT sport|▶ ČT2 (právě hraje)$DALSI", seznam(a)); assertSame(prehravac, na { a.p })
     }
 
     /** Tlačítko Domů: po odchodu nehraje zvuk a nic neběží, po návratu pokračuje stejná stanice. */
@@ -269,6 +286,9 @@ class TvObrazovkaTest {
     private val CT2 = Tv.STANICE[1]
     private fun plus(id: String) = Tv.Stanice(id, "ČT sport Plus", true)
     private fun program(a: TvObrazovka) = na { a.programVSeznamu }
+    /** ČT1, ČT24 a ČT :D vysílají, ČT art ne. Tak to přes den opravdu bývá. */
+    private val OSTATNI = Tv.VSECHNY.filter { it.id in setOf("CH_1", "CH_24", "CH_5") }.map { Tv.Radek(it, Tv.Porad("Pořad ${it.jmeno}", 0, 0), null) }
+    private val RADKY_OSTATNICH = " / ČT1 / Pořad ČT1 / \n / ČT24 / Pořad ČT24 / \n / ČT :D / Pořad ČT :D / \n / ČT art / Teď nevysílá / "
 
     @Test fun programVPruhuAPrenosyPlusVSeznamu() {
         TvObrazovka.panelMs = 6_000
@@ -276,7 +296,7 @@ class TvObrazovkaTest {
             Tv.Radek(SPORT, Tv.Porad("Lyžování", za(-30), za(30)), Tv.Porad("Studio ČT sport", za(30), za(60))),
             Tv.Radek(plus("CH_29"), Tv.Porad("Super G žen", za(-20), za(40)), null),
             Tv.Radek(CT2, Tv.Porad("Film", za(-10), za(50)), null),
-            Tv.Radek(plus("CH_27"), Tv.Porad("Skikros", 0, 0), null))
+            Tv.Radek(plus("CH_27"), Tv.Porad("Skikros", 0, 0), null)) + OSTATNI
         var vysila = bezny
         Tv.zdrojProgramu = { vysila }
         val a = otevri()
@@ -285,13 +305,13 @@ class TvObrazovkaTest {
         assertEquals("Pak ${v(30)}  Studio ČT sport", na { a.potomNaPanelu })
         assertEquals("pořad je v půlce", 0.5f, na { a.prubehNaPanelu }, 0.05f)
         klavesa(OK)
-        assertEquals("▶ ČT sport (právě hraje)|ČT2|Super G žen|Skikros", seznam(a))
-        assertEquals(" / ČT sport / Lyžování  ·  do ${v(30)} / Pak ${v(30)}  Studio ČT sport\n / ČT2 / Film  ·  do ${v(50)} / \n" +
+        assertEquals("▶ ČT sport (právě hraje)|ČT2$DALSI|Super G žen|Skikros", seznam(a))
+        assertEquals(" / ČT sport / Lyžování  ·  do ${v(30)} / Pak ${v(30)}  Studio ČT sport\n / ČT2 / Film  ·  do ${v(50)} / \n$RADKY_OSTATNICH\n" +
             "ČT sport Plus / Super G žen / do ${v(40)} / \nČT sport Plus / Skikros /  / ", program(a))
 
         // Přenos ČT sport Plus se naladí jako každá jiná stanice, jen se nepamatuje na příště.
-        klavesa(DOLU); klavesa(DOLU); klavesa(OK)
-        cekej("přenos hraje: ${panel(a)} ${karta(a)}") { hraje(a, 2) }
+        dolu(6); klavesa(OK)
+        cekej("přenos hraje: ${panel(a)} ${karta(a)}") { hraje(a, "CH_29") }
         assertEquals("CH_29", ptali.last())
         cekej("v pruhu je přenos: ${panel(a)}") { panel(a) == "ČT sport Plus|Super G žen  ·  do ${v(40)}" }
         assertEquals("", na { a.potomNaPanelu })
@@ -301,36 +321,57 @@ class TvObrazovkaTest {
         // Přenos skončil: dokud je naladěný, ze seznamu nezmizí. Po odchodu z něj už ano.
         vysila = bezny.filter { it.stanice.id != "CH_29" }
         klavesa(OK)
-        cekej("naladěný přenos zůstal: ${seznam(a)}") { seznam(a) == "ČT sport|ČT2|Skikros|▶ ČT sport Plus (právě hraje)" }
-        assertTrue(hraje(a, 3))
-        klavesa(NAHORU); klavesa(NAHORU)
-        assertEquals("ČT sport|▶ ČT2|Skikros|ČT sport Plus (právě hraje)", seznam(a))
+        cekej("naladěný přenos zůstal: ${seznam(a)}") { seznam(a) == "ČT sport|ČT2$DALSI|Skikros|▶ ČT sport Plus (právě hraje)" }
+        assertTrue(hraje(a, "CH_29"))
+        dolu(2)
+        assertEquals("ČT sport|▶ ČT2$DALSI|Skikros|ČT sport Plus (právě hraje)", seznam(a))
         klavesa(OK)
         cekej("ČT2 hraje: ${panel(a)}") { hraje(a, 1) }
         klavesa(OK)
-        assertEquals("ČT sport|▶ ČT2 (právě hraje)|Skikros", seznam(a))
+        assertEquals("ČT sport|▶ ČT2 (právě hraje)$DALSI|Skikros", seznam(a))
         klavesa(ZPET)
 
-        // Šipky při sledování jdou přes všechno, co je v seznamu, a za posledním zase od začátku.
-        klavesa(DOLU)
-        cekej("Skikros hraje") { hraje(a, 2) }
-        assertEquals("CH_27", ptali.last())
+        // Šipky při sledování jdou přes všechno, co vysílá, a za posledním zase od začátku. ČT art, která nevysílá, přeskočí.
+        ptali.clear()
+        TvObrazovka.odkladMs = 1_500
+        for (n in 1..4) i.sendKeyDownUpSync(DOLU)
+        cekej("po ČT :D je rovnou přenos: ${panel(a)}") { hraje(a, "CH_27") }
+        assertEquals("na ČT art se nikdo neptal", listOf("CH_27"), ptali.toList())
+        TvObrazovka.odkladMs = 300
         klavesa(DOLU)
         cekej("a za ním zase ČT sport") { hraje(a, 0) }
+        klavesa(NAHORU)
+        cekej("nahoru z první je poslední") { hraje(a, "CH_27") }
+        klavesa(DOLU)
+        cekej("ČT sport") { hraje(a, 0) }
 
-        // Přenos skončí, zatímco je vybraný v otevřeném seznamu: výběr se vrátí na to, co hraje.
-        klavesa(OK); klavesa(DOLU); klavesa(DOLU)
-        assertEquals("ČT sport (právě hraje)|ČT2|▶ Skikros", seznam(a))
+        // V seznamu se na ČT art dojít dá. Když ji člověk pustí, dozví se proč nehraje.
+        odpoved = { s -> if (s.id == "CH_6") throw Tv.NejdeException("ČT stanici ČT art pod tímhle označením nezná") else hrat() }
+        klavesa(OK); dolu(5)
+        assertEquals("ČT sport (právě hraje)|ČT2|ČT1|ČT24|ČT :D|▶ ČT art|Skikros", seznam(a))
+        klavesa(OK)
+        cekej("důvod z programu: ${karta(a)}") { karta(a) == "ČT art|ČT art teď podle programu nevysílá|▶ Zkusit znovu" }
+        odpoved = { hrat() }
+        klavesa(DOLU); klavesa(OK)
+        assertEquals("ČT sport|ČT2|ČT1|ČT24|ČT :D|▶ ČT art (nejde naladit)|Skikros", seznam(a))
+        klavesa(DOLU)
+
+        // Přenos skončí, zatímco je vybraný v otevřeném seznamu: výběr se vrátí na to, co je naladěné.
+        assertEquals("ČT sport|ČT2|ČT1|ČT24|ČT :D|ČT art (nejde naladit)|▶ Skikros", seznam(a))
         vysila = bezny.filter { !it.stanice.plus }
-        cekej("přenos zmizel: ${seznam(a)}") { seznam(a) == "▶ ČT sport (právě hraje)|ČT2" }
-        assertTrue(hraje(a, 0))
+        cekej("přenos zmizel: ${seznam(a)}") { seznam(a) == "ČT sport|ČT2|ČT1|ČT24|ČT :D|▶ ČT art (nejde naladit)" }
+        // Večer začne ČT art vysílat: v seznamu ožije a jde pustit.
+        vysila = bezny.filter { !it.stanice.plus } + Tv.Radek(Tv.VSECHNY[5], Tv.Porad("Koncert", 0, 0), null)
+        cekej("ČT art má pořad: ${program(a)}") { program(a).endsWith(" / ČT art / Koncert / ") }
+        klavesa(OK)
+        cekej("a hraje") { hraje(a, "CH_6") }
     }
 
     /** ČT u pořadu řekne, že ho na internetu nevysílá. Pruh pak nezmizí a řekne to, jinak by člověk koukal na ceduli a nevěděl proč. */
     @Test fun poradKteryCtNaInternetuNevysila() {
         TvObrazovka.panelMs = 500
         var hratelny = false
-        Tv.zdrojProgramu = { listOf(Tv.Radek(SPORT, Tv.Porad("Koncert", za(-10), za(20), hratelny), Tv.Porad("Hokej", za(20), za(140)))) }
+        Tv.zdrojProgramu = { listOf(Tv.Radek(SPORT, Tv.Porad("Koncert", za(-10), za(20), hratelny), Tv.Porad("Hokej", za(20), za(140))), Tv.Radek(CT2, Tv.Porad("Film", 0, 0), null)) + OSTATNI }
         val a = otevri()
         cekej("hraje") { hraje(a, 0) }
         cekej("pruh: ${panel(a)}") { panel(a) == "ČT sport|Koncert  ·  do ${v(20)}" }
@@ -338,18 +379,43 @@ class TvObrazovkaTest {
         assertEquals("pruh zůstal", "ČT sport|Koncert  ·  do ${v(20)}", panel(a))
         assertEquals("Tenhle pořad ČT na internetu nevysílá. Pak ${v(20)}  Hokej", na { a.potomNaPanelu })
         klavesa(OK)
-        assertEquals(" / ČT sport / Koncert  ·  do ${v(20)} / Tenhle pořad ČT na internetu nevysílá. Pak ${v(20)}  Hokej\n / ČT2 /  / ", program(a))
+        assertEquals(" / ČT sport / Koncert  ·  do ${v(20)} / Tenhle pořad ČT na internetu nevysílá. Pak ${v(20)}  Hokej\n / ČT2 / Film / \n$RADKY_OSTATNICH", program(a))
         klavesa(ZPET)
         // Další pořad už ČT vysílá: pruh zase zmizí sám.
         hratelny = true
         cekej("pruh zmizel: ${panel(a)}") { panel(a) == "" }
     }
 
+    /** Program, který se dlouho nepodařilo obnovit, už o žádné stanici netvrdí, že nevysílá. Večer by jinak šipky ČT art přeskakovaly dál. */
+    @Test fun staryProgramNicNepreskakuje() {
+        TvObrazovka.programPlatiMs = 1_500
+        var jde = true
+        Tv.zdrojProgramu = { if (jde) listOf(Tv.Radek(SPORT, Tv.Porad("Lyžování", 0, 0), null), Tv.Radek(CT2, Tv.Porad("Film", 0, 0), null)) + OSTATNI else throw java.io.IOException("nejde") }
+        val a = otevri()
+        cekej("hraje") { hraje(a, 0) }
+        klavesa(OK)
+        cekej("ČT art podle programu nevysílá: ${program(a)}") { program(a).endsWith(" / ČT art / Teď nevysílá / ") }
+        klavesa(ZPET)
+        klavesa(NAHORU)
+        cekej("šipka ji přeskočí, nad první je ČT :D") { hraje(a, "CH_5") }
+        klavesa(DOLU)
+        cekej("ČT sport") { hraje(a, 0) }
+        jde = false
+        klavesa(OK)
+        cekej("po chvíli bez programu už se to netvrdí: ${program(a)}") { program(a).endsWith(" / ČT art /  / ") }
+        assertTrue("ostatní řádky starý program ještě ukazují: ${program(a)}", program(a).contains(" / ČT2 / Film / "))
+        klavesa(ZPET)
+        klavesa(NAHORU)
+        cekej("a šipka na ni zase dojde") { hraje(a, "CH_6") }
+    }
+
     /** Vysílání na programu nestojí. Když se program nenačte, hraje se bez něj, a starý program nová chyba nesmaže. */
     @Test fun bezProgramuSeHrajeAPozdniOdpovedNicNezmeni() {
         val pustit = java.util.concurrent.CountDownLatch(1)
         val dotazu = java.util.concurrent.atomic.AtomicInteger()
+        // V programu je jen ČT2. Neúplný program o ostatních stanicích nic neříká: netvrdí se, že nevysílají.
         val film = listOf(Tv.Radek(CT2, Tv.Porad("Film", za(-10), za(50)), null))
+        val sFilmem = " / ČT sport /  / \n / ČT2 / Film  ·  do ${v(50)} / \n / ČT1 /  / \n / ČT24 /  / \n / ČT :D /  / \n / ČT art /  / "
         var jak = "chyba"
         Tv.zdrojProgramu = {
             dotazu.incrementAndGet()
@@ -363,14 +429,29 @@ class TvObrazovkaTest {
         cekej("hraje i bez programu") { hraje(a, 0) }
         assertEquals("ČT sport|$NAPOVED", panel(a)); assertEquals("", karta(a))
         klavesa(OK)
-        assertEquals("▶ ČT sport (právě hraje)|ČT2", seznam(a)); assertEquals(" / ČT sport /  / \n / ČT2 /  / ", program(a))
+        assertEquals("▶ ČT sport (právě hraje)|ČT2$DALSI", seznam(a))
+        assertEquals("bez programu se o žádné stanici netvrdí, že nevysílá", " / ČT sport /  / \n / ČT2 /  / \n / ČT1 /  / \n / ČT24 /  / \n / ČT :D /  / \n / ČT art /  / ", program(a))
         cekej("ptá se znovu") { dotazu.get() >= 3 }
         jak = "ok"
-        cekej("program dorazil: ${program(a)}") { program(a) == " / ČT sport /  / \n / ČT2 / Film  ·  do ${v(50)} / " }
+        cekej("program dorazil: ${program(a)}") { program(a) == sFilmem }
         jak = "chyba"
         val pred = dotazu.get()
         cekej("další dotazy selhaly") { dotazu.get() >= pred + 2 }
-        assertEquals("starý program zůstal", " / ČT sport /  / \n / ČT2 / Film  ·  do ${v(50)} / ", program(a))
+        assertEquals("starý program zůstal", sFilmem, program(a))
+
+        // Nález GPT k #36: s neúplným programem šipky nic nepřeskakují. Dolů je ČT2, nahoru zase ČT sport.
+        klavesa(ZPET)
+        ptali.clear()
+        klavesa(DOLU)
+        cekej("ČT2") { hraje(a, 1) }
+        klavesa(NAHORU)
+        cekej("zpátky ČT sport: ${panel(a)}") { hraje(a, 0) }
+        klavesa(NAHORU)
+        cekej("nad první je poslední, i když v programu není") { hraje(a, "CH_6") }
+        klavesa(DOLU)
+        cekej("ČT sport") { hraje(a, 0) }
+        assertEquals(listOf("CH_2", "CH_4", "CH_6", "CH_4"), ptali.toList())
+        klavesa(OK)
 
         // Dotaz na program visí, člověk odejde a vrátí se. Odpověď z minulé návštěvy se zahodí.
         jak = "pozde"
@@ -384,7 +465,7 @@ class TvObrazovkaTest {
         val po = dotazu.get()
         cekej("a zeptá se znovu samo") { dotazu.get() > po }
         klavesa(OK)
-        assertEquals("pozdní přenos v seznamu není", "▶ ČT sport (právě hraje)|ČT2", seznam(a))
+        assertEquals("pozdní přenos v seznamu není", "▶ ČT sport (právě hraje)|ČT2$DALSI", seznam(a))
     }
 
     @Test fun listekTvSePridaJednouAOtevreTelevizi() {

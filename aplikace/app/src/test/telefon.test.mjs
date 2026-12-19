@@ -67,7 +67,7 @@ test('lístek TV jde přidat jednou a telefon ví, co otevírá', async () => {
   assert.ok(s.nabidka().includes('tv||Televize'))
   s.vyber('tv||Televize')
   assert.equal(s.js('JSON.stringify(L[3])'), JSON.stringify({ druh: 'tv', cil: '', jmeno: 'Televize', obrazek: 'televize' }))
-  assert.equal(s.js('co(L[3])'), 'Živě ČT sport a ČT2')
+  assert.equal(s.js('co(L[3])'), 'Živě stanice ČT')
   assert.ok(!s.nabidka().includes('tv||Televize'), 'podruhé se nenabízí')
 })
 
