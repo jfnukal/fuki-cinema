@@ -24,7 +24,7 @@ class DomaZarizeniTest {
         14, listOf("Chleba", "Mléko"), "Táta", "Máma", System.currentTimeMillis() - 26 * 3_600_000)
 
     @Before fun cisto() {
-        c.getSharedPreferences("volby", Context.MODE_PRIVATE).edit().clear().commit()
+        for (p in listOf("volby", "znamky")) c.getSharedPreferences(p, Context.MODE_PRIVATE).edit().clear().commit()
         odpoved = plna
         Doma.zdroj = { odpoved ?: throw IOException("https://tajne.priklad.test/domaProjektor nejde") }
     }
@@ -45,6 +45,9 @@ class DomaZarizeniTest {
         cekej("načte se: ${stav(a)}") { stav(a).startsWith("načteno v ") }
         assertEquals("Vynést koše\nMáma, před 5 min\n\nZalít kytky", sloupec(a, 0))
         assertEquals("Chleba\nMléko\na 12 dalších", sloupec(a, 1))
+        // Kdo to viděl tady, tomu už značky u hodin na ploše nesvítí.
+        val videl = c.getSharedPreferences("znamky", Context.MODE_PRIVATE)
+        assertEquals(setOf("Chleba", "Mléko"), videl.getStringSet("nakup", null)); assertEquals(14, videl.getInt("zbyva", 0)); assertEquals(plna.vzkazy[0].kdy, videl.getLong("vzkaz", 0))
         // „včera“ nebo den v týdnu, podle toho, v kolik zkouška běží.
         assertEquals("Na řadě je Táta\n\nNaposledy Máma, " + Doma.kdy(plna.mylKdy, System.currentTimeMillis()), sloupec(a, 2))
     }

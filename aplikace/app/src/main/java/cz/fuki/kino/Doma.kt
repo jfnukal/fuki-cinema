@@ -203,6 +203,8 @@ class DomaObrazovka : Activity() {
         val ted = System.currentTimeMillis()
         if (s == null) { stav.text = if (mam) "Panel teď neodpovídá, tohle je starší stav" else "Domácí panel teď neodpovídá. Zkouším to znovu."; return }
         mam = true
+        // Člověk to má před očima: značky u hodin na ploše zhasnou.
+        Znamky.videl(this, s)
         stav.text = "načteno v " + SimpleDateFormat("H:mm", Locale.ROOT).format(Date(ted))
         sloupce[0].text = if (s.vzkazy.isEmpty()) "Žádný vzkaz" else s.vzkazy.joinToString("\n\n") { v -> v.text + listOf(v.kdo, Doma.kdy(v.kdy, ted)).filter { it.isNotEmpty() }.joinToString(", ").let { if (it.isEmpty()) "" else "\n$it" } }
         sloupce[1].text = if (s.zbyva == 0) "Nic nechybí" else s.nakup.joinToString("\n") + if (s.zbyva > s.nakup.size) "\na ${s.zbyva - s.nakup.size} dalších" else ""

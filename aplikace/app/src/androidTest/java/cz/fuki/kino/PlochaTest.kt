@@ -55,7 +55,7 @@ class PlochaTest {
     private lateinit var domov: Domov
 
     @Before fun cisto() {
-        for (p in listOf("volby", "pojistka", "kino", "pozapnuti")) c.getSharedPreferences(p, Context.MODE_PRIVATE).edit().clear().commit()
+        for (p in listOf("volby", "pojistka", "kino", "pozapnuti", "znamky")) c.getSharedPreferences(p, Context.MODE_PRIVATE).edit().clear().commit()
         Plocha.drziMs = 8_000; PoZapnuti.odStartu = { SystemClock.elapsedRealtime() }; PoZapnuti.beh = PoZapnuti::znackaBehu; Domu.spusteno = 0
         File(c.filesDir, "kalendar.ics").delete()
         // Ostatní zkoušky nesmějí záležet na tom, jestli je prosinec a jestli se projektor právě zapnul.
@@ -76,6 +76,8 @@ class PlochaTest {
         Aktualizace.zdroj = { null }
         // Karta s novinkami má vlastní zkoušku. Jinde by spolkla první stisk.
         Novinky.zdroj = { emptyList() }; Novinky.aktualizovano = null
+        // Značky u hodin mají vlastní zkoušku. Jinde se na domácí panel kvůli nim neptá.
+        Znamky.zdroj = { emptyList() }
         domov = Domov(i.context)
     }
     companion object {
@@ -88,7 +90,7 @@ class PlochaTest {
         }
     }
 
-    @After fun uklid() { domov.close(); Aktualizace.zdroj = null }
+    @After fun uklid() { domov.close(); Aktualizace.zdroj = null; Znamky.zdroj = null }
 
     private fun uvod(uzByl: Boolean) = c.getSharedPreferences("uvod", Context.MODE_PRIVATE).edit().putLong("uvodStart", if (uzByl) System.currentTimeMillis() - SystemClock.elapsedRealtime() else 0).commit()
 
@@ -965,6 +967,37 @@ class PlochaTest {
     }
 
     /** Fuki 20. 12.: „přidáme novinky po každé verzi“. Po aktualizaci se na ploše jednou ukáže, co přibylo. */
+    /** Značky u hodin: první stav z panelu se jen zapamatuje, pak svítí to, co přibylo, a po přečtení zhasnou. */
+    @Test fun znamkyUHodin() {
+        val v = Volby(c); v.domaZna = true
+        val pamet = c.getSharedPreferences("znamky", Context.MODE_PRIVATE)
+        var stav = Doma.Stav(listOf(Doma.Vzkaz("Máma", "Kup chleba", 1_000)), 2, listOf("Mléko", "Chleba"), "", "", 0)
+        fun svit(p: Plocha) = na { (0 until p.znamky.childCount).map { p.znamky.getChildAt(it).contentDescription.toString() } }
+        Znamky.zdroj = null
+        Doma.zdroj = { stav }
+        try {
+            val p = otevri()
+            cekej("první stav se zapamatoval") { pamet.getStringSet("nakup", null) == setOf("Mléko", "Chleba") }
+            SystemClock.sleep(500); assertEquals("poprvé nic nesvítí", emptyList<String>(), svit(p))
+            // Přibyl vzkaz, položka v nákupu a vyšla novější verze.
+            stav = Doma.Stav(listOf(Doma.Vzkaz("Táta", "Jsem v garáži", 2_000), Doma.Vzkaz("Máma", "Kup chleba", 1_000)), 3, listOf("Mléko", "Chleba", "Máslo"), "", "", 0)
+            Znamky.verze(c, BuildConfig.VERSION_CODE + 1)
+            na { p.nactiNovinky() }
+            cekej("svítí všechny tři: ${svit(p)}") { svit(p) == listOf("nová verze", "nový vzkaz", "přibylo v nákupu") }
+            assertTrue("jsou vlevo od hodin a malé", na { p.znamky.width in 1..p.znamky.rootView.width / 8 && p.znamky.getChildAt(0).height < p.znamky.rootView.height / 20 })
+            snimek("80-znamky")
+            // Výpadek panelu značky verze nezhasne a nové nepřidá.
+            Doma.zdroj = { throw java.io.IOException("panel neodpovídá") }
+            na { p.nactiNovinky() }
+            cekej("zůstala jen verze: ${svit(p)}") { svit(p) == listOf("nová verze") }
+            // Člověk otevřel Doma (to dělá obrazovka Doma sama) a nainstaloval novou verzi.
+            Doma.zdroj = { stav }
+            Znamky.videl(c, stav); Znamky.verze(c, 0)
+            na { p.nactiNovinky() }
+            cekej("všechno zhaslo: ${svit(p)}") { svit(p).isEmpty() }
+        } finally { Doma.zdroj = null }
+    }
+
     @Test fun novinkyPoNoveVerzi() {
         val pamet = c.getSharedPreferences("novinky", Context.MODE_PRIVATE)
         val v = Volby(c); v.domaZna = true

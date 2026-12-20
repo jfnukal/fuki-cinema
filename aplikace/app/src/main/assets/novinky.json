@@ -1,4 +1,9 @@
 [
+  {"cislo": 4, "kdy": "20. 12. 2026", "co": [
+    "U hodin se rozsvítí malá značka, když vyjde nová verze, přibude vzkaz nebo něco v nákupu.",
+    "Značka vzkazu a nákupu zhasne, jakmile otevřeš lístek Doma. Značka verze po instalaci.",
+    "V Nastavení → Aktualizace a telefon je vidět, kolik paměti Kino bere."
+  ]},
   {"cislo": 3, "kdy": "20. 12. 2026", "co": [
     "Nastavení je po oblastech: Plocha, Televize, Filmy z Plexu, Projektor, Aktualizace a telefon.",
     "Podrž OK na lístku Xbox, Televize nebo Plex a otevře se nastavení právě toho lístku.",
