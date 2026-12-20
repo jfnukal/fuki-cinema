@@ -42,6 +42,8 @@ class TvObrazovkaTest {
 
     @Before fun priprav() {
         cisto()
+        // Prima na porovnání má vlastní zkoušku. Ostatní zkoušejí seznam stanic ČT.
+        Volby(c).tvPrima = false
         if (!klip.exists()) Klip.vyrob(klip, 30)
         odpoved = { hrat() }
         Tv.zdroj = { s -> ptali += s.id; odpoved(s) }
@@ -52,7 +54,7 @@ class TvObrazovkaTest {
     }
     @After fun uklid() {
         otevrena?.let { a -> i.runOnMainSync { a.finish() } }
-        Tv.zdroj = null; Tv.zdrojProgramu = null; TvObrazovka.hlas = null
+        Tv.zdroj = null; Tv.zdrojProgramu = null; TvObrazovka.hlas = null; Tv.hledacPrimy = null
         TvObrazovka.panelMs = 3_500; TvObrazovka.odkladMs = 300; TvObrazovka.opravaMs = 60_000
         TvObrazovka.programMs = 60_000; TvObrazovka.tikMs = 10_000; TvObrazovka.programPlatiMs = 5 * 60_000
         Domu.spusteno = 0
@@ -466,6 +468,71 @@ class TvObrazovkaTest {
         cekej("a zeptá se znovu samo") { dotazu.get() > po }
         klavesa(OK)
         assertEquals("pozdní přenos v seznamu není", "▶ ČT sport (právě hraje)|ČT2$DALSI", seznam(a))
+    }
+
+    /** Fuki 19. 12.: „Připrav i aplikaci Prima i vlastní a porovnáme.“ */
+    @Test fun primaSportNaPorovnani() {
+        cisto()
+        assertTrue("zapnuté, dokud si Fuki nevybere", Volby(c).tvPrima)
+        Tv.hledacPrimy = { null }
+        val PRIMA = "|Vlastní přehrávání|Aplikace prima+"
+        val a = otevri()
+        cekej("hraje ČT sport") { hraje(a, "CH_4") }
+        val prehravac = na { a.p }
+        klavesa(OK)
+        assertEquals("▶ ČT sport (právě hraje)|ČT2$DALSI$PRIMA", seznam(a))
+        assertTrue(program(a), program(a).endsWith("Prima sport, na porovnání / Vlastní přehrávání / Bez účtu, střední kvalita (432 řádků) / \nPrima sport, na porovnání / Aplikace prima+ / V projektoru není nainstalovaná / Kvalita podle tarifu prima+"))
+        // Nahoru z první stanice je poslední řádek: aplikace. V projektoru není, OK to jen řekne a televize hraje dál.
+        klavesa(NAHORU)
+        assertEquals("ČT sport (právě hraje)|ČT2$DALSI|Vlastní přehrávání|▶ Aplikace prima+", seznam(a))
+        klavesa(OK)
+        assertEquals("ČT sport (právě hraje)|ČT2$DALSI|Vlastní přehrávání|▶ Aplikace prima+ (V projektoru není nainstalovaná)", seznam(a))
+        assertTrue("důvod je v řádku jen jednou: ${program(a)}", program(a).endsWith("Prima sport, na porovnání / Aplikace prima+ /  / Kvalita podle tarifu prima+"))
+        assertSame("vysílání běží dál", prehravac, na { a.p }); assertTrue(hraje(a, "CH_4"))
+        // Vlastní přehrávání je stanice jako každá jiná.
+        klavesa(NAHORU); klavesa(OK)
+        cekej("Prima sport hraje, ptali se $ptali") { hraje(a, "PRIMA_SPORT") }
+        assertEquals("", seznam(a)); assertEquals("PRIMA_SPORT", ptali.last())
+        cekej("dole je jméno: ${panel(a)}") { panel(a) == "Prima sport|$NAPOVED" || panel(a) == "" }
+        cekej("zapamatuje se") { Volby(c).tvStanice == "PRIMA_SPORT" }
+        // Šipky při sledování řádek s aplikací přeskakují.
+        klavesa(DOLU)
+        cekej("dolů z Primy je zase ČT sport") { hraje(a, "CH_4") }
+        klavesa(NAHORU)
+        cekej("a nahoru Prima, ne aplikace") { hraje(a, "PRIMA_SPORT") }
+        klavesa(ZPET)
+        cekej("Zpět zavře") { a.isDestroyed }
+
+        // Aplikace v projektoru je: příště hraje naposledy sledovaná Prima a OK na řádku aplikaci otevře.
+        Tv.hledacPrimy = { "cz.zkouska.prima" }
+        val b = otevri()
+        cekej("naposledy sledovaná") { hraje(b, "PRIMA_SPORT") }
+        val spusteno = ArrayList<String>()
+        var odpovi: String? = null
+        na { b.spoustec = { balicek -> spusteno += balicek; odpovi } }
+        klavesa(OK)
+        assertEquals("ČT sport|ČT2$DALSI|▶ Vlastní přehrávání (právě hraje)|Aplikace prima+", seznam(b))
+        assertTrue(program(b), program(b).endsWith("Aplikace prima+ / OK ji otevře, zpátky tlačítkem Domů / Kvalita podle tarifu prima+"))
+        klavesa(DOLU); klavesa(OK)
+        assertEquals(listOf("cz.zkouska.prima"), spusteno)
+        // Když se neotevře, řádek řekne proč.
+        odpovi = "Aplikace v projektoru není"
+        klavesa(OK)
+        assertEquals(2, spusteno.size)
+        assertEquals("ČT sport|ČT2$DALSI|Vlastní přehrávání (právě hraje)|▶ Aplikace prima+ (Aplikace v projektoru není)", seznam(b))
+        assertTrue(program(b), program(b).endsWith("Aplikace prima+ /  / Kvalita podle tarifu prima+"))
+        // Skutečné hledání v zařízení: emulátor prima+ nemá a nic jiného si za ni nevezme.
+        Tv.hledacPrimy = null
+        assertNull(Tv.primaAplikace(c))
+
+        // Vypnuté v nastavení: seznam je zase jen ČT.
+        na { b.finish() }
+        cekej("zavřeno") { b.isDestroyed }
+        Volby(c).tvPrima = false; Volby(c).tvStanice = "CH_2"
+        val d = otevri()
+        cekej("ČT2") { hraje(d, "CH_2") }
+        klavesa(OK)
+        assertEquals("ČT sport|▶ ČT2 (právě hraje)$DALSI", seznam(d))
     }
 
     @Test fun listekTvSePridaJednouAOtevreTelevizi() {

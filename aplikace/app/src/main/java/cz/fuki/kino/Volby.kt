@@ -199,6 +199,14 @@ class Volby(c: Context) {
         get() = p.getBoolean("tvZna", false)
         set(v) = p.edit().putBoolean("tvZna", v).apply()
 
+    /**
+     * V seznamu stanic je i Prima sport na porovnání: vlastní přehrávání a oficiální aplikace prima+ ([Tv.NA_POROVNANI]).
+     * Zapnuté, dokud si Fuki nevybere.
+     */
+    var tvPrima: Boolean
+        get() = p.getBoolean("tvPrima", true)
+        set(v) = p.edit().putBoolean("tvPrima", v).apply()
+
     /** Označení stanice, která v TV hrála naposledy. Prázdné = ještě žádná. */
     var tvStanice: String
         get() = p.getString("tvStanice", "").orEmpty()

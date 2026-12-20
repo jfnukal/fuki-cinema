@@ -90,6 +90,14 @@ class TvObrazovka : Activity() {
     /** Co jde naladit, v pořadí seznamu: pevné stanice a za nimi běžící přenosy ČT sport Plus. */
     private var stanice: List<Tv.Stanice> = Tv.VSECHNY
     private var naladena: Tv.Stanice = Tv.VSECHNY[0]
+    /** Prima sport na porovnání na konci seznamu, viz [Tv.NA_POROVNANI]. Prázdné = Fuki ji v nastavení vypnul. */
+    private var navic: List<Tv.Stanice> = emptyList()
+    /** Balíček aplikace prima+ v projektoru. Null = není nainstalovaná. */
+    private var prima: String? = null
+    /** Proč se aplikace neotevřela. */
+    private var primaNejde = ""
+    /** Zkoušky si dosadí, co se stane místo otevření cizí aplikace. */
+    internal var spoustec: (String) -> String? = { Spousteni.aplikaci(this, it) }
     /** Která stanice je naladěná (pořadí v seznamu). */
     internal val kolikata get() = stanice.indexOfFirst { it.id == naladena.id }
     /** Označení naladěné stanice. */
@@ -144,7 +152,8 @@ class TvObrazovka : Activity() {
         // Přehrávač si vysílání stahuje sám. I on musí znát kořenové certifikáty, které Android 6 nemá.
         Kino.sit(this).iProPrehravac()
         Tv.bezpecnyZaznam()
-        naladena = Tv.VSECHNY[Tv.kolikata(Volby(this).tvStanice)]
+        if (Volby(this).tvPrima) navic = Tv.NA_POROVNANI
+        naladena = Tv.podleOznaceni(Volby(this).tvStanice, navic)
         val v = Vzhled(this)
         vzhled = v
         platno = SurfaceView(this)
@@ -209,7 +218,12 @@ class TvObrazovka : Activity() {
      * Přehrávač žije, jen dokud je obrazovka navrchu. Plocha, na kterou se člověk vrací, si svoje video otevírá dřív,
      * než tahle obrazovka úplně zmizí. Kdyby se čekalo až na zmizení, potkaly by se na chvíli dva přehrávače.
      */
-    override fun onResume() { super.onResume(); videt = true; relace++; seznamOtevreny = false; pust(naladena, hned = true); tik.run() }
+    override fun onResume() {
+        super.onResume(); videt = true; relace++; seznamOtevreny = false
+        // Fuki mohl mezitím aplikaci prima+ nainstalovat, nebo se z ní právě vrátil.
+        prima = if (navic.isEmpty()) null else Tv.primaAplikace(this); primaNejde = ""
+        pust(naladena, hned = true); tik.run()
+    }
 
     /** I tlačítko Domů: po odchodu nesmí hrát zvuk, nic se stahovat ani zůstat viset dotaz na ČT. */
     override fun onPause() {
@@ -229,7 +243,8 @@ class TvObrazovka : Activity() {
             seznamOtevreny -> when {
                 krok != 0 -> { vybrana = Tv.vedle(stanice, vybrana, krok).id; kresli() }
                 // OK na stanici, která už hraje, seznam jen schová. Vysílání se kvůli tomu nepřerušuje.
-                ok -> { seznamOtevreny = false; val s = stanice.firstOrNull { it.id == vybrana } ?: naladena; if (s.id != naladena.id || nejde != null) pust(s, hned = true) else pripomen() }
+                ok -> { val s = stanice.firstOrNull { it.id == vybrana } ?: naladena
+                    if (s.aplikace) otevriAplikaci() else { seznamOtevreny = false; if (s.id != naladena.id || nejde != null) pust(s, hned = true) else pripomen() } }
                 else -> return super.onKeyDown(k, e)
             }
             nejde != null -> when {
@@ -238,7 +253,8 @@ class TvObrazovka : Activity() {
                 else -> return super.onKeyDown(k, e)
             }
             // Při sledování se přeskakují stanice, které teď nevysílají. Když není kam přepnout, vysílání se nepřerušuje.
-            krok != 0 -> Tv.vedle(stanice, naladena.id, krok, ::mlci).let { if (it.id == naladena.id) pripomen() else pust(it) }
+            // Řádek, který otevírá jinou aplikaci, se šipkami nepřepíná: z televize by člověk vypadl, aniž chtěl.
+            krok != 0 -> Tv.vedle(stanice, naladena.id, krok) { it.aplikace || mlci(it) }.let { if (it.id == naladena.id) pripomen() else pust(it) }
             ok -> otevriSeznam()
             // Doleva a doprava jen připomenou, co hraje a kolik je hodin.
             k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT -> pripomen()
@@ -255,7 +271,17 @@ class TvObrazovka : Activity() {
         if (seznamOtevreny) { seznamOtevreny = false; kresli() } else @Suppress("DEPRECATION") super.onBackPressed()
     }
 
-    private fun otevriSeznam() { vybrana = naladena.id; seznamOtevreny = true; kresli() }
+    private fun otevriSeznam() { vybrana = naladena.id; seznamOtevreny = true; primaNejde = ""; kresli() }
+
+    /**
+     * Oficiální aplikace prima+. Televize se tím opouští ([onPause] zavře přehrávač), zpátky vede tlačítko Domů.
+     * Když v projektoru není nebo se neotevře, seznam zůstane a řádek řekne proč.
+     */
+    private fun otevriAplikaci() {
+        prima = Tv.primaAplikace(this)
+        primaNejde = prima?.let { spoustec(it).orEmpty() } ?: "V projektoru není nainstalovaná"
+        kresli()
+    }
 
     private fun pripomen() {
         if (hraje) { panelDo = SystemClock.elapsedRealtime() + panelMs; hodiny.removeCallbacks(schovej); hodiny.postDelayed(schovej, panelMs + 50) }
@@ -265,7 +291,7 @@ class TvObrazovka : Activity() {
     private fun pust(s: Tv.Stanice, hned: Boolean = false) {
         naladena = s
         // Přenos, který mezitím skončil, v seznamu zůstává, dokud je naladěný. Ten, ze kterého se odešlo, zmizí.
-        stanice = Tv.nabidka(program.values.toList(), s)
+        stanice = Tv.nabidka(program.values.toList(), s, navic)
         cislo++
         // Novou volbu spouští jen její vlastní časovač. Čekání z předchozí volby už neplatí, jinak by se zeptala dvakrát.
         ceka = false
@@ -375,7 +401,7 @@ class TvObrazovka : Activity() {
                 if (p == null) return@runOnUiThread
                 programMam = SystemClock.elapsedRealtime()
                 program = p.associateBy { it.stanice.id }
-                stanice = Tv.nabidka(p, naladena)
+                stanice = Tv.nabidka(p, naladena, navic)
                 if (stanice.none { it.id == vybrana }) vybrana = naladena.id
                 kresli()
             }
@@ -393,7 +419,11 @@ class TvObrazovka : Activity() {
             val stav = when { s.id != naladena.id -> ""; nejde != null -> "nejde naladit"; hraje -> "právě hraje"; else -> "ladí se" }
             // Naladěná stanice, která hraje, vysílá, ať si program říká cokoli.
             val ticha = mlci(s) && !(s.id == naladena.id && hraje)
-            if (ticha) Polozka(s.id, "", s.jmeno, "Teď nevysílá", "", stav, s.id == vybrana, tlumena = true)
+            // Proč se neotevřela, stojí v řádku jednou: po nepovedeném OK důvod nahradí běžný popisek.
+            if (s.aplikace) Polozka(s.id, Tv.ODDIL_PRIMA, "Aplikace prima+", if (primaNejde.isNotEmpty()) "" else if (prima == null) "V projektoru není nainstalovaná" else "OK ji otevře, zpátky tlačítkem Domů",
+                "Kvalita podle tarifu prima+", primaNejde, s.id == vybrana, tlumena = prima == null)
+            else if (s.id == Tv.PRIMA_SPORT.id) Polozka(s.id, Tv.ODDIL_PRIMA, "Vlastní přehrávání", "Bez účtu, střední kvalita (432 řádků)", "", stav, s.id == vybrana)
+            else if (ticha) Polozka(s.id, "", s.jmeno, "Teď nevysílá", "", stav, s.id == vybrana, tlumena = true)
             else if (s.plus) Polozka(s.id, s.jmeno, Tv.aktualni(r, ted)?.ted?.nazev ?: s.jmeno, Tv.aktualni(r, ted)?.ted?.konec?.takeIf { it > 0 }?.let { "do " + SimpleDateFormat("H:mm", Locale.ROOT).format(Date(it)) }.orEmpty(), "", stav, s.id == vybrana)
             else Polozka(s.id, "", s.jmeno, prvni, druhy, stav, s.id == vybrana)
         }
