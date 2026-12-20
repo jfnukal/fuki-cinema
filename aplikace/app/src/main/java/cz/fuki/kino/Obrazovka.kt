@@ -257,7 +257,13 @@ class Obrazovka : Activity() {
     private fun aktualizace() = Stranka("Aktualizace a telefon", "Odkazy, město a vlastní jména lístků nastavíš nejlíp telefonem.") { listOfNotNull(
         instalace(),
         Radek("Zkontrolovat nová videa a verzi", klic = "kontrola") { prace("Kontroluji GitHub…") { Kino.zkontroluj(applicationContext); hledejNovou() } },
-        Radek("Nastavit z telefonu", { "QR kód" }, dal = true, klic = "telefon") { naTelefon() })
+        Radek("Nastavit z telefonu", { "QR kód" }, dal = true, klic = "telefon") { naTelefon() },
+        Radek("Novinky", podpis = "Co přibylo v posledních verzích", dal = true, klic = "novinky") { otevri(novinky()) })
+    }
+
+    /** Jeden řádek na záznam: datum a pod ním, co přibylo. Na řádky se jen najíždí, nic nedělají. */
+    private fun novinky() = Stranka("Novinky", "Co přibylo v posledních verzích, nejnovější nahoře. Máš verzi ${BuildConfig.VERSION_NAME}.") {
+        Novinky.vse(this).map { z -> Radek(z.kdy.ifEmpty { "Novinky" }, podpis = z.co.joinToString("\n") { "•  $it" }) }.ifEmpty { listOf(Radek("Zatím tu nic není")) }
     }
 
     private val filmy = Poradi("Filmy z Plexu", "Řady pod lístky v tomhle pořadí. Další díl filmové série se ukáže sám mezi rozkoukanými.", { volby.rady }, { f -> f(volby.rady)?.let { volby.rady = it; true } ?: false }, { it.jmeno }, {

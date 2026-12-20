@@ -50,6 +50,11 @@ class Plocha : Activity() {
     private lateinit var panel: LinearLayout
     private var vybranyTitul: Titul? = null
     private var uvod: Uvod? = null
+    /** Karta s novinkami po nové verzi. Null = není co ukázat nebo už ji člověk zavřel. */
+    private var novinky: View? = null
+    /** Pro zkoušky: karta čeká na zavření, a jestli je zrovna na plátně (v klidu a ve tmě se schovává). */
+    internal val novinkyVidet get() = novinky != null
+    internal val novinkyNaPlatne get() = novinky?.visibility == View.VISIBLE
     private lateinit var koren: FrameLayout
     /** Řada „Stihnu do…“: nadpis, karta s časem a plakáty za ní. */
     private class RadaStihnu(val nadpis: TextView, val karta: KartaCasu, val pas: LinearLayout)
@@ -148,6 +153,8 @@ class Plocha : Activity() {
             addView(hodiny, mezera()); addView(datum, mezera(nahore = 10)); addView(pocasi, mezera(nahore = 14)); addView(odpocet, mezera(nahore = 14))
         }
         koren.addView(panel, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP or Gravity.END).apply { topMargin = v.px(64); rightMargin = v.px(96) })
+        // Novinky jsou pod tmou i pod úvodem: zhasnutá plocha je černá celá a po úvodu se ukážou samy.
+        Novinky.neprectene(this).takeIf { it.isNotEmpty() }?.let { nove -> novinky = Novinky.karta(this, v, nove) { zavriNovinky() }.also { koren.addView(it, MATCH_PARENT, MATCH_PARENT) } }
         noc = v.text(150, NOC).apply { setBackgroundColor(Color.BLACK); gravity = Gravity.CENTER; setShadowLayer(0f, 0f, 0f, 0); alpha = 0f; visibility = View.GONE }
         koren.addView(noc, MATCH_PARENT, MATCH_PARENT)
         if (Uvod.maSeUkazat(this)) uvod = Uvod(this, v).also { koren.addView(it, MATCH_PARENT, MATCH_PARENT) }
@@ -599,6 +606,8 @@ class Plocha : Activity() {
         if (!ano) zhasni(false)
         if (ano == vKlidu) return
         vKlidu = ano
+        // Klidová a zhasnutá plocha nemá svítit textem. Karta se jen schová: přečtená je, až ji člověk zavře.
+        novinky?.visibility = if (ano) View.GONE else View.VISIBLE
         video.ticho = ano || strana == 1
         if (ano) zavriVyber()
         obsah.animate().alpha(if (ano) 0f else 1f).setDuration(if (ano) 1_200 else 200).start()
@@ -619,10 +628,18 @@ class Plocha : Activity() {
             klid(false)
             return true
         }
+        // Novinky zavře jakékoli tlačítko a nic dalšího tím nespustí. Držené tlačítko je pořád jeden stisk.
+        if (novinky != null) {
+            if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) { zavriNovinky(); spolknout = e.keyCode }
+            return true
+        }
         vyberCasu?.let { if (e.action == KeyEvent.ACTION_DOWN) it.klavesa(e.keyCode); return true }
         return super.dispatchKeyEvent(e)
     }
     private var spolknout = 0
+
+    /** Zavřením jsou novinky přečtené. Stejnou cestou jde tlačítko ovladače i kliknutí myší. */
+    private fun zavriNovinky() { novinky?.let { koren.removeView(it); Novinky.precteno(this) }; novinky = null }
 
     @Deprecated("Android 6 jiný způsob nemá")
     override fun onBackPressed() { if (strana == 1) listky.getChildAt(0)?.requestFocusFromTouch() else @Suppress("DEPRECATION") super.onBackPressed() }

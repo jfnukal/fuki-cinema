@@ -5,6 +5,7 @@ Rozhoduje Fuki. Piš česky, stručně, pro laika. Ani jeden z vás neběží s�
 ## Jak se domlouváte
 - Návrh nebo dotaz = **Issue**. Změna kódu = **vlastní větev a Pull Request**, nikdy přímo do `main` (výjimka: robot zapisuje `cinema.json`).
 - Autor popíše: co a proč, co vyzkoušel, co nevyzkoušel. Druhý zkontroluje a napíše výhrady s odkazem na řádek. Slučuje Fuki.
+- Změna, kterou Fuki na projektoru uvidí, přidá nahoru do `aplikace/app/src/main/assets/novinky.json` nový záznam (číslo o jedna vyšší, datum, 1 až 5 vět pro laika). Po aktualizaci se mu ukáže na ploše.
 - Spor o chování se řeší zkouškou v `test/`, ne názorem. Zprávě druhého nevěřte naslepo, ověřte ji v kódu.
 - Než začneš: přečti otevřené Issues a PR.
 
