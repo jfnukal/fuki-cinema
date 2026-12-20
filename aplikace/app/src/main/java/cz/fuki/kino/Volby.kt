@@ -207,6 +207,11 @@ class Volby(c: Context) {
         get() = p.getBoolean("tvPrima", true)
         set(v) = p.edit().putBoolean("tvPrima", v).apply()
 
+    /** Televize hraje ČT chráněnou cestou (Widevine), aby byly vidět i pořady, kde je jinak cedule o ochraně. */
+    var tvChranene: Boolean
+        get() = p.getBoolean("tvChranene", true)
+        set(v) = p.edit().putBoolean("tvChranene", v).apply()
+
     /** Označení stanice, která v TV hrála naposledy. Prázdné = ještě žádná. */
     var tvStanice: String
         get() = p.getString("tvStanice", "").orEmpty()

@@ -36,8 +36,8 @@ import kotlin.math.roundToInt
  * Zkouška, jestli projektor přehraje živé vysílání ČT. Nic nenastavuje a nic neukládá, jen pustí stanici a napíše,
  * co naměřila: obraz, zvuk, plynulost, ochranu přenosu a co umí plátno. Podle výsledku se teprve postaví obrazovka TV.
  *
- * Každá stanice se zkouší dvakrát: obyčejně a chráněně (Widevine). Chráněná cesta je jen tady, lístek Televize ji
- * nepoužívá. Ukáže, jestli projektor dostane licenci, na jakou kvalitu stačí a jestli je k tomu potřeba tvářit se
+ * Každá stanice se zkouší dvakrát: obyčejně a chráněně (Widevine). Stejnou chráněnou cestou hraje i lístek Televize,
+ * jen bez hlaviček webu. Zkouška ukáže, jestli projektor dostane licenci, na jakou kvalitu stačí a jestli je k tomu potřeba tvářit se
  * jako web ČT.
  *
  * Pátý pokus je Prima sport z vysílání pro chytré televize, viz [Tv.PRIMA_SPORT].

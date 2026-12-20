@@ -44,6 +44,8 @@ class TvObrazovkaTest {
         cisto()
         // Prima na porovnání má vlastní zkoušku. Ostatní zkoušejí seznam stanic ČT.
         Volby(c).tvPrima = false
+        // Chráněná cesta má taky vlastní zkoušky. Ostatní hrají obyčejné vysílání jako dřív.
+        Volby(c).tvChranene = false
         if (!klip.exists()) Klip.vyrob(klip, 30)
         odpoved = { hrat() }
         Tv.zdroj = { s -> ptali += s.id; odpoved(s) }
@@ -54,7 +56,7 @@ class TvObrazovkaTest {
     }
     @After fun uklid() {
         otevrena?.let { a -> i.runOnMainSync { a.finish() } }
-        Tv.zdroj = null; Tv.zdrojProgramu = null; TvObrazovka.hlas = null; Tv.hledacPrimy = null
+        Tv.zdroj = null; Tv.zdrojChraneny = null; Tv.zdrojProgramu = null; TvObrazovka.hlas = null; Tv.hledacPrimy = null
         TvObrazovka.panelMs = 3_500; TvObrazovka.odkladMs = 300; TvObrazovka.opravaMs = 60_000
         TvObrazovka.programMs = 60_000; TvObrazovka.tikMs = 10_000; TvObrazovka.programPlatiMs = 5 * 60_000
         Domu.spusteno = 0
@@ -161,10 +163,10 @@ class TvObrazovkaTest {
         klavesa(DOLU); klavesa(OK)
         cekej("ČT2 hraje") { hraje(a, 1) }
 
-        // Chráněný přenos se nepouští a řekne se to.
+        // Chráněný přenos se bez ochrany nepouští a řekne se to. Tady je ochrana v nastavení vypnutá.
         odpoved = { Tv.Vysilani(Uri.fromFile(klip).toString(), chranene = true, hls = false) }
         klavesa(NAHORU)
-        cekej("chráněný: ${karta(a)}") { karta(a).startsWith("ČT sport|ČT tenhle přenos pouští jen chráněně") }
+        cekej("chráněný: ${karta(a)}") { karta(a).startsWith("ČT sport|ČT tenhle přenos pouští jen chráněně a chráněné pořady ČT jsou v nastavení vypnuté") }
         assertNull("nic nehraje", na { a.p })
         klavesa(ZPET)
         cekej("Zpět z karty vrátí na plochu") { a.isDestroyed }
@@ -471,9 +473,92 @@ class TvObrazovkaTest {
     }
 
     /** Fuki 19. 12.: „Připrav i aplikaci Prima i vlastní a porovnáme.“ */
+    /**
+     * Fuki 20. 12.: chráněná ČT2 na projektoru hraje v plné kvalitě, ať tak hraje i Televize. Chráněně se hraje pořád,
+     * protože cedule o ochraně v obyčejném vysílání není nijak označená. Zkušební klip šifrovaný není, přehrávač si
+     * o licenci neřekne; že se o ni řekne u skutečného vysílání, ukázala Zkouška TV na projektoru.
+     */
+    @Test fun ctHrajeChranenouCestou() {
+        cisto()
+        assertTrue("zapnuté od začátku", Volby(c).tvChranene)
+        Volby(c).tvPrima = true; Tv.hledacPrimy = { null }
+        val chranene = Collections.synchronizedList(ArrayList<String>())
+        Tv.zdrojChraneny = { s -> chranene += s.id; Tv.Vysilani(Uri.fromFile(klip).toString(), chranene = true, hls = false) }
+        val a = otevri()
+        cekej("ČT sport hraje") { hraje(a, "CH_4") }
+        assertTrue("chráněnou cestou", na { a.sLicenci })
+        assertEquals(listOf("CH_4"), chranene.toList()); assertEquals("na obyčejné vysílání se nikdo neptal", emptyList<String>(), ptali.toList())
+        klavesa(OK)
+        assertTrue("v seznamu nic navíc: ${seznam(a)}", seznam(a).startsWith("▶ ČT sport (právě hraje)|ČT2"))
+        klavesa(ZPET)
+        klavesa(DOLU)
+        cekej("ČT2 taky chráněně") { hraje(a, "CH_2") && na { a.sLicenci } }
+        assertEquals(listOf("CH_4", "CH_2"), chranene.toList()); assertEquals(emptyList<String>(), ptali.toList())
+        assertEquals("hraje jen jeden", 1, na { a.vzniklo - a.uvolneno })
+        cekej("zapamatuje se") { Volby(c).tvStanice == "CH_2" }
+
+        // Prima sport ochranu nemá a na chráněnou adresu se u ní nikdo neptá.
+        klavesa(OK); klavesa(NAHORU); klavesa(NAHORU); klavesa(NAHORU)
+        assertTrue(seznam(a), seznam(a).contains("▶ Vlastní přehrávání"))
+        klavesa(OK)
+        cekej("Prima sport hraje") { hraje(a, "PRIMA_SPORT") }
+        assertFalse(na { a.sLicenci })
+        assertEquals(listOf("CH_4", "CH_2"), chranene.toList()); assertEquals(listOf("PRIMA_SPORT"), ptali.toList())
+    }
+
+    /** Když to chráněně nejde, hraje se obyčejné vysílání jako dřív a v seznamu stojí proč. Adresa na plátně není. */
+    @Test fun kdyzChraneneNejdeHrajeObycejne() {
+        Volby(c).tvChranene = true
+        val chranene = Collections.synchronizedList(ArrayList<String>())
+        val neni = Uri.fromFile(File(c.cacheDir, "tohle-neexistuje.mp4")).toString()
+        // ČT sport: ČT chráněnou adresu nedá. ČT2: dá, ale nejde načíst. ČT1: první adresa nejde, druhá ano.
+        Tv.zdrojChraneny = { s -> chranene += s.id; when (s.id) {
+            "CH_4" -> throw Tv.NejdeException("ČT odpověděla jinak, než aplikace čeká")
+            "CH_2" -> Tv.Vysilani(neni, chranene = true, hls = false)
+            else -> Tv.Vysilani(neni, chranene = true, hls = false, zalozni = Uri.fromFile(klip).toString())
+        } }
+        val a = otevri()
+        cekej("ČT sport hraje obyčejně") { hraje(a, "CH_4") }
+        assertFalse(na { a.sLicenci })
+        assertEquals(listOf("CH_4"), chranene.toList()); assertEquals(listOf("CH_4"), ptali.toList())
+        klavesa(OK)
+        assertEquals("▶ ČT sport (právě hraje, chráněně ne: ČT odpověděla jinak, než aplikace čeká)|ČT2$DALSI", seznam(a))
+        klavesa(ZPET)
+
+        // Nejde načíst: poprvé se zeptá ČT znovu a zkusí to zase chráněně, teprve potom hraje obyčejně.
+        ptali.clear(); chranene.clear()
+        klavesa(DOLU)
+        cekej("ČT2 hraje obyčejně: ${chranene.toList()} ${ptali.toList()}") { hraje(a, "CH_2") }
+        assertFalse(na { a.sLicenci })
+        assertEquals("chráněně dvakrát", listOf("CH_2", "CH_2"), chranene.toList()); assertEquals("obyčejně jednou", listOf("CH_2"), ptali.toList())
+        assertEquals("hraje jen jeden", 1, na { a.vzniklo - a.uvolneno })
+        klavesa(OK)
+        val s = seznam(a)
+        assertTrue(s, s.startsWith("ČT sport|▶ ČT2 (právě hraje, chráněně ne: "))
+        assertFalse("adresa na plátně není: $s", s.contains("file:") || s.contains("neexistuje"))
+        klavesa(ZPET)
+
+        // Druhá adresa téhož chráněného vysílání: zkusí se dřív než obyčejné.
+        ptali.clear(); chranene.clear()
+        klavesa(DOLU)
+        cekej("ČT1 hraje chráněně z druhé adresy: ${chranene.toList()} ${ptali.toList()}") { hraje(a, "CH_1") && na { a.sLicenci } }
+        assertEquals(listOf("CH_1"), chranene.toList()); assertEquals(emptyList<String>(), ptali.toList())
+        klavesa(OK)
+        assertTrue(seznam(a), seznam(a).contains("▶ ČT1 (právě hraje)"))
+        klavesa(ZPET)
+
+        // Přenos, který ČT pouští jen chráněně, se bez ochrany nepustí. Karta řekne, proč to chráněně nešlo.
+        odpoved = { Tv.Vysilani(Uri.fromFile(klip).toString(), chranene = true, hls = false) }
+        klavesa(NAHORU)
+        cekej("ČT2 nejde: ${karta(a)}") { karta(a).startsWith("ČT2|ČT tenhle přenos pouští jen chráněně a to se nepovedlo: ") }
+        assertNull("nic nehraje", na { a.p }); assertEquals(na { a.vzniklo }, na { a.uvolneno })
+        assertFalse(karta(a), karta(a).contains("file:") || karta(a).contains("neexistuje"))
+    }
+
     @Test fun primaSportNaPorovnani() {
         cisto()
         assertTrue("zapnuté, dokud si Fuki nevybere", Volby(c).tvPrima)
+        Volby(c).tvChranene = false
         Tv.hledacPrimy = { null }
         val PRIMA = "|Vlastní přehrávání|Aplikace prima+"
         val a = otevri()

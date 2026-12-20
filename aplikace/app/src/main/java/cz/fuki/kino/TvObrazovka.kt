@@ -18,6 +18,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.annotation.OptIn
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
@@ -26,6 +27,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -39,6 +41,11 @@ import java.util.Locale
  * - Jméno stanice se dole ukáže jen na chvíli po naladění. Při zápase na plátně nic nezůstává.
  *
  * Hraje vždycky jen jeden přehrávač a běží nejvýš jeden dotaz na ČT. Při přepnutí platí jen poslední volba.
+ *
+ * Stanice ČT se hrají chráněnou cestou (Widevine), stejně jako v prohlížeči: jen tak je vidět i pořad, místo kterého
+ * ČT v obyčejném vysílání pouští ceduli o ochraně. Cedule není nijak označená, proto se nečeká, až přijde, a chráněně
+ * se hraje pořád. Když to nejde (licence nepřijde, projektor ochranu neumí, vysílání nejde načíst), hraje se obyčejné
+ * vysílání jako dřív a v seznamu stanic je napsané proč. Jde to vypnout v Nastavení → Připojení a systém.
  *
  * Program (co běží a co bude potom) se načítá zvlášť a vysílání na něm nestojí: bez něj jsou vidět jen jména stanic.
  * Přenosy ČT sport Plus jsou v seznamu, jen dokud běží. Výběr se proto drží podle stanice, ne podle místa v seznamu.
@@ -113,6 +120,19 @@ class TvObrazovka : Activity() {
     internal var vzniklo = 0
         private set
     internal var uvolneno = 0
+        private set
+
+    /** Fuki chce ČT chráněnou cestou, viz [Volby.tvChranene]. */
+    private var ochrana = false
+    /** Proč chráněná cesta u naladěné stanice nevyšla. Null = zkouší se, hraje, nebo se o ni nestojí. */
+    private var ochranaNejde: String? = null
+    /** Projektor ochranu neumí vůbec. Dokud je obrazovka otevřená, u dalších stanic se už nezkouší. */
+    private var ochranaNikdy: String? = null
+    /** Jak se chráněné vysílání právě zkouší pustit a kolikrát k němu přišla licence. */
+    private var zpusob = Tv.Zpusob()
+    private var licenci = 0
+    /** Pro zkoušky: běžící přehrávač hraje chráněnou cestou. */
+    internal var sLicenci = false
         private set
 
     private var videt = false
@@ -222,6 +242,7 @@ class TvObrazovka : Activity() {
         super.onResume(); videt = true; relace++; seznamOtevreny = false
         // Fuki mohl mezitím aplikaci prima+ nainstalovat, nebo se z ní právě vrátil.
         prima = if (navic.isEmpty()) null else Tv.primaAplikace(this); primaNejde = ""
+        ochrana = Volby(this).tvChranene; ochranaNikdy = null
         pust(naladena, hned = true); tik.run()
     }
 
@@ -297,10 +318,18 @@ class TvObrazovka : Activity() {
         ceka = false
         zavri()
         nejde = null; hraje = false; volba = 0
+        // Každá volba zkouší chráněnou cestu znovu od začátku.
+        ochranaNejde = null; zpusob = Tv.Zpusob()
         kresli()
         hodiny.removeCallbacks(nacteni)
         hodiny.postDelayed(nacteni, if (hned) 0 else odkladMs)
     }
+
+    /** Prima sport ochranu nemá. U ČT se chráněná cesta zkouší, dokud u téhle stanice nebo vůbec neselhala. */
+    private fun chciOchranu(s: Tv.Stanice) = ochrana && ochranaNejde == null && ochranaNikdy == null && s.id != Tv.PRIMA_SPORT.id
+
+    /** Proč naladěná stanice ČT nehraje chráněně, i když má. Prázdné = hraje chráněně, nebo se o to nestojí. */
+    private fun bezOchranyProc(s: Tv.Stanice) = if (!ochrana || s.id == Tv.PRIMA_SPORT.id) "" else (ochranaNejde ?: ochranaNikdy).orEmpty()
 
     private fun nacti() {
         // Starý dotaz se zruší a na poslední volbu se zeptá, až opravdu skončí. Dva vedle sebe neběží nikdy.
@@ -310,22 +339,36 @@ class TvObrazovka : Activity() {
         val c = applicationContext
         val d = Tv.Dotaz()
         dotaz = d
+        val chci = chciOchranu(s)
         d.spust {
-            val v: Any = try { Tv.vysilani(c, s, d) } catch (e: Exception) { e }
+            // Chráněná adresa nejde zjistit: ve stejném dotazu se hned zeptá na obyčejnou. Dva dotazy vedle sebe neběží.
+            var bezOchrany: String? = null
+            var v: Any = try { if (chci) Tv.chranene(c, s, d) else Tv.vysilani(c, s, d) } catch (e: Exception) { e }
+            // Bez internetu by druhý dotaz jen prodloužil čekání na stejnou chybu.
+            if (chci && v is Exception && !d.zruseny && !Tv.bezSite(v)) { bezOchrany = Tv.proc(v); v = try { Tv.vysilani(c, s, d) } catch (e: Exception) { e } }
             runOnUiThread {
                 if (dotaz === d) dotaz = null
                 if (ceka) { ceka = false; hodiny.removeCallbacks(nacteni); if (videt) nacti() }
                 // Stanice, která teď nevysílá, odpoví ČT všelijak. Důvod z programu je srozumitelnější než její chyba.
-                else if (moje == cislo) { if (v is Tv.Vysilani) hraj(v, moje) else chyba(if (mlci(s)) "${s.jmeno} teď podle programu nevysílá" else Tv.proc(v as Exception)) }
+                else if (moje == cislo) {
+                    if (bezOchrany != null) ochranaNejde = bezOchrany
+                    if (v is Tv.Vysilani) hraj(v, moje, chci && bezOchrany == null) else chyba(if (mlci(s)) "${s.jmeno} teď podle programu nevysílá" else Tv.proc(v as Exception))
+                }
             }
         }
     }
 
-    private fun hraj(v: Tv.Vysilani, moje: Int) {
-        // Ochrana se neobchází.
-        if (v.chranene) return chyba("ČT tenhle přenos pouští jen chráněně a to Kino neumí")
+    /** [chranene] = adresa je z chráněné cesty a přehrávač si k ní řekne o licenci. */
+    private fun hraj(v: Tv.Vysilani, moje: Int, chranene: Boolean) {
+        // Ochrana se neobchází: chráněný přenos se pouští jen řádnou cestou, s licencí.
+        if (v.chranene && !chranene) return chyba(when {
+            !ochrana -> "ČT tenhle přenos pouští jen chráněně a chráněné pořady ČT jsou v nastavení vypnuté"
+            else -> "ČT tenhle přenos pouští jen chráněně a to se nepovedlo: ${bezOchranyProc(naladena)}"
+        })
         // Hrát smí jen jeden. Kdyby tu nějaký zbyl, napřed se uvolní.
         zavri()
+        val jak = zpusob
+        licenci = 0; sLicenci = chranene
         vzniklo++
         hlas?.invoke("tv+")
         val exo = ExoPlayer.Builder(this, DefaultRenderersFactory(this).setEnableDecoderFallback(true))
@@ -337,13 +380,47 @@ class TvObrazovka : Activity() {
             override fun onRenderedFirstFrame() { if (moje == cislo) naladeno() }
             override fun onIsPlayingChanged(ano: Boolean) { if (ano && moje == cislo) naladeno() }
             override fun onPlaybackStateChanged(s: Int) { if (s == Player.STATE_ENDED && moje == cislo) poChybe("přenos skončil") }
-            override fun onPlayerError(e: PlaybackException) { if (moje == cislo) poChybe(Tv.proc(e)) }
+            override fun onPlayerError(e: PlaybackException) { if (moje == cislo) { if (chranene) poChybeChraneneho(e, v, jak) else poChybe(Tv.proc(e)) } }
         })
-        exo.setMediaItem(MediaItem.Builder().setUri(v.adresa).apply { if (v.hls) setMimeType(MimeTypes.APPLICATION_M3U8) }.build())
+        if (chranene) {
+            if (jak.strop > 0) exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon().setMaxVideoSize(Int.MAX_VALUE, jak.strop).build()
+            exo.addAnalyticsListener(object : AnalyticsListener {
+                override fun onDrmKeysLoaded(t: AnalyticsListener.EventTime) { if (moje == cislo) licenci++ }
+            })
+        }
+        exo.setMediaItem(MediaItem.Builder().setUri(if (chranene && jak.zalozni) v.zalozni ?: v.adresa else v.adresa).apply {
+            if (v.hls) setMimeType(MimeTypes.APPLICATION_M3U8)
+            if (v.dash) setMimeType(MimeTypes.APPLICATION_MPD)
+            // Klíče se během vysílání střídají, každý si přehrávač vyžádá zvlášť. Hlavičky webu ČT si Televize nepůjčuje.
+            if (chranene) setDrmConfiguration(MediaItem.DrmConfiguration.Builder(C.WIDEVINE_UUID).setLicenseUri(Tv.LICENCE).setMultiSession(true).build())
+        }.build())
         exo.setVideoSurfaceView(platno)
         exo.playWhenReady = true
         exo.prepare()
         p = exo
+    }
+
+    /**
+     * Chráněné vysílání spadlo. Nejdřív se zkusí, co má smysl zkoušet chráněně dál (nižší kvalita, když licence nestačí
+     * na nejvyšší; druhá adresa, když první nejde načíst). Když už nic nezbývá, hraje se obyčejné vysílání a v seznamu
+     * je napsané proč. Výpadek sítě za ochranu nemůže: poprvé se jen zeptá ČT znovu, pořád chráněně.
+     */
+    private fun poChybeChraneneho(e: PlaybackException, v: Tv.Vysilani, jak: Tv.Zpusob) {
+        val proc = Tv.procChranene(e)
+        // Věta je bez adres, viz [Tv.procChranene].
+        android.util.Log.w("FukiKino", "TV chráněně nejde: $proc")
+        val krok = Tv.poChraneneChybe(jak, e.errorCode, licenci, v.zalozni != null, opraveno != 0L && SystemClock.elapsedRealtime() - opraveno < opravaMs)
+        krok.jinak?.let { zpusob = it; hraje = false; kresli(); return hraj(v, ++cislo, true) }
+        // Příště se zase začne hlavní adresou. Strop kvality zůstává: licence na víc nestačila.
+        if (krok.znovu) { zpusob = Tv.Zpusob(strop = jak.strop); return poChybe(proc) }
+        if (krok.nikdy) ochranaNikdy = proc
+        ochranaNejde = proc
+        cislo++
+        zavri()
+        hraje = false
+        kresli()
+        hodiny.removeCallbacks(nacteni)
+        hodiny.post(nacteni)
     }
 
     private fun naladeno() {
@@ -373,7 +450,7 @@ class TvObrazovka : Activity() {
 
     private fun chyba(proc: String) { zavri(); hraje = false; nejde = proc.replaceFirstChar { it.uppercase() }; volba = 0; kresli() }
 
-    private fun zavri() { p?.let { it.release(); uvolneno++; hlas?.invoke("tv-") }; p = null }
+    private fun zavri() { p?.let { it.release(); uvolneno++; hlas?.invoke("tv-") }; p = null; sLicenci = false }
 
     private fun ramecek(vybrane: Boolean) = GradientDrawable().apply {
         cornerRadius = vzhled.px(20).toFloat()
@@ -416,7 +493,8 @@ class TvObrazovka : Activity() {
         return stanice.map { s ->
             val r = program[s.id]
             val (prvni, druhy) = Tv.popis(r, ted)
-            val stav = when { s.id != naladena.id -> ""; nejde != null -> "nejde naladit"; hraje -> "právě hraje"; else -> "ladí se" }
+            // Když má stanice hrát chráněně a nehraje, je to tu napsané: místo pořadu může být vidět cedule ČT.
+            val stav = when { s.id != naladena.id -> ""; nejde != null -> "nejde naladit"; hraje -> "právě hraje" + bezOchranyProc(s).let { if (it.isEmpty()) "" else ", chráněně ne: $it" }; else -> "ladí se" }
             // Naladěná stanice, která hraje, vysílá, ať si program říká cokoli.
             val ticha = mlci(s) && !(s.id == naladena.id && hraje)
             // Proč se neotevřela, stojí v řádku jednou: po nepovedeném OK důvod nahradí běžný popisek.
