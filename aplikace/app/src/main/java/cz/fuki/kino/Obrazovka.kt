@@ -142,6 +142,8 @@ class Obrazovka : Activity() {
     private val polozky = ArrayList<View>()
     private val cesta = ArrayList<Stranka>()
     private val tady get() = cesta.last()
+    /** Kolik stránek bylo otevřených, když se sem přišlo rovnou z plochy. 0 = běžná cesta přes hlavní stránku. */
+    private var vstup = 0
     private var presun: Poradi<*>? = null
 
     private var nabidka: Aktualizace.Nova? = null
@@ -198,6 +200,7 @@ class Obrazovka : Activity() {
             addView(posuv, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
         })
         cesta += hlavni()
+        rovnouNa(intent.getStringExtra(Spousteni.KAM), intent.getIntExtra(Spousteni.KTERY, -1))
         // Uložené snímky videí, která už v projektoru nejsou, by tu zůstávaly navždy.
         Thread { try { Vzhled.uklidNahledu(java.io.File(cacheDir, "nahledy"), Kino.prehled(applicationContext).mapNotNull { it.video.path }.map { java.io.File(it) }) } catch (e: Exception) { /* nevadí, zkusí se příště */ } }.start()
         Kino.naplanuj(applicationContext)
@@ -206,25 +209,55 @@ class Obrazovka : Activity() {
 
     // ---- stránky ----
 
-    private fun hlavni() = Stranka("Nastavení", "Šipkami vyber řádek. Hodnotu mezi ‹ › změníš šipkou vlevo a vpravo.") { listOfNotNull(
+    /**
+     * Hlavní stránka je po oblastech (Fuki 20. 12., issue #49): pod každým řádkem stojí, co je uvnitř, ať se nic nehledá.
+     * Plocha je první: Nastavení je i to, co se otevře z Projectivy jako aplikace Fuki Kino, a jedno OK pak vede na plochu.
+     */
+    private fun hlavni() = Stranka("Nastavení", "Vyber, čeho se změna týká. U lístku pro HDMI, Televize a Plexu stačí na ploše podržet OK.") { listOfNotNull(
         Radek("Otevřít plochu Kino", dal = true) { startActivity(Intent(this, Plocha::class.java)) },
-        nabidka?.let { n -> Radek("Nainstalovat novou verzi 0.${n.cislo}") { prace("Stahuji novou verzi…") {
-            val okno = Aktualizace.priprav(applicationContext, n)
-            runOnUiThread { startActivity(okno) }
-        } } },
+        instalace(),
+        Radek("Plocha", { pocet(Spousteni.listky(this).size, "lístek", "lístky", "lístků") }, "Lístky a vstupy HDMI, vzhled, pozadí a videa, počasí", dal = true) { otevri(plocha()) },
+        Radek("Televize", { if (volby.tvPrima) "ČT a Prima" else "ČT" }, "Chráněné pořady ČT, Prima sport, zkouška vysílání", dal = true) { otevri(televize()) },
+        Radek("Filmy z Plexu", { if (volby.plexKlic.isEmpty()) "nepřipojeno" else pocet(volby.rady.size, "řada", "řady", "řad") }, "Řady filmů pod lístky, připojení Plexu", dal = true) { otevri(filmy.stranka); nactiKnihovny() },
+        Radek("Projektor", podpis = "Tlačítko Domů, po zapnutí, klidová obrazovka, zhasnutí, návrat k Projectivy", dal = true) { otevri(projektor()) },
+        Radek("Aktualizace a telefon", { "verze ${BuildConfig.VERSION_NAME}" }, "Nová verze, nová videa, nastavení z telefonu", dal = true) { otevri(aktualizace()) })
+    }
+
+    private fun instalace() = nabidka?.let { n -> Radek("Nainstalovat novou verzi 0.${n.cislo}") { prace("Stahuji novou verzi…") {
+        val okno = Aktualizace.priprav(applicationContext, n)
+        runOnUiThread { startActivity(okno) }
+    } } }
+
+    private fun plocha() = Stranka("Plocha", "Všechno, co je vidět na úvodní obrazovce.") { listOf(
+        Radek("Lístky na ploše", { pocet(Spousteni.listky(this).size, "lístek", "lístky", "lístků") }, "Pořadí, přidat, odebrat a vstup HDMI", dal = true) { otevri(listky.stranka) },
+        Radek("Vzhled plochy", { Podoba.VYBER.first { it.first == volby.podoba.vyber }.second }, "Vybraný lístek, záře, velikost lístků", dal = true) { otevri(vzhled()) },
+        Radek("Pozadí a videa", { if (volby.vlastni.isEmpty()) "" else "s vlastními videi" }, "Která videa hrají a v jakém pořadí", dal = true) { otevri(pozadi()) },
         vyber("Střídat videa", STRIDANI, { "po $it s" }, { volby.stridani }) { volby.stridani = it },
+        Radek("Počasí a kalendář", { volby.mesto.substringBefore(',') }, dal = true) { otevri(pocasi()) })
+    }
+
+    private fun televize() = Stranka("Televize", "Co hraje v lístku Televize. Stanice přepínáš přímo v něm.") { listOf(
+        prepinac("Chráněné pořady ČT", "Televize hraje ČT s ochranou, i pořady, kde byla místo obrazu cedule. Když to nejde, hraje obyčejně.", { volby.tvChranene }) { volby.tvChranene = it },
+        prepinac("Prima sport v Televizi", "Na porovnání: vlastní přehrávání a aplikace prima+, na konci seznamu stanic", { volby.tvPrima }) { volby.tvPrima = it },
+        Radek("Zkouška TV", { "ČT sport a ČT2" }, "Jestli projektor přehraje živé vysílání", dal = true) { startActivity(Intent(this, ZkouskaTv::class.java)) })
+    }
+
+    private fun projektor() = Stranka("Projektor", "Jak se Kino chová k ovladači a k projektoru, když se na nic nesahá.") { listOf(
+        Radek("Tlačítko Domů", { if (!Domu.povolena(this)) "nastavit na Kino" else if (volby.domu) "‹  otevře Kino  ›" else "‹  otevře Projectivy  ›" }, "Na ovladači", zmen = if (Domu.povolena(this)) { _ -> domu() } else null) { domu() },
+        Radek("Po zapnutí projektoru", { if (volby.poZapnuti) "‹  otevře Kino  ›" else "‹  nechá Projectivy  ›" },
+            if (PoZapnuti.vypnulaPojistka(this)) "Vypnulo se samo: plocha se po zapnutí dvakrát nerozběhla" else "Po startu i po probuzení ze spánku", zmen = { PoZapnuti.nastav(this, !volby.poZapnuti) }) { PoZapnuti.nastav(this, !volby.poZapnuti) },
         vyber("Klidová obrazovka", KLID, { "po $it min" }, { volby.klid }) { volby.klid = it },
         vyber("Zhasnout obraz", ZHASNOUT, { "po $it min" }, { volby.zhasnout }, "Černo a tlumené hodiny, video se zastaví") { volby.zhasnout = it },
-        Radek("Filmy z Plexu", { if (volby.plexKlic.isEmpty()) "nepřipojeno" else pocet(volby.rady.size, "řada", "řady", "řad") }, dal = true) { otevri(filmy.stranka); nactiKnihovny() },
-        Radek("Lístky na ploše", { pocet(Spousteni.listky(this).size, "lístek", "lístky", "lístků") }, dal = true) { otevri(listky.stranka) },
-        Radek("Vzhled plochy", { Podoba.VYBER.first { it.first == volby.podoba.vyber }.second }, dal = true) { otevri(vzhled()) },
-        Radek("Pozadí", { if (volby.vlastni.isEmpty()) "" else "s vlastními videi" }, dal = true) { otevri(pozadi()) },
-        Radek("Počasí a kalendář", { volby.mesto.substringBefore(',') }, dal = true) { otevri(pocasi()) },
-        Radek("Připojení a systém", { "verze ${BuildConfig.VERSION_NAME}" }, dal = true) { otevri(system()) },
-        Radek("Nouzový návrat k Projectivy", dal = true) { otevri(potvrd("Nouzový návrat", "Tlačítko Domů přestane otevírat Kino, po zapnutí zůstane Projectivy a hned se otevře. Nic se nesmaže. Zpátky to zapneš v Připojení a systém.", "Vrátit Projectivy") {
+        Radek("Nouzový návrat k Projectivy", dal = true) { otevri(potvrd("Nouzový návrat", "Tlačítko Domů přestane otevírat Kino, po zapnutí zůstane Projectivy a hned se otevře. Nic se nesmaže. Zpátky to zapneš v Nastavení → Projektor.", "Vrátit Projectivy") {
             Kino.nouze(this)
             Spousteni.aplikaci(this, Kino.PROJECTIVY)?.let { rekni("Projectivy: $it") }
         }) })
+    }
+
+    private fun aktualizace() = Stranka("Aktualizace a telefon", "Odkazy, město a vlastní jména lístků nastavíš nejlíp telefonem.") { listOfNotNull(
+        instalace(),
+        Radek("Zkontrolovat nová videa a verzi") { prace("Kontroluji GitHub…") { Kino.zkontroluj(applicationContext); hledejNovou() } },
+        Radek("Nastavit z telefonu", { "QR kód" }, dal = true) { naTelefon() })
     }
 
     private val filmy = Poradi("Filmy z Plexu", "Řady pod lístky v tomhle pořadí. Další díl filmové série se ukáže sám mezi rozkoukanými.", { volby.rady }, { f -> f(volby.rady)?.let { volby.rady = it; true } ?: false }, { it.jmeno }, {
@@ -401,17 +434,6 @@ class Obrazovka : Activity() {
             Radek("Odpojit") { odpoj(); zpet(); rekni("$popis: odpojeno") }) })
     }
 
-    private fun system() = Stranka("Připojení a systém", "Odkazy, město a vlastní jména lístků nastavíš nejlíp telefonem.") { listOf(
-        Radek("Nastavit z telefonu", { "QR kód" }, dal = true) { naTelefon() },
-        Radek("Tlačítko Domů", { if (!Domu.povolena(this)) "nastavit na Kino" else if (volby.domu) "‹  otevře Kino  ›" else "‹  otevře Projectivy  ›" }, "Na ovladači", zmen = if (Domu.povolena(this)) { _ -> domu() } else null) { domu() },
-        Radek("Po zapnutí projektoru", { if (volby.poZapnuti) "‹  otevře Kino  ›" else "‹  nechá Projectivy  ›" },
-            if (PoZapnuti.vypnulaPojistka(this)) "Vypnulo se samo: plocha se po zapnutí dvakrát nerozběhla" else "Po startu i po probuzení ze spánku", zmen = { PoZapnuti.nastav(this, !volby.poZapnuti) }) { PoZapnuti.nastav(this, !volby.poZapnuti) },
-        Radek("Zkontrolovat nová videa a verzi") { prace("Kontroluji GitHub…") { Kino.zkontroluj(applicationContext); hledejNovou() } },
-        prepinac("Chráněné pořady ČT", "Televize hraje ČT s ochranou, i pořady, kde byla místo obrazu cedule. Když to nejde, hraje obyčejně.", { volby.tvChranene }) { volby.tvChranene = it },
-        prepinac("Prima sport v Televizi", "Na porovnání: vlastní přehrávání a aplikace prima+, na konci seznamu stanic", { volby.tvPrima }) { volby.tvPrima = it },
-        Radek("Zkouška TV", { "ČT sport a ČT2" }, "Jestli projektor přehraje živé vysílání", dal = true) { startActivity(Intent(this, ZkouskaTv::class.java)) })
-    }
-
     private fun domu() {
         if (Domu.povolena(this)) volby.domu = !volby.domu
         else { volby.domu = true; rekni(Domu.otevriNastaveni(this) ?: "V Usnadnění zapni „${getString(R.string.domu)}“") }
@@ -443,6 +465,9 @@ class Obrazovka : Activity() {
         private var odkud = 0
         val stranka = Stranka(nadpis, co) { radky() }
 
+        /** Stránka položky na místě [i], jako by na ni člověk v seznamu zmáčkl OK. Null = taková tam není. */
+        fun polozka(i: Int): Stranka? = cti().let { l -> l.getOrNull(i)?.let { akce(i, it, l) } }
+
         private fun radky(): List<Radek> {
             val p = prac
             val videl = p ?: cti()
@@ -467,7 +492,19 @@ class Obrazovka : Activity() {
         private fun akce(i0: Int, x0: T, videl0: List<T>): Stranka {
             var i = i0; var x = x0; var videl = videl0
             lateinit var s: Stranka
-            s = Stranka(jmeno(x), popis(x)) { listOf(
+            s = Stranka(jmeno(x), popis(x)) { // Co se u položky dá nastavit (vstup HDMI), je první. Kvůli tomu sem člověk nejčastěji jde.
+                upravy(x).map { u ->
+                    val zmena: (Int) -> Unit = { o ->
+                        var nasel = false
+                        var po: List<T>? = null
+                        var kam = 0
+                        zmen { ted -> kde(ted, videl, i, x)?.let { k -> nasel = true; u.dalsi(o, ted, k)?.let { nova -> ted.toMutableList().also { it[k] = nova; po = it; kam = k } } } }
+                        val p = po
+                        if (p == null) rekni(if (nasel) u.nejde else zmenilSe)
+                        else { videl = p; i = kam; x = p[kam]; s.nadpis = jmeno(x); s.co = popis(x); kresli(); rekni(u.hotovo(x)) }
+                    }
+                    Radek(u.popis, { "‹  ${u.hodnota(x)}  ›" }, u.podpis, zmen = zmena) { zmena(1) }
+                } + listOf(
                 Radek("Přesunout") {
                     val ted = cti()
                     val k = kde(ted, videl, i, x)
@@ -479,18 +516,7 @@ class Obrazovka : Activity() {
                     var posledni = false
                     val ok = zmen { ted -> kde(ted, videl, i, x)?.let { k -> if (ted.size < 2) { posledni = true; null } else ted.filterIndexed { n, _ -> n != k } } }
                     if (posledni) rekni("Aspoň jedna položka musí zůstat") else { zpet(); rekni(if (ok) "${jmeno(x)}: odebráno" else zmenilSe) }
-                }) + upravy(x).map { u ->
-                    val zmena: (Int) -> Unit = { o ->
-                        var nasel = false
-                        var po: List<T>? = null
-                        var kam = 0
-                        zmen { ted -> kde(ted, videl, i, x)?.let { k -> nasel = true; u.dalsi(o, ted, k)?.let { nova -> ted.toMutableList().also { it[k] = nova; po = it; kam = k } } } }
-                        val p = po
-                        if (p == null) rekni(if (nasel) u.nejde else zmenilSe)
-                        else { videl = p; i = kam; x = p[kam]; s.nadpis = jmeno(x); s.co = popis(x); kresli(); rekni(u.hotovo(x)) }
-                    }
-                    Radek(u.popis, { "‹  ${u.hodnota(x)}  ›" }, u.podpis, zmen = zmena) { zmena(1) }
-                } }
+                }) }
             return s
         }
 
@@ -699,7 +725,25 @@ class Obrazovka : Activity() {
     private fun zpet() { if (cesta.size > 1) { cesta.removeAt(cesta.size - 1); rekni(""); kresli() } }
 
     @Deprecated("Android 6 jiný způsob nemá")
-    override fun onBackPressed() { if (cesta.size > 1) zpet() else @Suppress("DEPRECATION") super.onBackPressed() }
+    /** Kdo přišel z plochy podržením OK na lístku, toho Zpět vrací rovnou na plochu, ne přes celé nastavení. */
+    override fun onBackPressed() {
+        if (vstup > 0 && cesta.size < vstup) vstup = 0
+        if (cesta.size > 1 && cesta.size != vstup) zpet() else @Suppress("DEPRECATION") super.onBackPressed()
+    }
+
+    /**
+     * Podržené OK na lístku na ploše otevírá nastavení právě toho lístku ([Spousteni.poPodrzeni]). Stránky nad ní se
+     * poskládají jako při běžné cestě: Přesunout se z ní vrací do seznamu lístků a potřebuje ho pod sebou.
+     */
+    private fun rovnouNa(kam: String?, ktery: Int) {
+        when (kam) {
+            "tv" -> cesta += televize()
+            "plex" -> { cesta += filmy.stranka; nactiKnihovny() }
+            "listek" -> { cesta += plocha(); cesta += listky.stranka; listky.polozka(ktery)?.let { cesta += it } }
+            else -> return
+        }
+        vstup = cesta.size
+    }
 
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
         val p = presun ?: return super.dispatchKeyEvent(e)
@@ -754,7 +798,7 @@ class Obrazovka : Activity() {
 
     /** Přehled je jen tam, kde k něčemu je. */
     private fun napisStav() {
-        stav.text = if (tady.nadpis !in setOf("Nastavení", "Připojení a systém")) "" else listOf(
+        stav.text = if (tady.nadpis !in setOf("Nastavení", "Aktualizace a telefon")) "" else listOf(
             "Videa: ${Kino.videa(this).joinToString { Video.popis(it.lastPathSegment!!) }.ifEmpty { "zatím nic" }}",
             "Poslední kontrola: ${Kino.posledni(this)}", "Počasí: Open-Meteo.com").joinToString("\n")
     }

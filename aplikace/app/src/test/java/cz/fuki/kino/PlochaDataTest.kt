@@ -14,6 +14,16 @@ class PlochaDataTest {
     private fun ical(vararg u: String) = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\n" + u.joinToString("") { "BEGIN:VEVENT\r\n$it\r\nEND:VEVENT\r\n" } + "END:VCALENDAR\r\n"
     private fun dne(text: String, r: Int, m: Int, d: Int) = Kalendar.udalosti(text, Kalendar.den(r, m, d), praha).map { "${it.cas} ${it.nazev}".trim() }
 
+    /** Fuki 20. 12.: podržené OK na lístku vede do nastavení jen tam, kde je co nastavit. */
+    @Test fun kamVedePodrzeneOkNaListku() {
+        assertEquals("listek", Spousteni.poPodrzeni(Listek("hdmi", "3", "Xbox", "xbox")))
+        assertEquals("listek", Spousteni.poPodrzeni(Listek("hdmi", "1", "HDMI 1", "hdmi1")))
+        assertEquals("tv", Spousteni.poPodrzeni(Tv.LISTEK))
+        assertEquals("plex", Spousteni.poPodrzeni(Listek("app", "com.plexapp.android", "Plex", "plex")))
+        for (l in listOf(Listek("app", "com.google.android.youtube.tv", "YouTube", "youtube"), Listek("vse", "", "Aplikace", "aplikace"), Listek("nastaveni", "", "Nastavení", "nastaveni"), Listek("doma", "", "Doma", "doma")))
+            assertNull(l.jmeno, Spousteni.poPodrzeni(l))
+    }
+
     @Test fun denTamAZpet() {
         for (d in -1000..40000) { val (r, m, x) = Kalendar.rozloz(d); assertEquals(d, Kalendar.den(r, m, x)) }
         assertEquals(0, Kalendar.den(1970, 1, 1)); assertEquals(Triple(2024, 2, 29), Kalendar.rozloz(Kalendar.den(2024, 2, 29)))

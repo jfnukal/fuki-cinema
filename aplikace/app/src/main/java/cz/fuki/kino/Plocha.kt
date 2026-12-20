@@ -281,6 +281,8 @@ class Plocha : Activity() {
             listky.addView(ListekView(this, l, ikona, podoba).apply {
                 maly = i >= velkych
                 setOnClickListener { spust(l) }
+                // Podržené OK: nastavení právě tohohle lístku. Kde není co nastavit, zůstává to obyčejné OK.
+                setOnLongClickListener { Spousteni.poPodrzeni(l)?.let { kam -> startActivity(Intent(this@Plocha, Obrazovka::class.java).putExtra(Spousteni.KAM, kam).putExtra(Spousteni.KTERY, i)); true } ?: false }
             }, LinearLayout.LayoutParams(v.px(if (i < velkych) podoba.sirka else podoba.utrzek), v.px(podoba.vyska)).apply { if (i < nove.size - 1) rightMargin = v.px(podoba.mezera) })
         }
         listky.getChildAt(0)?.requestFocusFromTouch()
