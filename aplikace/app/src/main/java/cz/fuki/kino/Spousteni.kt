@@ -44,6 +44,21 @@ object Spousteni {
         return Listek(druh, cil, j, obrazek)
     }
 
+    /** Kam v nastavení vede podržené OK na lístku a kolikátý lístek to byl. Čte to [Obrazovka]. */
+    const val KAM = "kam"
+    const val KTERY = "ktery"
+
+    /**
+     * Podržené OK na lístku na ploše otevře nastavení právě toho lístku, ale jen kde je co nastavit (Fuki 20. 12.):
+     * lístek pro HDMI má vstup, Televize svoje stanice, Plex řady filmů. Null = nic takového, podržení je obyčejné OK.
+     */
+    fun poPodrzeni(l: Listek): String? = when {
+        l.druh == "hdmi" -> "listek"
+        l.druh == "tv" -> "tv"
+        l.druh == "app" && l.cil == PLEX -> "plex"
+        else -> null
+    }
+
     /** Vrátí null, když se povedlo, jinak větu pro člověka. */
     fun spust(c: Context, l: Listek): String? = when (l.druh) {
         "app" -> aplikaci(c, l.cil)

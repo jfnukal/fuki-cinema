@@ -45,7 +45,7 @@ import java.util.Locale
  * Stanice ČT se hrají chráněnou cestou (Widevine), stejně jako v prohlížeči: jen tak je vidět i pořad, místo kterého
  * ČT v obyčejném vysílání pouští ceduli o ochraně. Cedule není nijak označená, proto se nečeká, až přijde, a chráněně
  * se hraje pořád. Když to nejde (licence nepřijde, projektor ochranu neumí, vysílání nejde načíst), hraje se obyčejné
- * vysílání jako dřív a v seznamu stanic je napsané proč. Jde to vypnout v Nastavení → Připojení a systém.
+ * vysílání jako dřív a v seznamu stanic je napsané proč. Jde to vypnout v Nastavení → Televize.
  *
  * Program (co běží a co bude potom) se načítá zvlášť a vysílání na něm nestojí: bez něj jsou vidět jen jména stanic.
  * Přenosy ČT sport Plus jsou v seznamu, jen dokud běží. Výběr se proto drží podle stanice, ne podle místa v seznamu.

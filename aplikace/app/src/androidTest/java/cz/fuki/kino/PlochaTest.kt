@@ -72,6 +72,8 @@ class PlochaTest {
         Kino.slozka(c).deleteRecursively()
         File(c.cacheDir, "nahledy").deleteRecursively()
         bezKontrol(c)
+        // Nastavení se po otevření ptá GitHubu na novou verzi. Zkoušky nemají záviset na tom, co zrovna vyšlo.
+        Aktualizace.zdroj = { null }
         domov = Domov(i.context)
     }
     companion object {
@@ -84,7 +86,7 @@ class PlochaTest {
         }
     }
 
-    @After fun uklid() = domov.close()
+    @After fun uklid() { domov.close(); Aktualizace.zdroj = null }
 
     private fun uvod(uzByl: Boolean) = c.getSharedPreferences("uvod", Context.MODE_PRIVATE).edit().putLong("uvodStart", if (uzByl) System.currentTimeMillis() - SystemClock.elapsedRealtime() else 0).commit()
 
@@ -848,16 +850,25 @@ class PlochaTest {
     @Test fun nastaveniOvladacem() {
         val v = Volby(c)
         val o = spust(Obrazovka::class.java)
-        fun naRadek(zacatek: String) { repeat(12) { if (!vyber(o).startsWith(zacatek)) klavesa(DOLU) }; assertTrue("řádek $zacatek, je ${vyber(o)}", vyber(o).startsWith(zacatek)) }
+        fun naRadek(zacatek: String) = naRadek(o, zacatek)
         fun nahoru() { repeat(12) { klavesa(NAHORU) } }
         fun jmena() = Spousteni.listky(c).map { it.jmeno }
-        nahoru(); assertEquals("plocha je hned první", "Otevřít plochu Kino", vyber(o)); naRadek("Střídat videa: po 5 minutách")
+        fun napsano() = na { texty(o.window.decorView) }
+        // Fuki 20. 12. (issue #49): hlavní stránka je po oblastech a pod každou stojí, co v ní je.
+        nahoru(); assertEquals("plocha je hned první", "Otevřít plochu Kino", vyber(o))
+        for (oblast in listOf("Plocha", "Televize", "Filmy z Plexu", "Projektor", "Aktualizace a telefon")) assertTrue("$oblast v ${napsano()}", oblast in napsano())
+        assertTrue("vstup HDMI je vidět už z hlavní stránky: ${napsano()}", "Lístky a vstupy HDMI, vzhled, pozadí a videa, počasí" in napsano())
+        for (pryc in listOf("Střídat videa", "Klidová obrazovka", "Lístky na ploše", "Připojení a systém", "Nouzový návrat k Projectivy")) assertFalse("$pryc už na hlavní stránce není", pryc in napsano())
         snimek("20-nastaveni")
-        klavesa(VPRAVO); assertEquals(600, v.stridani); assertEquals("Střídat videa: po 10 minutách", vyber(o))
-        repeat(2) { klavesa(KeyEvent.KEYCODE_DPAD_LEFT) }; assertEquals(180, v.stridani)
+        naRadek("Projektor"); klavesa(OK); snimek("20-projektor")
         naRadek("Klidová obrazovka"); klavesa(OK); assertEquals("OK posune na další hodnotu", 5, v.klid)
         naRadek("Zhasnout obraz: po 30 minutách"); klavesa(VPRAVO); assertEquals(60, v.zhasnout)
+        klavesa(ZPET); assertTrue("Zpět vrací na řádek, ze kterého se šlo: ${vyber(o)}", vyber(o).startsWith("Projektor"))
 
+        naRadek("Plocha"); klavesa(OK); assertTrue(vyber(o), vyber(o).startsWith("Lístky na ploše")); snimek("20-plocha")
+        naRadek("Střídat videa: po 5 minutách")
+        klavesa(VPRAVO); assertEquals(600, v.stridani); assertEquals("Střídat videa: po 10 minutách", vyber(o))
+        repeat(2) { klavesa(KeyEvent.KEYCODE_DPAD_LEFT) }; assertEquals(180, v.stridani)
         naRadek("Lístky na ploše"); klavesa(OK)
         assertEquals(listOf("Plex", "Xbox", "Aplikace", "Nastavení"), jmena())
         snimek("21-listky")
@@ -878,10 +889,157 @@ class PlochaTest {
         klavesa(ZPET); klavesa(ZPET)
         naRadek("Pozadí"); klavesa(OK); naRadek("Zvuk videí: naplno"); klavesa(VPRAVO); assertEquals(0, v.zvuk); naRadek("Video podle lístku: zapnuto"); klavesa(VPRAVO); assertFalse(v.podleKarty); snimek("25-pozadi"); klavesa(ZPET)
         naRadek("Počasí"); klavesa(OK); snimek("26-pocasi"); klavesa(ZPET)
-        naRadek("Připojení"); klavesa(OK); snimek("27-system"); klavesa(ZPET)
+        klavesa(ZPET); assertTrue(vyber(o), vyber(o).startsWith("Plocha"))
+        naRadek("Televize"); klavesa(OK); assertEquals("Chráněné pořady ČT: zapnuto", vyber(o)); snimek("27-televize")
+        naRadek("Prima sport v Televizi"); naRadek("Zkouška TV"); klavesa(ZPET)
+        naRadek("Aktualizace a telefon"); klavesa(OK); naRadek("Zkontrolovat nová videa a verzi"); snimek("27-system")
+        naRadek("Nastavit z telefonu"); klavesa(ZPET)
+        naRadek("Projektor"); klavesa(OK)
         naRadek("Nouzový návrat"); klavesa(OK); assertEquals("nebezpečné není předvybrané", "Nechat být", vyber(o)); snimek("28-nouze")
         v.domu = true; klavesa(DOLU); klavesa(OK); assertFalse("Domů už Kino neotevře", v.domu)
+        klavesa(ZPET); assertTrue("z oblasti se Zpět vrací na hlavní stránku: ${vyber(o)}", vyber(o).startsWith("Projektor"))
         klavesa(ZPET); SystemClock.sleep(500); assertTrue("Zpět z první stránky zavře", o.isFinishing || o.isDestroyed)
+    }
+
+    /**
+     * Fuki 20. 12. (issue #49): podržené OK na lístku na ploše otevře nastavení právě toho lístku, ale jen kde je co
+     * nastavit. Xbox nenašel, kde se mu mění vstup HDMI. Zpět odtud vede rovnou na plochu, ne přes celé nastavení.
+     */
+    @Test fun podrzeneOkNaListkuOtevreJehoNastaveni() {
+        val v = Volby(c); v.domaZna = true
+        val xbox = Listek("hdmi", "3", "Xbox", "xbox"); val aplikace = Listek("vse", "", "Aplikace", "aplikace")
+        // Kontrola GPT u #50: Xbox není první. Po změně vstupu se lístky kreslí znovu a výběr musí zůstat na něm.
+        v.listky = listOf(aplikace, xbox)
+        val VLEVO = KeyEvent.KEYCODE_DPAD_LEFT
+        fun podrz() {
+            val t = SystemClock.uptimeMillis()
+            i.sendKeySync(KeyEvent(t, t, KeyEvent.ACTION_DOWN, OK, 0))
+            SystemClock.sleep(android.view.ViewConfiguration.getLongPressTimeout() + 500L)
+            i.sendKeySync(KeyEvent(t, SystemClock.uptimeMillis(), KeyEvent.ACTION_UP, OK, 0)); i.waitForIdleSync()
+        }
+        val nastaveni = i.addMonitor(Obrazovka::class.java.name, null, false)
+        val vsechny = i.addMonitor(VsechnyAplikace::class.java.name, null, false)
+        // Čerstvý emulátor je v dotykovém režimu a lístek by neměl výběr.
+        i.setInTouchMode(false)
+        try {
+            val p = otevri()
+            cekej("první jsou Aplikace: ${vybrane(p)}") { vybrane(p) == "Aplikace" }
+            klavesa(VPRAVO)
+            cekej("Xbox: ${vybrane(p)}") { vybrane(p) == "Xbox" }
+            podrz()
+            val o = nastaveni.waitForActivityWithTimeout(8_000) as? Obrazovka ?: throw AssertionError("podržené OK na Xboxu nastavení neotevřelo")
+            i.waitForIdleSync(); SystemClock.sleep(500)
+            assertEquals("rovnou na vstupu", "Vstup: HDMI 3", vyber(o))
+            snimek("71-podrzene-ok")
+            // Ovladač při držení posílá OK pořád dokola. Vstup se tím nesmí sám přepnout.
+            repeat(3) { n -> i.sendKeySync(KeyEvent(SystemClock.uptimeMillis() - 900, SystemClock.uptimeMillis(), KeyEvent.ACTION_DOWN, OK, n + 5)) }
+            i.sendKeySync(KeyEvent(SystemClock.uptimeMillis() - 900, SystemClock.uptimeMillis(), KeyEvent.ACTION_UP, OK, 0)); i.waitForIdleSync()
+            assertEquals("držené OK nic nepřepnulo", listOf(aplikace, xbox), Spousteni.listky(c))
+            assertTrue(na { texty(o.window.decorView) }.toString(), na { texty(o.window.decorView) }.any { it == "Xbox" })
+            klavesa(VPRAVO)
+            assertEquals(listOf(aplikace, Listek("hdmi", "1", "Xbox", "xbox")), Spousteni.listky(c)); assertEquals("Vstup: HDMI 1", vyber(o))
+            klavesa(ZPET)
+            cekej("Zpět vede rovnou na plochu") { o.isFinishing || o.isDestroyed }
+            cekej("plocha je zpátky") { na { p.hasWindowFocus() } }
+            SystemClock.sleep(600)
+            assertEquals("lístky se překreslily s novým vstupem a výběr zůstal na Xboxu, ne na prvním lístku", "Xbox", vybrane(p))
+            assertEquals("1", na { listkyV(p.window.decorView).first { it.listek.jmeno == "Xbox" }.listek.cil })
+            assertEquals("krátké OK se tím nespustilo", 0, vsechny.hits)
+
+            // Lístek, kde není co nastavit: podržení je obyčejné OK.
+            klavesa(VLEVO)
+            cekej("Aplikace: ${vybrane(p)}") { vybrane(p) == "Aplikace" }
+            podrz()
+            val a = vsechny.waitForActivityWithTimeout(8_000) ?: throw AssertionError("podržené OK na Aplikacích nic neotevřelo")
+            assertEquals("nastavení se podruhé neotevřelo", 1, nastaveni.hits)
+            na { a.finish() }
+
+        } finally { i.removeMonitor(nastaveni); i.removeMonitor(vsechny) }
+    }
+
+    /** Totéž z druhé strany: nastavení otevřené rovnou na Televizi, Plexu a na lístku, a co dělá Zpět. */
+    @Test fun nastaveniOtevreneRovnouNaMiste() {
+        val v = Volby(c); v.domaZna = true
+        val xbox = Listek("hdmi", "3", "Xbox", "xbox"); val aplikace = Listek("vse", "", "Aplikace", "aplikace")
+        v.listky = listOf(aplikace, xbox)
+        fun rovnou(kam: String, ktery: Int = -1) = (i.startActivitySync(Intent(c, Obrazovka::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(Spousteni.KAM, kam).putExtra(Spousteni.KTERY, ktery)) as Obrazovka).also { i.waitForIdleSync(); SystemClock.sleep(400) }
+        fun zavrena(o: Obrazovka) = o.isFinishing || o.isDestroyed
+
+        val tv = rovnou("tv")
+        assertEquals("Chráněné pořady ČT: zapnuto", vyber(tv))
+        klavesa(ZPET); cekej("z Televize rovnou pryč") { zavrena(tv) }
+
+        val plex = rovnou("plex")
+        assertTrue(na { texty(plex.window.decorView) }.toString(), na { texty(plex.window.decorView) }.any { it == "Filmy z Plexu" })
+        klavesa(ZPET); cekej("z Plexu rovnou pryč") { zavrena(plex) }
+
+        // Lístek: Přesunout potřebuje pod sebou seznam lístků. Po přesunu se Zpět chová jako v běžném nastavení.
+        val l = rovnou("listek", 1)
+        assertEquals("Vstup: HDMI 3", vyber(l))
+        naRadek(l, "Přesunout"); klavesa(OK); klavesa(NAHORU); klavesa(OK)
+        assertEquals(listOf(xbox, aplikace), Spousteni.listky(c)); assertTrue(vyber(l), vyber(l).startsWith("1.  Xbox"))
+        // Kontrola GPT u #50: po přesunu je to běžné nastavení. Zpět z jiného lístku vede do seznamu, ne ven.
+        naRadek(l, "2.  Aplikace"); klavesa(OK); assertEquals("Přesunout", vyber(l))
+        klavesa(ZPET); assertTrue("zpátky v seznamu: ${vyber(l)}", vyber(l).startsWith("2.  Aplikace")); assertFalse(zavrena(l))
+        naRadek(l, "1.  Xbox"); klavesa(OK); assertEquals("Vstup: HDMI 3", vyber(l))
+        klavesa(ZPET); assertTrue("i z téhož lístku podruhé: ${vyber(l)}", vyber(l).startsWith("1.  Xbox")); assertFalse(zavrena(l))
+        klavesa(ZPET); assertTrue("ze seznamu o stránku výš: ${vyber(l)}", vyber(l).startsWith("Lístky na ploše")); assertFalse(zavrena(l))
+        klavesa(ZPET); assertEquals("a pak na hlavní stránku", "Otevřít plochu Kino", vyber(l)); assertFalse(zavrena(l))
+        klavesa(ZPET); cekej("a z hlavní stránky ven") { zavrena(l) }
+
+        // Lístek, který tam není (mezitím ho odebral telefon): otevře se seznam lístků, nic nespadne.
+        val neni = rovnou("listek", 7)
+        assertTrue(vyber(neni), vyber(neni).startsWith("1.  Xbox"))
+        klavesa(ZPET); cekej("ze seznamu rovnou pryč") { zavrena(neni) }
+    }
+
+    /**
+     * Kontrola GPT u #50: nová verze se najde, až když je otevřená oblast Aktualizace a telefon. Řádek instalace má
+     * přibýt hned, ne až po návratu, a výběr má zůstat na řádku, na kterém byl. Totéž na hlavní stránce.
+     */
+    @Test fun novaVerzePribudeIVOtevreneOblasti() {
+        fun cekaNaVerzi(): java.util.concurrent.CountDownLatch { val pust = java.util.concurrent.CountDownLatch(1); Aktualizace.zdroj = { pust.await(30, java.util.concurrent.TimeUnit.SECONDS); Aktualizace.Nova(999, "https://priklad.test/kino.apk", 1, "00") }; return pust }
+        fun napsano(o: android.app.Activity) = na { texty(o.window.decorView) }
+        val INSTALACE = "Nainstalovat novou verzi 0.999"
+
+        var pust = cekaNaVerzi()
+        val o = spust(Obrazovka::class.java)
+        naRadek(o, "Aktualizace a telefon"); klavesa(OK); naRadek(o, "Zkontrolovat nová videa a verzi")
+        assertFalse(napsano(o).toString(), INSTALACE in napsano(o))
+        pust.countDown()
+        cekej("řádek instalace přibyl bez návratu ze stránky: ${napsano(o)}") { INSTALACE in napsano(o) }
+        assertTrue("výběr zůstal na kontrole: ${vyber(o)}", vyber(o).startsWith("Zkontrolovat nová videa a verzi"))
+
+        // Kontrola GPT, druhé kolo: další kontrola na téže stránce. Novější verze řádek přepíše, žádná ho sebere.
+        fun kontrola(cislo: Int?) { Aktualizace.zdroj = { cislo?.let { Aktualizace.Nova(it, "https://priklad.test/kino.apk", 1, "00") } }; o.hledejNovou(); i.waitForIdleSync() }
+        fun nabidky() = napsano(o).filter { it.startsWith("Nainstalovat novou verzi") }
+        kontrola(1000)
+        cekej("řádek nabízí novější verzi: ${nabidky()}") { nabidky() == listOf("Nainstalovat novou verzi 0.1000") }
+        assertTrue("výběr zůstal na kontrole: ${vyber(o)}", vyber(o).startsWith("Zkontrolovat nová videa a verzi"))
+        kontrola(null)
+        cekej("nabídka zmizela: ${nabidky()}") { nabidky().isEmpty() }
+        assertTrue("výběr zůstal na kontrole: ${vyber(o)}", vyber(o).startsWith("Zkontrolovat nová videa a verzi"))
+        // Zmizí i pod rukama: výběr z řádku instalace přejde na první řádek, který zbyl.
+        kontrola(1000); cekej("zase je") { nabidky().size == 1 }
+        klavesa(NAHORU); assertEquals("Nainstalovat novou verzi 0.1000", vyber(o))
+        kontrola(null)
+        cekej("nabídka zmizela: ${nabidky()}") { nabidky().isEmpty() }
+        assertTrue(vyber(o), vyber(o).startsWith("Zkontrolovat nová videa a verzi"))
+        kontrola(999); cekej("a je zpátky ta první") { nabidky() == listOf(INSTALACE) }
+
+        klavesa(NAHORU); assertEquals("instalace je první", INSTALACE, vyber(o))
+        klavesa(ZPET)
+        assertTrue("na hlavní stránce je taky a výběr je na oblasti, ze které se šlo: ${vyber(o)}", INSTALACE in napsano(o) && vyber(o).startsWith("Aktualizace a telefon"))
+        na { o.finish() }
+
+        // Hlavní stránka: řádek přibude nad výběrem a výběr se neposune na jiný řádek.
+        pust = cekaNaVerzi()
+        val h = spust(Obrazovka::class.java)
+        naRadek(h, "Televize"); assertFalse(INSTALACE in napsano(h))
+        pust.countDown()
+        cekej("řádek instalace přibyl: ${napsano(h)}") { INSTALACE in napsano(h) }
+        assertTrue("výběr zůstal na Televizi: ${vyber(h)}", vyber(h).startsWith("Televize"))
+        na { h.finish() }
     }
 
     /** Lístek Doma se přidává sám. Když přibude mezi výběrem lístku a potvrzením, operace se nesmí trefit do jiného. */
@@ -896,7 +1054,7 @@ class PlochaTest {
             val o = spust(Obrazovka::class.java)
             fun naRadek(zacatek: String) = naRadek(o, zacatek)
             fun rika(co: String) = assertTrue("čekám „$co“ v ${na { texty(o.window.decorView) }}", na { texty(o.window.decorView) }.any { co in it })
-            naRadek("Lístky na ploše"); klavesa(OK)
+            naRadek("Plocha"); klavesa(OK); naRadek("Lístky na ploše"); klavesa(OK)
 
             // Odebrání: nabídka pro Nastavení na 3. místě, mezitím přibude Doma před Aplikace.
             naRadek("3.  Nastavení"); klavesa(OK); assertEquals("Přesunout", vyber(o))
@@ -915,18 +1073,18 @@ class PlochaTest {
             // Přesun už běží a seznam se změní: stará kopie se neuloží, Doma nezmizí a člověk se to dozví.
             znovu()
             klavesa(ZPET); naRadek("Lístky na ploše"); klavesa(OK)
-            naRadek("1.  Xbox"); klavesa(OK); assertEquals("Přesunout", vyber(o)); klavesa(OK); klavesa(DOLU)
+            naRadek("1.  Xbox"); klavesa(OK); naRadek("Přesunout"); klavesa(OK); klavesa(DOLU)
             Doma.nabidni(c)
             klavesa(OK)
             assertEquals("nic se nepřepsalo", listOf("Xbox", "Doma", "Aplikace", "Nastavení"), jmena()); rika("Seznam se mezitím změnil")
             // A napodruhé už to jde.
-            naRadek("1.  Xbox"); klavesa(OK); klavesa(OK); klavesa(DOLU); klavesa(OK)
+            naRadek("1.  Xbox"); klavesa(OK); naRadek("Přesunout"); klavesa(OK); klavesa(DOLU); klavesa(OK)
             assertEquals(listOf("Doma", "Xbox", "Aplikace", "Nastavení"), jmena())
 
             // Lístek, který mezitím zmizel úplně (odebral ho telefon), se neodebere podruhé ani nic jiného místo něj.
             naRadek("2.  Xbox"); klavesa(OK)
             v.listky = Spousteni.listky(c).filter { it != xbox }
-            klavesa(DOLU); klavesa(OK)
+            naRadek("Odebrat"); klavesa(OK)
             assertEquals(listOf("Doma", "Aplikace", "Nastavení"), jmena()); rika("Seznam se mezitím změnil")
             na { o.finish() }
         } finally { Doma.zdroj = null }
@@ -940,13 +1098,13 @@ class PlochaTest {
         val o = spust(Obrazovka::class.java)
         fun naRadek(zacatek: String) = naRadek(o, zacatek)
         fun rika(co: String) = assertTrue("čekám „$co“ v ${na { texty(o.window.decorView) }}", na { texty(o.window.decorView) }.any { co in it })
-        naRadek("Lístky na ploše"); klavesa(OK)
-        naRadek("3.  HDMI 1"); klavesa(OK); klavesa(DOLU); assertEquals("Odebrat", vyber(o)); klavesa(OK)
+        naRadek("Plocha"); klavesa(OK); naRadek("Lístky na ploše"); klavesa(OK)
+        naRadek("3.  HDMI 1"); klavesa(OK); assertEquals("u lístku pro HDMI je vstup první", "Vstup: HDMI 1", vyber(o)); naRadek("Odebrat"); klavesa(OK)
         assertEquals("odebral se třetí, ne první", listOf(hdmi, aplikace), Spousteni.listky(c))
 
         v.listky = listOf(hdmi, aplikace, hdmi)
         klavesa(ZPET); naRadek("Lístky na ploše"); klavesa(OK)
-        naRadek("3.  HDMI 1"); klavesa(OK); assertEquals("Přesunout", vyber(o)); klavesa(OK); klavesa(NAHORU); klavesa(OK)
+        naRadek("3.  HDMI 1"); klavesa(OK); naRadek("Přesunout"); klavesa(OK); klavesa(NAHORU); klavesa(OK)
         assertEquals("přesunul se třetí", listOf(hdmi, hdmi, aplikace), Spousteni.listky(c))
 
         // Seznam se změnil a stejné lístky jsou dva: který z nich člověk myslel, už říct nejde. Nic se nestane.
@@ -954,11 +1112,11 @@ class PlochaTest {
         klavesa(ZPET); naRadek("Lístky na ploše"); klavesa(OK)
         naRadek("3.  HDMI 1"); klavesa(OK)
         v.listky = listOf(aplikace, hdmi, hdmi)
-        klavesa(DOLU); klavesa(OK)
+        naRadek("Odebrat"); klavesa(OK)
         assertEquals(listOf(aplikace, hdmi, hdmi), Spousteni.listky(c)); rika("Seznam se mezitím změnil")
         naRadek("3.  HDMI 1"); klavesa(OK)
         v.listky = listOf(hdmi, hdmi, aplikace)
-        assertEquals("Přesunout", vyber(o)); klavesa(OK)
+        naRadek("Přesunout"); klavesa(OK)
         rika("Seznam se mezitím změnil"); assertTrue("přesun ani nezačal: ${vyber(o)}", na { texty(o.window.decorView) }.none { "přesouváš" in it })
         assertEquals(listOf(hdmi, hdmi, aplikace), Spousteni.listky(c))
         na { o.finish() }
@@ -974,7 +1132,7 @@ class PlochaTest {
         fun <T> nahled(f: (List<ListekView>) -> T) = na { f(listkyV(o.nahled)) }
         val VPRAVO = KeyEvent.KEYCODE_DPAD_RIGHT; val VLEVO = KeyEvent.KEYCODE_DPAD_LEFT
         assertEquals("mimo stránku vzhledu náhled není", View.GONE, na { o.nahled.visibility })
-        naRadek("Vzhled plochy: natržený a záře"); klavesa(OK)
+        naRadek("Plocha"); klavesa(OK); naRadek("Vzhled plochy: natržený a záře"); klavesa(OK)
         assertEquals(Podoba(), v.podoba)
         assertEquals(View.VISIBLE, na { o.nahled.visibility })
         // Tři lístky z plochy, prostřední vybraný a natržený, krajní ztlumené.
@@ -1158,7 +1316,7 @@ class PlochaTest {
         fun naPlose() = Kino.naPlochu(c).map { Video.popis(it.lastPathSegment!!) }
         val VPRAVO = KeyEvent.KEYCODE_DPAD_RIGHT; val VLEVO = KeyEvent.KEYCODE_DPAD_LEFT
         assertEquals(listOf("More", "Kinosal", "Dest"), naPlose())
-        naRadek("Pozadí"); klavesa(OK)
+        naRadek("Plocha"); klavesa(OK); naRadek("Pozadí"); klavesa(OK)
         naRadek("Videa: hraje 3 z 3"); klavesa(OK)
         // Pořadí.
         assertEquals("Pořadí: popořadě", vyber(o)); assertEquals("u pořadí není co ukázat", View.GONE, na { o.nahled.visibility })
@@ -1344,7 +1502,7 @@ class PlochaTest {
         videa("Zima")
         assertEquals(emptyList<String>(), naPlose()); assertEquals(listOf(Triple("Zima", "mimo období", false)), stavy())
         val o = spust(Obrazovka::class.java)
-        naRadek(o, "Pozadí"); klavesa(OK)
+        naRadek(o, "Plocha"); klavesa(OK); naRadek(o, "Pozadí"); klavesa(OK)
         naRadek(o, "Videa: hraje 0 z 1")
         na { o.finish() }
     }
@@ -1369,7 +1527,7 @@ class PlochaTest {
         fun dlouho(co: String, kdy: () -> Boolean) { val k = SystemClock.uptimeMillis() + 40_000; while (!kdy()) { assertTrue(co, SystemClock.uptimeMillis() < k); SystemClock.sleep(100) } }
         fun klid() = synchronized(zamek) { bezi } == 0
         // Po otevření stránky chvíli počkat: šipka hned v té chvíli ještě nemá kam jít. První snímek se proto čte dlouho.
-        fun doMrizky(o: android.app.Activity) { naRadek(o, "Pozadí"); klavesa(OK); naRadek(o, "Videa"); klavesa(OK) }
+        fun doMrizky(o: android.app.Activity) { naRadek(o, "Plocha"); klavesa(OK); naRadek(o, "Pozadí"); klavesa(OK); naRadek(o, "Videa"); klavesa(OK) }
         val VPRAVO = KeyEvent.KEYCODE_DPAD_RIGHT
         try {
             var o = spust(Obrazovka::class.java)
@@ -1417,7 +1575,7 @@ class PlochaTest {
         Vzhled.ctecka = { cteno.incrementAndGet(); Bitmap.createBitmap(16, 9, Bitmap.Config.ARGB_8888) }
         try {
             val o = spust(Obrazovka::class.java)
-            naRadek(o, "Pozadí"); klavesa(OK); naRadek(o, "Videa: hraje 60 z 60"); klavesa(OK)
+            naRadek(o, "Plocha"); klavesa(OK); naRadek(o, "Pozadí"); klavesa(OK); naRadek(o, "Videa: hraje 60 z 60"); klavesa(OK)
             var nejvic = 0
             fun krok(k: Int) { i.sendKeyDownUpSync(k); SystemClock.sleep(200); nejvic = maxOf(nejvic, na { o.drzenychSnimku() }) }
             SystemClock.sleep(800)
@@ -1445,7 +1603,7 @@ class PlochaTest {
         Vzhled.ctecka = { cesta -> cteno += Video.popis(File(cesta!!).name); pust.await(30, java.util.concurrent.TimeUnit.SECONDS); Bitmap.createBitmap(16, 9, Bitmap.Config.ARGB_8888) }
         try {
             val o = spust(Obrazovka::class.java)
-            naRadek(o, "Pozadí"); klavesa(OK); naRadek(o, "Videa"); klavesa(OK)
+            naRadek(o, "Plocha"); klavesa(OK); naRadek(o, "Pozadí"); klavesa(OK); naRadek(o, "Videa"); klavesa(OK)
             cekej("první snímek se nezačal číst") { cteno.size == 1 }
             // Přes nastavení přijde plocha, jako po stisku Domů. Nastavení zůstává naživu, jen není vidět.
             nahradni { it.u.pripraveno(); it.u.videt() }
@@ -1488,7 +1646,7 @@ class PlochaTest {
             val cteno = java.util.Collections.synchronizedList(ArrayList<String>())
             Vzhled.ctecka = { cesta -> cteno += Video.popis(File(cesta!!).name); obrazek(Color.RED) }
             val o = spust(Obrazovka::class.java)
-            naRadek(o, "Pozadí"); klavesa(OK); naRadek(o, "Videa"); klavesa(OK)
+            naRadek(o, "Plocha"); klavesa(OK); naRadek(o, "Pozadí"); klavesa(OK); naRadek(o, "Videa"); klavesa(OK)
             cekej("mřížka se nenačetla: $cteno") { cteno.size == 2 }
             klavesa(ZPET)
             File(Kino.slozka(c), "More.000000000000.mp4").appendBytes(ByteArray(50))
@@ -1526,7 +1684,7 @@ class PlochaTest {
         videa("More", "Kinosal", "Dest", "Zima")
         i.setInTouchMode(false)
         val o = spust(Obrazovka::class.java)
-        naRadek(o, "Pozadí"); klavesa(OK); naRadek(o, "Videa"); klavesa(OK)
+        naRadek(o, "Plocha"); klavesa(OK); naRadek(o, "Pozadí"); klavesa(OK); naRadek(o, "Videa"); klavesa(OK)
         naVideo(o, "Dest"); klavesa(OK); assertEquals("Přehrát na ploše", vyber(o))
         // Mezitím přibylo video na začátek seznamu.
         videa("Aaa", "More", "Kinosal", "Dest", "Zima")
@@ -1551,7 +1709,7 @@ class PlochaTest {
         fun naPlose() = Kino.naPlochu(c).map { Video.popis(it.lastPathSegment!!) }
         fun kde() = na { IntArray(2).also { o.currentFocus!!.getLocationOnScreen(it) }.let { it[0] to it[1] } }
         val VPRAVO = KeyEvent.KEYCODE_DPAD_RIGHT; val VLEVO = KeyEvent.KEYCODE_DPAD_LEFT
-        naRadek("Pozadí"); klavesa(OK); naRadek("Videa: hraje 5 z 5"); klavesa(OK)
+        naRadek("Plocha"); klavesa(OK); naRadek("Pozadí"); klavesa(OK); naRadek("Videa: hraje 5 z 5"); klavesa(OK)
         assertEquals("Pořadí: popořadě", vyber(o))
         // Z řádku dolů se vchází na první video. Tři vedle sebe, čtvrté je pod prvním.
         klavesa(DOLU); assertEquals("More: hraje", vyber(o)); val prvni = kde()
@@ -1599,10 +1757,10 @@ class PlochaTest {
         fun naRadek(zacatek: String) = naRadek(o, zacatek)
         fun rika(co: String) = assertTrue("čekám „$co“ v ${na { texty(o.window.decorView) }}", na { texty(o.window.decorView) }.any { co in it })
         val VPRAVO = KeyEvent.KEYCODE_DPAD_RIGHT; val VLEVO = KeyEvent.KEYCODE_DPAD_LEFT
-        naRadek("Lístky na ploše"); klavesa(OK)
+        naRadek("Plocha"); klavesa(OK); naRadek("Lístky na ploše"); klavesa(OK)
         naRadek("1.  Xbox"); klavesa(OK)
-        assertEquals("Přesunout a Odebrat zůstaly první", "Přesunout", vyber(o))
-        naRadek("Vstup"); assertEquals("Vstup: HDMI 3", vyber(o)); rika("vstup HDMI 3")
+        assertEquals("vstup je první, kvůli němu se sem chodí", "Vstup: HDMI 3", vyber(o)); rika("vstup HDMI 3")
+        naRadek("Přesunout"); naRadek("Odebrat"); naRadek("Vstup")
         klavesa(VPRAVO)
         assertEquals("za třetím je první, čtvrtý není; jméno a obrázek zůstaly", listOf(Listek("hdmi", "1", "Xbox", "xbox"), aplikace, dvojka), Spousteni.listky(c))
         assertEquals("výběr zůstal na řádku Vstup", "Vstup: HDMI 1", vyber(o)); rika("Xbox teď přepíná na HDMI 1"); rika("vstup HDMI 1")
@@ -1668,7 +1826,7 @@ class PlochaTest {
             val o = spust(Obrazovka::class.java)
             fun naRadek(zacatek: String) = naRadek(o, zacatek)
             fun rika(co: String) = assertTrue("čekám „$co“ v ${na { texty(o.window.decorView) }}", na { texty(o.window.decorView) }.any { co in it })
-            naRadek("Lístky na ploše"); klavesa(OK)
+            naRadek("Plocha"); klavesa(OK); naRadek("Lístky na ploše"); klavesa(OK)
             naRadek("Přidat lístek"); klavesa(OK); naRadek("HDMI 2")
             Doma.nabidni(c); assertEquals(12, Spousteni.listky(c).size)
             klavesa(OK)

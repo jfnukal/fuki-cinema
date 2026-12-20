@@ -267,6 +267,10 @@ class Plocha : Activity() {
         // Vzhled se mění v nastavení, tedy mimo plochu. Po návratu se lístky nakreslí znovu, jen když se něco změnilo.
         val podoba = volby.podoba
         if (nove to podoba == ukazaneListky) return
+        // Výběr zůstane na lístku, na kterém byl: kdo si podrženým OK změnil Xboxu vstup, nesmí se vrátit na první
+        // lístek a dalším OK pustit něco jiného. Lístek se hledá sám; když se změnil (jiný vstup), platí jeho místo.
+        val byl = listky.focusedChild?.let { listky.indexOfChild(it) } ?: -1
+        val stary = ukazaneListky?.first?.getOrNull(byl)
         ukazaneListky = nove to podoba
         pruh.background = v.sklo(pruh = podoba.pruh)
         // Místo pro utržený útržek se bere z okraje plátna, ne z lístků: ty zůstávají, kde byly. Jinak by šipka dolů
@@ -281,9 +285,12 @@ class Plocha : Activity() {
             listky.addView(ListekView(this, l, ikona, podoba).apply {
                 maly = i >= velkych
                 setOnClickListener { spust(l) }
+                // Podržené OK: nastavení právě tohohle lístku. Kde není co nastavit, zůstává to obyčejné OK.
+                setOnLongClickListener { Spousteni.poPodrzeni(l)?.let { kam -> startActivity(Intent(this@Plocha, Obrazovka::class.java).putExtra(Spousteni.KAM, kam).putExtra(Spousteni.KTERY, i)); true } ?: false }
             }, LinearLayout.LayoutParams(v.px(if (i < velkych) podoba.sirka else podoba.utrzek), v.px(podoba.vyska)).apply { if (i < nove.size - 1) rightMargin = v.px(podoba.mezera) })
         }
-        listky.getChildAt(0)?.requestFocusFromTouch()
+        val kam = when { byl < 0 -> 0; stary != null && stary in nove -> nove.indexOf(stary); else -> byl.coerceAtMost(nove.size - 1) }
+        listky.getChildAt(kam)?.requestFocusFromTouch()
     }
 
     /**
