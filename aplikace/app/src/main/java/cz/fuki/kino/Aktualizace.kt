@@ -11,6 +11,9 @@ import java.io.IOException
 object Aktualizace {
     data class Nova(val cislo: Int, val url: String, val velikost: Long, val sha256: String)
 
+    /** Zkoušky dosazují, jestli je venku nová verze, a kdy se to obrazovka dozví. Na GitHub se pak nesahá. */
+    @Volatile internal var zdroj: (() -> Nova?)? = null
+
     private val JMENO = Regex("^fuki-kino-(\\d{1,9})\\.apk$")
 
     fun najdi(soubory: JSONArray?, mam: Int): Nova? = (0 until (soubory?.length() ?: 0)).mapNotNull { i ->

@@ -214,16 +214,16 @@ class Obrazovka : Activity() {
      * Plocha je první: Nastavení je i to, co se otevře z Projectivy jako aplikace Fuki Kino, a jedno OK pak vede na plochu.
      */
     private fun hlavni() = Stranka("Nastavení", "Vyber, čeho se změna týká. U lístku pro HDMI, Televize a Plexu stačí na ploše podržet OK.") { listOfNotNull(
-        Radek("Otevřít plochu Kino", dal = true) { startActivity(Intent(this, Plocha::class.java)) },
+        Radek("Otevřít plochu Kino", dal = true, klic = "kino") { startActivity(Intent(this, Plocha::class.java)) },
         instalace(),
-        Radek("Plocha", { pocet(Spousteni.listky(this).size, "lístek", "lístky", "lístků") }, "Lístky a vstupy HDMI, vzhled, pozadí a videa, počasí", dal = true) { otevri(plocha()) },
-        Radek("Televize", { if (volby.tvPrima) "ČT a Prima" else "ČT" }, "Chráněné pořady ČT, Prima sport, zkouška vysílání", dal = true) { otevri(televize()) },
-        Radek("Filmy z Plexu", { if (volby.plexKlic.isEmpty()) "nepřipojeno" else pocet(volby.rady.size, "řada", "řady", "řad") }, "Řady filmů pod lístky, připojení Plexu", dal = true) { otevri(filmy.stranka); nactiKnihovny() },
-        Radek("Projektor", podpis = "Tlačítko Domů, po zapnutí, klidová obrazovka, zhasnutí, návrat k Projectivy", dal = true) { otevri(projektor()) },
-        Radek("Aktualizace a telefon", { "verze ${BuildConfig.VERSION_NAME}" }, "Nová verze, nová videa, nastavení z telefonu", dal = true) { otevri(aktualizace()) })
+        Radek("Plocha", { pocet(Spousteni.listky(this).size, "lístek", "lístky", "lístků") }, "Lístky a vstupy HDMI, vzhled, pozadí a videa, počasí", dal = true, klic = "plocha") { otevri(plocha()) },
+        Radek("Televize", { if (volby.tvPrima) "ČT a Prima" else "ČT" }, "Chráněné pořady ČT, Prima sport, zkouška vysílání", dal = true, klic = "televize") { otevri(televize()) },
+        Radek("Filmy z Plexu", { if (volby.plexKlic.isEmpty()) "nepřipojeno" else pocet(volby.rady.size, "řada", "řady", "řad") }, "Řady filmů pod lístky, připojení Plexu", dal = true, klic = "plex") { otevri(filmy.stranka); nactiKnihovny() },
+        Radek("Projektor", podpis = "Tlačítko Domů, po zapnutí, klidová obrazovka, zhasnutí, návrat k Projectivy", dal = true, klic = "projektor") { otevri(projektor()) },
+        Radek("Aktualizace a telefon", { "verze ${BuildConfig.VERSION_NAME}" }, "Nová verze, nová videa, nastavení z telefonu", dal = true, klic = "aktualizace") { otevri(aktualizace()) })
     }
 
-    private fun instalace() = nabidka?.let { n -> Radek("Nainstalovat novou verzi 0.${n.cislo}") { prace("Stahuji novou verzi…") {
+    private fun instalace() = nabidka?.let { n -> Radek("Nainstalovat novou verzi 0.${n.cislo}", klic = "instalace") { prace("Stahuji novou verzi…") {
         val okno = Aktualizace.priprav(applicationContext, n)
         runOnUiThread { startActivity(okno) }
     } } }
@@ -256,8 +256,8 @@ class Obrazovka : Activity() {
 
     private fun aktualizace() = Stranka("Aktualizace a telefon", "Odkazy, město a vlastní jména lístků nastavíš nejlíp telefonem.") { listOfNotNull(
         instalace(),
-        Radek("Zkontrolovat nová videa a verzi") { prace("Kontroluji GitHub…") { Kino.zkontroluj(applicationContext); hledejNovou() } },
-        Radek("Nastavit z telefonu", { "QR kód" }, dal = true) { naTelefon() })
+        Radek("Zkontrolovat nová videa a verzi", klic = "kontrola") { prace("Kontroluji GitHub…") { Kino.zkontroluj(applicationContext); hledejNovou() } },
+        Radek("Nastavit z telefonu", { "QR kód" }, dal = true, klic = "telefon") { naTelefon() })
     }
 
     private val filmy = Poradi("Filmy z Plexu", "Řady pod lístky v tomhle pořadí. Další díl filmové série se ukáže sám mezi rozkoukanými.", { volby.rady }, { f -> f(volby.rady)?.let { volby.rady = it; true } ?: false }, { it.jmeno }, {
@@ -722,14 +722,15 @@ class Obrazovka : Activity() {
     }
 
     private fun otevri(s: Stranka) { s.misto = 0; s.vybrane = null; cesta += s; rekni(""); kresli() }
-    private fun zpet() { if (cesta.size > 1) { cesta.removeAt(cesta.size - 1); rekni(""); kresli() } }
+    /**
+     * O stránku výš. Jakmile se tím opustí stránka, na kterou se přišlo rovnou z plochy (třeba Přesunout se vrací do
+     * seznamu lístků), zkratka končí: další stránky ve stejné hloubce už jsou běžné nastavení a Zpět z nich nezavírá.
+     */
+    private fun zpet() { if (cesta.size > 1) { cesta.removeAt(cesta.size - 1); if (cesta.size < vstup) vstup = 0; rekni(""); kresli() } }
 
-    @Deprecated("Android 6 jiný způsob nemá")
     /** Kdo přišel z plochy podržením OK na lístku, toho Zpět vrací rovnou na plochu, ne přes celé nastavení. */
-    override fun onBackPressed() {
-        if (vstup > 0 && cesta.size < vstup) vstup = 0
-        if (cesta.size > 1 && cesta.size != vstup) zpet() else @Suppress("DEPRECATION") super.onBackPressed()
-    }
+    @Deprecated("Android 6 jiný způsob nemá")
+    override fun onBackPressed() { if (cesta.size > 1 && cesta.size != vstup) zpet() else @Suppress("DEPRECATION") super.onBackPressed() }
 
     /**
      * Podržené OK na lístku na ploše otevírá nastavení právě toho lístku ([Spousteni.poPodrzeni]). Stránky nad ní se
@@ -774,13 +775,14 @@ class Obrazovka : Activity() {
     }
 
     private fun hledejNovou() {
-        val n = Aktualizace.najdi(Kino.sit(this).vydani(Zdroj(), Zdroj.APLIKACE), BuildConfig.VERSION_CODE)
+        val z = Aktualizace.zdroj
+        val n = if (z != null) z() else Aktualizace.najdi(Kino.sit(this).vydani(Zdroj(), Zdroj.APLIKACE), BuildConfig.VERSION_CODE)
         runOnUiThread {
             val pribyla = nabidka == null && n != null
             nabidka = n
-            // Řádek přibude hned pod plochou, výběr zůstane na tom, na čem byl.
-            if (pribyla && cesta.first().misto > 0) cesta.first().misto++
-            if (pribyla && cesta.size == 1 && !isDestroyed) kresli()
+            // Řádek přibude nahoře na hlavní stránce i v oblasti Aktualizace a telefon. Která z nich je právě otevřená,
+            // ta se překreslí hned; výběr drží klíč řádku, takže zůstane, kde byl. Ta druhá se nakreslí, až se na ni přijde.
+            if (pribyla && tady.nadpis in S_VERZI && !isDestroyed) kresli()
         }
     }
 
@@ -798,12 +800,14 @@ class Obrazovka : Activity() {
 
     /** Přehled je jen tam, kde k něčemu je. */
     private fun napisStav() {
-        stav.text = if (tady.nadpis !in setOf("Nastavení", "Aktualizace a telefon")) "" else listOf(
+        stav.text = if (tady.nadpis !in S_VERZI) "" else listOf(
             "Videa: ${Kino.videa(this).joinToString { Video.popis(it.lastPathSegment!!) }.ifEmpty { "zatím nic" }}",
             "Poslední kontrola: ${Kino.posledni(this)}", "Počasí: Open-Meteo.com").joinToString("\n")
     }
 
     private companion object {
+        /** Stránky, které ukazují verzi a nabídku nové. */
+        val S_VERZI = setOf("Nastavení", "Aktualizace a telefon")
         /** Kolik snímků z videí si nastavení drží v paměti. Jeden má necelý megabajt, ostatní se berou ze souboru. */
         const val SNIMKU = 12
         /** Jak daleko za okrajem obrazovky má dlaždice ještě snímek: asi půl řady. */
