@@ -74,6 +74,8 @@ class PlochaTest {
         bezKontrol(c)
         // Nastavení se po otevření ptá GitHubu na novou verzi. Zkoušky nemají záviset na tom, co zrovna vyšlo.
         Aktualizace.zdroj = { null }
+        // Karta s novinkami má vlastní zkoušku. Jinde by spolkla první stisk.
+        Novinky.zdroj = { emptyList() }; Novinky.aktualizovano = null
         domov = Domov(i.context)
     }
     companion object {
@@ -893,7 +895,12 @@ class PlochaTest {
         naRadek("Televize"); klavesa(OK); assertEquals("Chráněné pořady ČT: zapnuto", vyber(o)); snimek("27-televize")
         naRadek("Prima sport v Televizi"); naRadek("Zkouška TV"); klavesa(ZPET)
         naRadek("Aktualizace a telefon"); klavesa(OK); naRadek("Zkontrolovat nová videa a verzi"); snimek("27-system")
-        naRadek("Nastavit z telefonu"); klavesa(ZPET)
+        naRadek("Nastavit z telefonu")
+        // Novinky ze souboru, který jde do aplikace: řádek na záznam, datum a pod ním, co přibylo.
+        Novinky.zdroj = null
+        naRadek("Novinky"); klavesa(OK); assertTrue("první je datum: ${vyber(o)}", Regex("""\d{1,2}\. \d{1,2}\. \d{4}""").matches(vyber(o)))
+        assertTrue(napsano().toString(), napsano().any { it.startsWith("•  ") }); snimek("27-novinky")
+        klavesa(ZPET); assertTrue(vyber(o), vyber(o).startsWith("Novinky")); klavesa(ZPET)
         naRadek("Projektor"); klavesa(OK)
         naRadek("Nouzový návrat"); klavesa(OK); assertEquals("nebezpečné není předvybrané", "Nechat být", vyber(o)); snimek("28-nouze")
         v.domu = true; klavesa(DOLU); klavesa(OK); assertFalse("Domů už Kino neotevře", v.domu)
@@ -955,6 +962,69 @@ class PlochaTest {
             na { a.finish() }
 
         } finally { i.removeMonitor(nastaveni); i.removeMonitor(vsechny) }
+    }
+
+    /** Fuki 20. 12.: „přidáme novinky po každé verzi“. Po aktualizaci se na ploše jednou ukáže, co přibylo. */
+    @Test fun novinkyPoNoveVerzi() {
+        val pamet = c.getSharedPreferences("novinky", Context.MODE_PRIVATE)
+        val v = Volby(c); v.domaZna = true
+        v.listky = listOf(Listek("vse", "", "Aplikace", "aplikace"), Listek("nastaveni", "", "Nastavení", "nastaveni"))
+        Novinky.zdroj = { listOf(Novinky.Zaznam(5, "20. 12. 2026", listOf("Páté A", "Páté B")), Novinky.Zaznam(4, "19. 12. 2026", listOf("Čtvrté"))) }
+        val vsechny = i.addMonitor(VsechnyAplikace::class.java.name, null, false)
+        // Čerstvý emulátor je v dotykovém režimu a lístek by neměl výběr.
+        i.setInTouchMode(false)
+        fun zavri(p: Plocha) { na { p.finish() }; cekej("plocha se zavřela") { p.isDestroyed } }
+        try {
+            // Čistá instalace: všechno je nové, neukáže se nic.
+            pamet.edit().clear().commit(); Novinky.aktualizovano = { false }
+            val prvni = otevri()
+            assertFalse(na { prvni.novinkyVidet }); assertEquals(5, pamet.getInt("videl", -1)); zavri(prvni)
+
+            // Aktualizace na verzi, která novinky poprvé umí: jen poslední záznam.
+            pamet.edit().clear().commit(); Novinky.aktualizovano = { true }
+            val p = otevri()
+            assertTrue(na { p.novinkyVidet })
+            val t = na { texty(p.window.decorView) }
+            assertTrue(t.toString(), "Co je nového" in t && "•  Páté A" in t && "•  Páté B" in t && t.any { it.startsWith("Verze ") })
+            assertFalse("starší záznam ne: $t", t.any { "Čtvrté" in it })
+            snimek("70-novinky")
+            // Kontrola GPT u #51: klidová a zhasnutá plocha nesmí svítit textem. Karta se schová, ale přečtená není.
+            na { p.klid(true) }
+            assertFalse("v klidu není na plátně", na { p.novinkyNaPlatne }); assertTrue(na { p.novinkyVidet })
+            na { p.zhasni(true) }
+            assertTrue(na { p.zhasnuto }); assertFalse("ani ve tmě", na { p.novinkyNaPlatne }); assertEquals(4, pamet.getInt("videl", -1))
+            // První stisk jen probudí a kartu vrátí. Teprve další ji zavře a lístek pod ní se nespustí.
+            klavesa(OK)
+            assertFalse(na { p.zhasnuto }); assertFalse(na { p.vKlidu })
+            assertTrue("po probuzení je zpátky", na { p.novinkyNaPlatne }); assertEquals("a pořád nepřečtená", 4, pamet.getInt("videl", -1)); assertEquals(0, vsechny.hits)
+            klavesa(OK)
+            assertFalse(na { p.novinkyVidet }); assertEquals(0, vsechny.hits); assertEquals(5, pamet.getInt("videl", -1))
+            klavesa(OK)
+            val a = vsechny.waitForActivityWithTimeout(8_000) ?: throw AssertionError("druhé OK už má lístek otevřít")
+            na { a.finish() }; zavri(p)
+
+            // Podruhé už nic. Až přijde další záznam, ukáže se jen ten. I Zpět kartu jen zavře.
+            val znovu = otevri(); assertFalse(na { znovu.novinkyVidet }); zavri(znovu)
+            Novinky.zdroj = { listOf(Novinky.Zaznam(6, "21. 12. 2026", listOf("Šesté")), Novinky.Zaznam(5, "20. 12. 2026", listOf("Páté A"))) }
+            val dalsi = otevri()
+            val d = na { texty(dalsi.window.decorView) }
+            assertTrue(d.toString(), "•  Šesté" in d && d.none { "Páté" in it })
+            klavesa(ZPET)
+            assertFalse(na { dalsi.novinkyVidet }); assertFalse("plocha zůstala", dalsi.isFinishing); assertEquals(6, pamet.getInt("videl", -1))
+            zavri(dalsi)
+
+            // Kontrola GPT u #51: kliknutí myší v místě lístku kartu zavře a lístek pod ní nespustí.
+            Novinky.zdroj = { listOf(Novinky.Zaznam(7, "22. 12. 2026", listOf("Sedmé"))) }
+            val mys = otevri()
+            assertTrue(na { mys.novinkyNaPlatne })
+            val (x, y) = na { listkyV(mys.window.decorView).first().let { l -> IntArray(2).also(l::getLocationOnScreen).let { m -> (m[0] + l.width / 2f) to (m[1] + l.height / 2f) } } }
+            val odkdy = SystemClock.uptimeMillis()
+            for (akce in listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP))
+                android.view.MotionEvent.obtain(odkdy, SystemClock.uptimeMillis(), akce, x, y, 0).let { e -> e.source = android.view.InputDevice.SOURCE_MOUSE; i.sendPointerSync(e); e.recycle() }
+            i.waitForIdleSync(); SystemClock.sleep(800)
+            assertFalse("kliknutí kartu zavřelo", na { mys.novinkyVidet }); assertEquals(7, pamet.getInt("videl", -1))
+            assertEquals("a lístek pod ní se neotevřel", 1, vsechny.hits)
+        } finally { i.removeMonitor(vsechny); Novinky.zdroj = { emptyList() }; Novinky.aktualizovano = null; pamet.edit().putInt("videl", 1000).commit(); i.setInTouchMode(false) }
     }
 
     /** Totéž z druhé strany: nastavení otevřené rovnou na Televizi, Plexu a na lístku, a co dělá Zpět. */
