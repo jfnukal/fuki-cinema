@@ -1009,6 +1009,24 @@ class PlochaTest {
         pust.countDown()
         cekej("řádek instalace přibyl bez návratu ze stránky: ${napsano(o)}") { INSTALACE in napsano(o) }
         assertTrue("výběr zůstal na kontrole: ${vyber(o)}", vyber(o).startsWith("Zkontrolovat nová videa a verzi"))
+
+        // Kontrola GPT, druhé kolo: další kontrola na téže stránce. Novější verze řádek přepíše, žádná ho sebere.
+        fun kontrola(cislo: Int?) { Aktualizace.zdroj = { cislo?.let { Aktualizace.Nova(it, "https://priklad.test/kino.apk", 1, "00") } }; o.hledejNovou(); i.waitForIdleSync() }
+        fun nabidky() = napsano(o).filter { it.startsWith("Nainstalovat novou verzi") }
+        kontrola(1000)
+        cekej("řádek nabízí novější verzi: ${nabidky()}") { nabidky() == listOf("Nainstalovat novou verzi 0.1000") }
+        assertTrue("výběr zůstal na kontrole: ${vyber(o)}", vyber(o).startsWith("Zkontrolovat nová videa a verzi"))
+        kontrola(null)
+        cekej("nabídka zmizela: ${nabidky()}") { nabidky().isEmpty() }
+        assertTrue("výběr zůstal na kontrole: ${vyber(o)}", vyber(o).startsWith("Zkontrolovat nová videa a verzi"))
+        // Zmizí i pod rukama: výběr z řádku instalace přejde na první řádek, který zbyl.
+        kontrola(1000); cekej("zase je") { nabidky().size == 1 }
+        klavesa(NAHORU); assertEquals("Nainstalovat novou verzi 0.1000", vyber(o))
+        kontrola(null)
+        cekej("nabídka zmizela: ${nabidky()}") { nabidky().isEmpty() }
+        assertTrue(vyber(o), vyber(o).startsWith("Zkontrolovat nová videa a verzi"))
+        kontrola(999); cekej("a je zpátky ta první") { nabidky() == listOf(INSTALACE) }
+
         klavesa(NAHORU); assertEquals("instalace je první", INSTALACE, vyber(o))
         klavesa(ZPET)
         assertTrue("na hlavní stránce je taky a výběr je na oblasti, ze které se šlo: ${vyber(o)}", INSTALACE in napsano(o) && vyber(o).startsWith("Aktualizace a telefon"))

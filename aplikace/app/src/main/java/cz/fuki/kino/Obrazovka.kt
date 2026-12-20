@@ -774,15 +774,17 @@ class Obrazovka : Activity() {
         }.start()
     }
 
-    private fun hledejNovou() {
+    internal fun hledejNovou() {
         val z = Aktualizace.zdroj
         val n = if (z != null) z() else Aktualizace.najdi(Kino.sit(this).vydani(Zdroj(), Zdroj.APLIKACE), BuildConfig.VERSION_CODE)
         runOnUiThread {
-            val pribyla = nabidka == null && n != null
+            // Nejen když nabídka přibude: další kontrola může najít novější verzi, nebo už žádnou. Starý řádek by dál
+            // nabízel a stahoval tu původní.
+            val zmena = nabidka != n
             nabidka = n
-            // Řádek přibude nahoře na hlavní stránce i v oblasti Aktualizace a telefon. Která z nich je právě otevřená,
-            // ta se překreslí hned; výběr drží klíč řádku, takže zůstane, kde byl. Ta druhá se nakreslí, až se na ni přijde.
-            if (pribyla && tady.nadpis in S_VERZI && !isDestroyed) kresli()
+            // Řádek je nahoře na hlavní stránce i v oblasti Aktualizace a telefon. Která z nich je právě otevřená, ta se
+            // překreslí hned; výběr drží klíč řádku, takže zůstane, kde byl. Ta druhá se nakreslí, až se na ni přijde.
+            if (zmena && tady.nadpis in S_VERZI && !isDestroyed) kresli()
         }
     }
 
