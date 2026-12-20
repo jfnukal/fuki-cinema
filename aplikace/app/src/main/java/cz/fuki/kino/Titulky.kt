@@ -1,0 +1,111 @@
+package cz.fuki.kino
+
+import java.io.IOException
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.SocketTimeoutException
+
+/**
+ * Český překlad her z telefonu přes obraz z HDMI. Aplikace PlayCaption (TitulkyCZ) chce Android 8 a projektor má 6,
+ * takže v projektoru neběží. Umí ale režim „telefon čte, televize ukazuje“: telefon se připojí ke konzoli, čte
+ * a překládá a hotový český text posílá po domácí síti. Kino se telefonu ohlásí jako televize a text ukáže.
+ * Zprávy jsou stejné jako v té aplikaci, tady jen to nejnutnější: titulek, kde má být a jak dlouho má svítit.
+ */
+object Titulky {
+    const val PORT_HLEDANI = 41988
+    const val PORT_TITULKY = 41989
+
+    /** Telefon titulek každou vteřinu opakuje. Když se takhle dlouho neozve, je pryč a text nezůstane viset. */
+    @Volatile internal var tichoMs = 5_000L
+
+    /** [misto] = střed zleva, spodní hrana shora, šířka (díly obrazu 0 až 1) a násobek písma. Null = dole uprostřed. */
+    class Titulek(val cislo: Long, val text: String, val dobaMs: Long, val misto: FloatArray? = null, val pozadi: Float? = null)
+
+    fun ohlaseni(id: String, jmeno: String) = "PLAYCAPTION_TV\t$id\t${jmeno.replace('\t', ' ')}\t0"
+
+    /** Telefon se ptá, jestli může od televize převzít přihlášení ke konzoli. Kino žádné nemá, telefon se přihlásí sám. */
+    fun odpoved(zprava: String): String? = if (zprava.startsWith("PCS1\t")) "PCS1\tCHYBA\tnesparovano" else null
+
+    /** Null = není to titulek (volby odpovědí, rámečky při nastavování, cizí provoz). */
+    fun rozbor(zprava: String): Titulek? {
+        val c = zprava.split("\t")
+        if (c.size < 5 || c[0] != "PCT1") return null
+        val cislo = c[1].toLongOrNull() ?: return null
+        val doba = (c[2].toLongOrNull() ?: 0).let { if (it <= 0) 6_000 else minOf(it, 60_000) }
+        val misto = if (c.size >= 9) (5..8).mapNotNull { c[it].toFloatOrNull()?.takeIf { f -> !f.isNaN() && !f.isInfinite() } }.takeIf { it.size == 4 }?.toFloatArray() else null
+        val pozadi = c.drop(5).firstOrNull { it.startsWith("P:") }?.removePrefix("P:")?.trim()?.toFloatOrNull()?.takeIf { !it.isNaN() }?.coerceIn(0f, 1f)
+        return Titulek(cislo, text(c[3]).take(600), doba, misto, pozadi)
+    }
+
+    /** Zpráva je na jednom řádku: konec řádku jde jako \n a zpětné lomítko zdvojené. */
+    internal fun text(s: String): String {
+        val b = StringBuilder()
+        var i = 0
+        while (i < s.length) {
+            if (s[i] == '\\' && i + 1 < s.length) { b.append(if (s[i + 1] == 'n') '\n' else s[i + 1]); i += 2 } else b.append(s[i++])
+        }
+        return b.toString()
+    }
+
+    /** Ohlašuje se do sítě a přijímá titulky. [ukaz] se volá z vlákna sítě, null = schovat. */
+    class Prijem(private val jmeno: String, private val ukaz: (Titulek?) -> Unit) {
+        @Volatile private var bezi = true
+        @Volatile private var zasuvka: DatagramSocket? = null
+        private val id = java.util.UUID.randomUUID().toString().take(8)
+        /** Proč příjem neběží. Null = běží. */
+        @Volatile var chyba: String? = null
+            private set
+        private fun ted() = System.nanoTime() / 1_000_000
+
+        init {
+            vlakno("titulky-ohlaseni") {
+                DatagramSocket().use { s ->
+                    s.broadcast = true
+                    val d = ohlaseni(id, jmeno).toByteArray()
+                    val kam = InetAddress.getByName("255.255.255.255")
+                    while (bezi) {
+                        try { s.send(DatagramPacket(d, d.size, kam, PORT_HLEDANI)) } catch (e: IOException) { /* síť zrovna není */ }
+                        Thread.sleep(2_000)
+                    }
+                }
+            }
+            vlakno("titulky-prijem") {
+                val s = DatagramSocket(null)
+                zasuvka = s
+                s.reuseAddress = true; s.soTimeout = 1_000; s.bind(InetSocketAddress(PORT_TITULKY))
+                val buf = ByteArray(8192)
+                var posledni = -1L
+                var naposledy = 0L
+                var sviti = false
+                while (bezi) {
+                    val p = DatagramPacket(buf, buf.size)
+                    try { s.receive(p) } catch (e: SocketTimeoutException) {
+                        if (sviti && ted() - naposledy > tichoMs) { sviti = false; ukaz(null) }
+                        continue
+                    }
+                    // Jen z domácí sítě.
+                    if (!p.address.isSiteLocalAddress && !p.address.isLoopbackAddress) continue
+                    val z = String(p.data, 0, p.length, Charsets.UTF_8)
+                    val o = odpoved(z)
+                    if (o != null) { val d = o.toByteArray(); try { s.send(DatagramPacket(d, d.size, p.address, p.port)) } catch (e: IOException) { /* zeptá se znovu */ }; continue }
+                    val t = rozbor(z) ?: continue
+                    naposledy = ted()
+                    // Stejné číslo = kontrolní opakování, telefon jen říká, že tu pořád je.
+                    if (t.cislo == posledni) continue
+                    posledni = t.cislo
+                    sviti = t.text.isNotBlank()
+                    ukaz(if (sviti) t else null)
+                }
+            }
+        }
+
+        private fun vlakno(jmeno: String, co: () -> Unit) = Thread({
+            // Třeba obsazený port. Příjem pak neběží a [chyba] řekne proč.
+            try { co() } catch (e: Exception) { if (bezi) chyba = e.javaClass.simpleName }
+        }, jmeno).apply { isDaemon = true }.start()
+
+        fun zavri() { bezi = false; zasuvka?.close() }
+    }
+}

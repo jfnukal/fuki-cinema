@@ -1,4 +1,9 @@
 [
+  {"cislo": 5, "kdy": "20. 12. 2026", "co": [
+    "Zkouška: český překlad her z telefonu přes obraz z Xboxu. Zapíná se v Nastavení → Projektor.",
+    "V telefonu pusť PlayCaption, vyber režim telefon čte a televize ukazuje a jako televizi zvol Fuki Kino.",
+    "Řádek Zkusit titulek ukáže na půl minuty zkušební text, ať je vidět, jestli se kreslí přes hru."
+  ]},
   {"cislo": 4, "kdy": "20. 12. 2026", "co": [
     "U hodin se rozsvítí malá značka, když vyjde nová verze, přibude vzkaz nebo něco v nákupu.",
     "Značka vzkazu a nákupu zhasne, jakmile otevřeš lístek Doma. Značka verze po instalaci.",
