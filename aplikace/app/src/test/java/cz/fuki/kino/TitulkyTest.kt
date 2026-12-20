@@ -44,7 +44,7 @@ class TitulkyTest {
     /** Skutečný příjem po síti v počítači: ohlásí se, ukáže nový titulek, opakování přeskočí a po odmlčení schová. */
     @Test fun prijemPoSiti() {
         val videl = LinkedBlockingQueue<String>()
-        val hledani = DatagramSocket(null).apply { reuseAddress = true; soTimeout = 6_000; bind(java.net.InetSocketAddress(Titulky.PORT_HLEDANI)) }
+        val hledani = DatagramSocket(null).apply { reuseAddress = true; soTimeout = 2_500; bind(java.net.InetSocketAddress(Titulky.PORT_HLEDANI)) }
         Titulky.tichoMs = 1_500
         val p = Titulky.Prijem("Fuki Kino") { videl.put(it?.text ?: "<schovat>") }
         try {
