@@ -1018,9 +1018,9 @@ class PlochaTest {
             val mys = otevri()
             assertTrue(na { mys.novinkyNaPlatne })
             val (x, y) = na { listkyV(mys.window.decorView).first().let { l -> IntArray(2).also(l::getLocationOnScreen).let { m -> (m[0] + l.width / 2f) to (m[1] + l.height / 2f) } } }
-            val t = SystemClock.uptimeMillis()
+            val odkdy = SystemClock.uptimeMillis()
             for (akce in listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP))
-                android.view.MotionEvent.obtain(t, SystemClock.uptimeMillis(), akce, x, y, 0).let { e -> e.source = android.view.InputDevice.SOURCE_MOUSE; i.sendPointerSync(e); e.recycle() }
+                android.view.MotionEvent.obtain(odkdy, SystemClock.uptimeMillis(), akce, x, y, 0).let { e -> e.source = android.view.InputDevice.SOURCE_MOUSE; i.sendPointerSync(e); e.recycle() }
             i.waitForIdleSync(); SystemClock.sleep(800)
             assertFalse("kliknutí kartu zavřelo", na { mys.novinkyVidet }); assertEquals(7, pamet.getInt("videl", -1))
             assertEquals("a lístek pod ní se neotevřel", 1, vsechny.hits)
