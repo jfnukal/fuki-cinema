@@ -137,7 +137,7 @@ internal object Tv {
         rozbor(Kino.sit(c).data(KDE + s.id + JAK, cekej = 10_000, nejvys = 200_000, drz = { d?.drz(it) }).toString(Charsets.UTF_8))
     } catch (e: NenalezenoException) { throw NejdeException("ČT stanici ${s.jmeno} pod tímhle označením nezná") }
 
-    // ---- chráněné vysílání (Widevine). Zatím jen pro Zkoušku TV. ----
+    // ---- chráněné vysílání (Widevine). Zkouška TV a od 20. 12. i lístek Televize (Fuki viděl ČT2 v plné kvalitě). ----
     //
     // Nic se tu neobchází: obraz dešifruje Widevine v projektoru, stejně jako v prohlížeči. Postup je z doplňku
     // iVysílání pro Kodi, ČT k němu návod nevydala.
@@ -191,6 +191,29 @@ internal object Tv {
         kod in 2000..3999 && maZalozni && !ted.zalozni -> Zpusob(ted.hlavicky, ted.strop, true)
         else -> null
     }
+
+    /** Chyby, po kterých nemá cenu zkoušet ochranu u dalších stanic: projektor ji neumí nebo ho Widevine odmítá. */
+    private val OCHRANA_NIKDY = setOf(PlaybackException.ERROR_CODE_DRM_SCHEME_UNSUPPORTED, PlaybackException.ERROR_CODE_DRM_PROVISIONING_FAILED, PlaybackException.ERROR_CODE_DRM_DEVICE_REVOKED)
+
+    /**
+     * Co udělá lístek Televize, když chráněné vysílání spadne. Právě jedno z toho:
+     * [jinak] = zkusit chráněně jinak, [znovu] = zeptat se ČT znovu a hrát dál chráněně, jinak hrát obyčejné vysílání
+     * ([nikdy] = a u dalších stanic už ochranu nezkoušet).
+     */
+    class Krok(val jinak: Zpusob? = null, val znovu: Boolean = false, val nikdy: Boolean = false)
+
+    /**
+     * Televize se na rozdíl od zkoušky za web ČT nevydává: když licence bez jeho hlaviček nepřijde, hraje obyčejně.
+     * Výpadek při načítání za ochranu nemůže, proto se poprvé jen zkusí znovu ([opravenoNedavno] = už se zkoušelo).
+     */
+    fun poChraneneChybe(jak: Zpusob, kod: Int, licenci: Int, maZalozni: Boolean, opravenoNedavno: Boolean): Krok {
+        if (kod in OCHRANA_NIKDY) return Krok(nikdy = true)
+        dalsiZpusob(jak, kod, licenci, maZalozni)?.takeIf { !it.hlavicky }?.let { return Krok(jinak = it) }
+        return Krok(znovu = kod in 2000..3999 && !opravenoNedavno)
+    }
+
+    /** Dotaz spadl, protože projektor je bez internetu nebo server neodpovídá. */
+    fun bezSite(e: Exception) = generateSequence<Throwable>(e) { it.cause }.take(8).any { it is UnknownHostException || it is ConnectException || it is SocketTimeoutException }
 
     /** Proč chráněné vysílání nejde, bez adres. Co tahle funkce nepozná, popíše [proc]. */
     @OptIn(UnstableApi::class)

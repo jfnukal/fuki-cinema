@@ -220,6 +220,30 @@ class TvTest {
         assertTrue("obyčejné vysílání zálohu ani DASH nemá", Tv.rozbor(odpoved(adresa)).let { it.zalozni == null && !it.dash })
     }
 
+    /** Lístek Televize: co po chybě chráněného vysílání. Za web ČT se nevydává a po výpadku to zkusí jednou znovu. */
+    @Test fun coUdelaTelevizePoChybeChranenehoVysilani() {
+        val licence = 6004; val system = 6006; val dekoder = 4003; val sit = 2001; val seznam = 3002
+        fun krok(jak: Tv.Zpusob, kod: Int, licenci: Int = 0, zaloha: Boolean = false, nedavno: Boolean = false) = Tv.poChraneneChybe(jak, kod, licenci, zaloha, nedavno).let { listOf(it.jinak, it.znovu, it.nikdy) }
+        val obycejne = listOf(null, false, false)
+        assertEquals("licence nepřišla: hlavičky webu se nezkoušejí, hraje se obyčejně", obycejne, krok(Tv.Zpusob(), licence))
+        assertEquals(obycejne, krok(Tv.Zpusob(), licence, licenci = 2, zaloha = true))
+        // Licence přišla a přesto to spadlo: nižší kvalita, pod 360 řádků už obyčejně.
+        assertEquals(listOf(Tv.Zpusob(false, 720, false), false, false), krok(Tv.Zpusob(), system, licenci = 1))
+        assertEquals(listOf(Tv.Zpusob(false, 540, true), false, false), krok(Tv.Zpusob(false, 720, true), dekoder, licenci = 1, zaloha = true))
+        assertEquals(obycejne, krok(Tv.Zpusob(false, 360, false), system, licenci = 1))
+        assertEquals("bez licence nižší kvalita nepomůže", obycejne, krok(Tv.Zpusob(), system))
+        // Nejde načíst: druhá adresa, pak jednou znovu, pak obyčejně.
+        assertEquals(listOf(Tv.Zpusob(false, 0, true), false, false), krok(Tv.Zpusob(), sit, zaloha = true))
+        assertEquals("druhá adresa už byla: zeptat se znovu", listOf(null, true, false), krok(Tv.Zpusob(false, 0, true), seznam, zaloha = true))
+        assertEquals("bez druhé adresy rovnou znovu", listOf(null, true, false), krok(Tv.Zpusob(), sit))
+        assertEquals("podruhé krátce po sobě už obyčejně", obycejne, krok(Tv.Zpusob(), sit, nedavno = true))
+        assertEquals("chyba dekodéru se opakováním nespraví", obycejne, krok(Tv.Zpusob(), dekoder))
+        // Projektor ochranu neumí nebo ho Widevine odmítá: obyčejně a u dalších stanic se už nezkouší.
+        for (kod in listOf(6001, 6002, 6007)) assertEquals("$kod", listOf(null, false, true), krok(Tv.Zpusob(), kod, licenci = 1, zaloha = true))
+        assertFalse(Tv.bezSite(Tv.NejdeException("ČT odpověděla jinak, než aplikace čeká")))
+        assertTrue(Tv.bezSite(java.io.IOException("x", java.net.UnknownHostException("y"))))
+    }
+
     /** Začíná se bez hlaviček webu ČT. Teprve když licence nepřijde, zkusí se s nimi, a nikdy dokola. */
     @Test fun coZkusitPoChybeChranenehoVysilani() {
         val licence = 6004; val system = 6006; val dekoder = 4003; val sit = 2001; val seznam = 3002
