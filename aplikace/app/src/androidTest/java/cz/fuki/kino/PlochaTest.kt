@@ -1066,7 +1066,8 @@ class PlochaTest {
      * Kontrola GPT: první Domů v klidu a ve tmě plochu jen probudí, u novinek jen zavře kartu, teprve další vrací.
      */
     @Test fun druheDomuVraciZpet() {
-        fun domu(stiskem: Boolean = true) { c.startActivity(Intent(c, Plocha::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(Domu.STISKEM, stiskem)); i.waitForIdleSync(); SystemClock.sleep(500); i.waitForIdleSync() }
+        fun pokyn(stiskem: Boolean = true) = c.startActivity(Intent(c, Plocha::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(Domu.STISKEM, stiskem))
+        fun domu(stiskem: Boolean = true) { pokyn(stiskem); i.waitForIdleSync(); SystemClock.sleep(500); i.waitForIdleSync() }
         fun vpredu() = Plocha.naPopredi != 0L
         val v = Volby(c)
         val pamet = c.getSharedPreferences("novinky", Context.MODE_PRIVATE)
@@ -1095,8 +1096,9 @@ class PlochaTest {
             domu(); cekej("plocha ustoupila aplikaci") { !vpredu() }
             assertEquals("pamatuje si to dál", hra, Spousteni.posledni)
             // Zpátky na plochu (první Domů): hned po otevření se nevrací, ani když stisk přijde dvakrát.
-            domu(); domu()
+            pokyn(); pokyn()
             cekej("plocha je zase vpředu") { vpredu() }
+            SystemClock.sleep(600); assertTrue("dvojí stisk nevrátil hned zpátky", vpredu())
             SystemClock.sleep(1_100)
             domu(); cekej("a druhé Domů zase vrací") { !vpredu() }
             // Nastavení Kina ani seznam aplikací nejsou místo, kam se vracet.
