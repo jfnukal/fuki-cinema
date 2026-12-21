@@ -246,6 +246,12 @@ class Obrazovka : Activity() {
 
     private fun projektor() = Stranka("Projektor", "Jak se Kino chová k ovladači a k projektoru, když se na nic nesahá.") { listOf(
         Radek("Tlačítko Domů", { if (!Domu.povolena(this)) "nastavit na Kino" else if (volby.domu) "‹  otevře Kino  ›" else "‹  otevře Projectivy  ›" }, "Na ovladači", zmen = if (Domu.povolena(this)) { _ -> domu() } else null) { domu() },
+        prepinac("Druhé Domů vrátí zpět", if (domuBezi()) "Na ploše Kino tě Domů vrátí tam, odkud jsi přišel: do hry, na televizi nebo do aplikace" else DOMU_NEBEZI, { volby.domuZpet }) { volby.domuZpet = it },
+        prepinac("Panel přes hru", if (domuBezi()) "Podrž Domů: hodiny, vzkazy a nákup se ukážou přes obraz a hra běží dál. Zavřeš ho tlačítkem Zpět." else DOMU_NEBEZI, { volby.panel }) { volby.panel = it },
+        Radek("Zkusit panel", podpis = "Ukáže ho na půl minuty i tady. Zavřeš ho tlačítkem Zpět.", klic = "panel") {
+            val d = Domu.ziva
+            if (d == null) rekni("Nejdřív v Usnadnění zapni „${getString(R.string.domu)}“") else { d.panel.schovej(); d.panel.ukaz() }
+        },
         Radek("Po zapnutí projektoru", { if (volby.poZapnuti) "‹  otevře Kino  ›" else "‹  nechá Projectivy  ›" },
             if (PoZapnuti.vypnulaPojistka(this)) "Vypnulo se samo: plocha se po zapnutí dvakrát nerozběhla" else "Po startu i po probuzení ze spánku", zmen = { PoZapnuti.nastav(this, !volby.poZapnuti) }) { PoZapnuti.nastav(this, !volby.poZapnuti) },
         vyber("Klidová obrazovka", KLID, { "po $it min" }, { volby.klid }) { volby.klid = it },
@@ -575,6 +581,9 @@ class Obrazovka : Activity() {
         return Radek(popis, { "‹  ${nabidka().first { it.first == cti() }.second}  ›" }, podpis, zmen = zmen) { zmen(1) }
     }
 
+    /** Návrat tlačítkem Domů i panel přes hru dělá služba usnadnění, a jen když jí tlačítko Domů patří. */
+    private fun domuBezi() = Domu.povolena(this) && volby.domu
+
     private fun prepinac(popis: String, podpis: String, cti: () -> Boolean, zapis: (Boolean) -> Unit) =
         Radek(popis, { if (cti()) "‹  zapnuto  ›" else "‹  vypnuto  ›" }, podpis, zmen = { zapis(!cti()) }) { zapis(!cti()) }
 
@@ -859,6 +868,7 @@ class Obrazovka : Activity() {
     }
 
     private companion object {
+        const val DOMU_NEBEZI = "Funguje, jen když tlačítko Domů otevírá Kino (první řádek)"
         /** Stránky, které ukazují verzi a nabídku nové. */
         val S_VERZI = setOf("Nastavení", "Aktualizace a telefon")
         /** Kolik snímků z videí si nastavení drží v paměti. Jeden má necelý megabajt, ostatní se berou ze souboru. */

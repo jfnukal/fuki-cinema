@@ -244,8 +244,11 @@ class Plocha : Activity() {
     /** Kdo se z televize vrátí dřív, než plocha stihla zmizet, nedostane nový start. Pozadí se proto pouští i tady. */
     override fun onResume() {
         super.onResume()
+        naPopredi = android.os.SystemClock.uptimeMillis()
         if (::obsah.isInitialized && !zhasnuto) video.stoji = false
     }
+
+    override fun onPause() { naPopredi = 0; super.onPause() }
 
     /** Tlačítko Domů: návrat z filmu nechá výběr tam, kde byl. Teprve na otevřené ploše skočí na začátek. */
     override fun onNewIntent(z: Intent?) {
@@ -658,6 +661,8 @@ class Plocha : Activity() {
     override fun onBackPressed() { if (strana == 1) listky.getChildAt(0)?.requestFocusFromTouch() else @Suppress("DEPRECATION") super.onBackPressed() }
 
     companion object {
+        /** Od kdy je plocha vidět a má ovladač. 0 = není. Čte to služba [Domu]: Domů na otevřené ploše vrací zpět. */
+        @Volatile internal var naPopredi = 0L
         /** Video, které má plocha pustit hned po otevření. Nastaví ho nastavení těsně před tím, než plochu otevře. */
         @Volatile internal var ukazat: Uri? = null
         private val CESKY = Locale.forLanguageTag("cs-CZ")

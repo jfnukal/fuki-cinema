@@ -80,6 +80,7 @@ class PlochaTest {
         Znamky.zdroj = { emptyList() }
         // Naše další aplikace v emulátoru nejsou. Zkouška, která je potřebuje, si je dosadí.
         Nase.instalace = { null }; Nase.zdroj = null
+        Spousteni.posledni = null; Panel.dobaMs = 30_000
         domov = Domov(i.context)
     }
     companion object {
@@ -1056,6 +1057,88 @@ class PlochaTest {
         o.hledejNovou(); i.waitForIdleSync()
         cekej("bez aplikace žádný řádek: ${napsano()}") { napsano().none { it.startsWith("TitulkyCZ") } }
         assertEquals(emptyList<Nase.Stav>(), Nase.stav(c))
+    }
+
+    /**
+     * Fuki 21. 12.: „vždy když jdu z Xboxu na Kino a chci zpět, zas ověřuje HDMI“. Druhé Domů na otevřené ploše vrací
+     * tam, odkud se přišlo. Stisk sám jde přes službu usnadnění, kterou emulátor zapnout neumí: tady se zkouší, co si
+     * plocha a spouštění pamatují a kam by služba šla.
+     */
+    @Test fun druheDomuVraciZpet() {
+        otevri()
+        cekej("plocha je vpředu") { Plocha.naPopredi != 0L }
+        assertNull("nic se nepustilo, není kam", Domu.zpet(true, Plocha.naPopredi, Plocha.naPopredi + 5_000, Spousteni.posledni))
+        // Nastavení Kina ani seznam aplikací nejsou místo, kam se vracet.
+        assertNull(Spousteni.spust(c, Listek("nastaveni", "", "Nastavení")))
+        cekej("plocha už vpředu není") { Plocha.naPopredi == 0L }
+        assertNull(Spousteni.posledni)
+        val hra = Listek("app", "com.android.settings", "Zkouška")
+        assertNull(Spousteni.spust(c, hra))
+        assertEquals(hra, Spousteni.posledni)
+        // První Domů: plocha. Hned po otevření ještě ne (dvojí stisk), po chvíli ano. Vypnuté v nastavení nikdy.
+        c.startActivity(Intent(c, Plocha::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        cekej("plocha je zase vpředu") { Plocha.naPopredi != 0L }
+        val od = Plocha.naPopredi
+        assertNull(Domu.zpet(true, od, od + 100, Spousteni.posledni))
+        assertEquals(hra, Domu.zpet(true, od, od + Domu.ZPET_NEJDRIV_MS, Spousteni.posledni))
+        assertNull(Domu.zpet(false, od, od + 5_000, Spousteni.posledni))
+        // Druhé Domů: služba pustí totéž znovu a plocha jde do pozadí.
+        assertNull(Spousteni.spust(c, Domu.zpet(true, od, od + 5_000, Spousteni.posledni)!!))
+        cekej("plocha ustoupila") { Plocha.naPopredi == 0L }
+        c.startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        SystemClock.sleep(1_000)
+    }
+
+    /**
+     * Panel přes hru. Okno přes HDMI smí otevřít jen služba usnadnění, tady se panel otevírá jako obyčejné okno přes
+     * plochu: zkouší se, co je na něm napsané, že si řekne domácímu panelu, zhasne značky a sám se schová.
+     */
+    @Test fun panelPresHru() {
+        val ted = System.currentTimeMillis()
+        val stav = Doma.Stav(listOf(Doma.Vzkaz("Máma", "Kup chleba", ted - 5 * 60_000), Doma.Vzkaz("Táta", "Jsem v garáži", ted - 40 * 60_000)), 3, listOf("Mléko", "Chleba", "Máslo"), "Táta", "Máma", 0)
+        val pamet = c.getSharedPreferences("znamky", Context.MODE_PRIVATE); pamet.edit().clear().commit()
+        Nase.instalace = { "0.20.1-fuki53" }; Nase.zdroj = { 56 }; Nase.zjisti(c)
+        Znamky.verze(c, BuildConfig.VERSION_CODE + 1)
+        Doma.zdroj = { stav }
+        val panel = Panel(c, android.view.WindowManager.LayoutParams.TYPE_TOAST)
+        try {
+            val o = Panel.obsah(stav, true, false, false, Znamky.vydana(c), BuildConfig.VERSION_CODE, Nase.stav(c), ted)
+            val napsano = texty(na { Panel.pohled(c, o, ted) })
+            for (t in listOf("Nová verze Kina 0.${BuildConfig.VERSION_CODE + 1}", "TitulkyCZ: nová verze fuki56", "Vzkazy", "Kup chleba  (Máma, před 5 min)\nJsem v garáži  (Táta, před 40 min)", "Nákup", "Mléko, Chleba, Máslo", "Myčka", "Na řadě je Táta"))
+                assertTrue("$t v $napsano", t in napsano)
+            otevri()
+            na { panel.ukaz() }
+            assertTrue(na { panel.videt })
+            cekej("zeptal se panelu a značky zhasly") { pamet.getStringSet("nakup", null) == setOf("Mléko", "Chleba", "Máslo") && pamet.getLong("vzkaz", 0) == ted - 5 * 60_000 }
+            snimek("83-panel-pres-hru")
+            na { panel.ukaz() }; assertTrue("druhé otevření nic nerozbije", na { panel.videt })
+            na { panel.schovej() }; assertFalse(na { panel.videt })
+            // Výpadek domácího panelu: zůstane starší stav a řekne se to.
+            val stary = Panel.obsah(stav, true, false, true, 0, BuildConfig.VERSION_CODE, emptyList(), ted)
+            assertEquals("Panel teď neodpovídá, tohle je starší stav", stary.poznamka); assertTrue(stary.vzkazy.startsWith("Kup chleba"))
+            // Nikdo ho nezavřel: schová se sám.
+            Panel.dobaMs = 400
+            na { panel.ukaz() }
+            cekej("sám se schoval") { !na { panel.videt } }
+        } finally { na { panel.schovej() }; Panel.dobaMs = 30_000; Doma.zdroj = null }
+    }
+
+    /** Obojí jde v Nastavení → Projektor vypnout. Bez služby usnadnění řádky řeknou, proč nic nedělají. */
+    @Test fun prepinaceDomuAPanelu() {
+        val v = Volby(c); v.domuZpet = true; v.panel = true
+        try {
+            val o = spust(Obrazovka::class.java)
+            fun napsano() = na { texty(o.window.decorView) }
+            naRadek(o, "Projektor"); klavesa(OK)
+            naRadek(o, "Druhé Domů vrátí zpět"); assertEquals("Druhé Domů vrátí zpět: zapnuto", vyber(o))
+            klavesa(OK); cekej("návrat vypnutý: ${vyber(o)}") { !Volby(c).domuZpet && vyber(o) == "Druhé Domů vrátí zpět: vypnuto" }
+            naRadek(o, "Panel přes hru"); klavesa(OK); cekej("panel vypnutý: ${vyber(o)}") { !Volby(c).panel && vyber(o) == "Panel přes hru: vypnuto" }
+            klavesa(OK); cekej("a zase zapnutý") { Volby(c).panel }
+            assertTrue("v emulátoru služba neběží a řádky to přiznají: ${napsano()}", napsano().count { it == "Funguje, jen když tlačítko Domů otevírá Kino (první řádek)" } == 2)
+            naRadek(o, "Zkusit panel"); klavesa(OK)
+            cekej("řekne, co chybí: ${napsano()}") { napsano().any { it.startsWith("Nejdřív v Usnadnění zapni") } }
+            snimek("84-projektor-domu-a-panel")
+        } finally { v.domuZpet = true; v.panel = true }
     }
 
     @Test fun novinkyPoNoveVerzi() {

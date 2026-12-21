@@ -59,8 +59,16 @@ object Spousteni {
         else -> null
     }
 
+    /**
+     * Z čeho se naposledy odešlo z plochy a dá se do toho vrátit: vstup HDMI, televize nebo aplikace. Tam vede druhé
+     * Domů. Drží se jen v paměti, po restartu Kina se nikam nevrací.
+     */
+    @Volatile internal var posledni: Listek? = null
+
     /** Vrátí null, když se povedlo, jinak větu pro člověka. */
-    fun spust(c: Context, l: Listek): String? = when (l.druh) {
+    fun spust(c: Context, l: Listek): String? = pust(c, l).also { if (it == null && l.druh in setOf("app", "hdmi", "tv") && l.cil != Kino.PROJECTIVY) posledni = l }
+
+    private fun pust(c: Context, l: Listek): String? = when (l.druh) {
         "app" -> aplikaci(c, l.cil)
         "hdmi" -> hdmi(c, l.cil.toInt())
         "vse" -> otevri(c, Intent(c, VsechnyAplikace::class.java))
@@ -83,7 +91,7 @@ object Spousteni {
     /** Film nebo díl rovnou v aplikaci Plex. Když to neumí, otevře se aspoň Plex. */
     fun plex(c: Context, server: String, klic: String): String? {
         val z = Intent(Intent.ACTION_VIEW, Plex.odkaz(server, klic)).setPackage(PLEX)
-        return if (otevri(c, z) == null) { odchod(); null } else aplikaci(c, PLEX)
+        return (if (otevri(c, z) == null) { odchod(); null } else aplikaci(c, PLEX)).also { if (it == null) posledni = Listek("app", PLEX, "Plex", "plex") }
     }
 
     /**

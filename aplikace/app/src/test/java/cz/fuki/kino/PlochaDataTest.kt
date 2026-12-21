@@ -117,6 +117,46 @@ class PlochaDataTest {
         assertEquals("3,4 °C venku  •  zataženo  •  dnes −1 až 5 °C", Pocasi.Stav(4, -1, 5, "zataženo").sCidlem(3.4))
     }
 
+    /** Krátké Domů platí až po puštění, podržené hned po šesti desetinách vteřiny a puštění po něm už nic neudělá. */
+    @Test fun kratkeADlouheDomu() {
+        val K = Tlacitko.Co.KRATKE; val D = Tlacitko.Co.DLOUHE; val N = Tlacitko.Co.NIC
+        Tlacitko().run { stisk(1_000); assertEquals(N, cas(1_300)); assertEquals(K, pusteno(1_150)); assertEquals("časovač po puštění", N, cas(1_700)); assertEquals(N, pusteno(1_800)) }
+        Tlacitko().run { stisk(1_000); assertEquals(D, cas(1_600)); assertEquals("puštění po panelu", N, pusteno(2_400)); assertEquals(N, cas(3_000)) }
+        // Časovač se zpozdil a puštění přišlo dřív: podle doby držení je to pořád dlouhý stisk, a jen jednou.
+        Tlacitko().run { stisk(1_000); assertEquals(D, pusteno(1_700)); assertEquals(N, cas(1_700)) }
+        // Puštění bez stisku (služba naběhla uprostřed) a druhý stisk po prvním.
+        Tlacitko().run { assertEquals(N, pusteno(500)); stisk(1_000); assertEquals(K, pusteno(1_100)); stisk(2_000); assertEquals(K, pusteno(2_599)); stisk(3_000); assertEquals(D, pusteno(3_600)) }
+    }
+
+    @Test fun kamVedeDruheDomu() {
+        val hra = Listek("hdmi", "1", "Xbox")
+        assertEquals(hra, Domu.zpet(true, 10_000, 10_700, hra))
+        assertNull("plocha není vpředu: Domů na ni teprve vede", Domu.zpet(true, 0, 10_700, hra))
+        assertNull("těsně po otevření plochy", Domu.zpet(true, 10_000, 10_699, hra))
+        assertNull("vypnuté v nastavení", Domu.zpet(false, 10_000, 20_000, hra))
+        assertNull("nic se nepustilo", Domu.zpet(true, 10_000, 20_000, null))
+    }
+
+    @Test fun coJeNaPaneluPresHru() {
+        val ted = 1_800_000_000_000
+        fun doma(vzkazu: Int = 1, nakup: List<String> = listOf("Mléko"), zbyva: Int = nakup.size, naRade: String = "Táta") =
+            Doma.Stav((1..vzkazu).map { Doma.Vzkaz("Máma", "Vzkaz $it", ted - it * 60_000L) }, zbyva, nakup, naRade, "", 0)
+        fun o(d: Doma.Stav?, pripojeno: Boolean = true, nacita: Boolean = false, chyba: Boolean = false, verze: Int = 0, nase: List<Nase.Stav> = emptyList()) = Panel.obsah(d, pripojeno, nacita, chyba, verze, 178, nase, ted)
+        // Bez domácího panelu jen hodiny a novinky.
+        o(null, pripojeno = false, verze = 180, nase = listOf(Nase.Stav(Nase.TITULKY, 53, 56), Nase.Stav(Nase.TITULKY, 56, 56))).run {
+            assertEquals(listOf("Nová verze Kina 0.180", "TitulkyCZ: nová verze fuki56"), nove); assertEquals("", vzkazy + nakup + mycka + poznamka) }
+        assertEquals(emptyList<String>(), o(null, pripojeno = false, verze = 178).nove)
+        // Výpadek není prázdná nástěnka.
+        assertEquals("Načítám vzkazy a nákup…", o(null, nacita = true).poznamka)
+        assertEquals("Domácí panel teď neodpovídá", o(null, chyba = true).run { assertEquals("", vzkazy + nakup); poznamka })
+        assertEquals("Panel teď neodpovídá, tohle je starší stav", o(doma(), chyba = true).run { assertEquals("Vzkaz 1  (Máma, před 1 min)", vzkazy); poznamka })
+        // Nejvýš tři vzkazy a osm položek, zbytek počtem.
+        o(doma(vzkazu = 5, nakup = (1..12).map { "P$it" }, zbyva = 15)).run {
+            assertEquals(3, vzkazy.lines().size); assertEquals("P1, P2, P3, P4, P5, P6, P7, P8 a 7 dalších", nakup); assertEquals("Na řadě je Táta", mycka); assertEquals("", poznamka) }
+        o(doma(vzkazu = 0, nakup = emptyList(), naRade = "")).run { assertEquals("Žádný vzkaz", vzkazy); assertEquals("Nic nechybí", nakup); assertEquals("", mycka) }
+        assertEquals("Mléko a 2 dalších", o(doma(zbyva = 3)).nakup)
+    }
+
     @Test fun kdyVratitPlochuPresProjectivy() {
         assertTrue("hned po Domů", Domu.vratit(10_000, 9_800, 0))
         assertTrue("po filmu, i když klávesu dostala Projectivy", Domu.vratit(9_000_000, 0, 10_000))

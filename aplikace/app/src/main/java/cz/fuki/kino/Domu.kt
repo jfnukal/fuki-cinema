@@ -21,13 +21,42 @@ import android.widget.TextView
 
 /**
  * Tlačítko Domů otevře plochu Kino místo Projectivy. Jiný způsob bez rootu není, než služba usnadnění, stejně to dělá
- * i Projectivy. Obsah obrazovky číst nesmí (res/xml/domu.xml) a kromě Domů všechny klávesy pouští dál.
+ * i Projectivy. Obsah obrazovky číst nesmí (res/xml/domu.xml) a kromě Domů všechny klávesy pouští dál. Jediná výjimka:
+ * dokud svítí [Panel], tlačítko Zpět ho jen zavře.
  */
 class Domu : AccessibilityService() {
+    private val tlacitko = Tlacitko()
+    private val podrzeno = Runnable { proved(tlacitko.cas(SystemClock.uptimeMillis())) }
+    internal val panel by lazy { Panel(this) }
+
     override fun onKeyEvent(e: KeyEvent): Boolean {
-        if (e.keyCode != KeyEvent.KEYCODE_HOME || !Volby(this).domu) return false
-        if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) { stisk = SystemClock.uptimeMillis(); naPlochu() }
+        // Panel svítí přes hru: Zpět zavře jen jeho, vstup HDMI pod ním o stisku neví.
+        if (e.keyCode == KeyEvent.KEYCODE_BACK && panel.videt) { if (e.action == KeyEvent.ACTION_UP) panel.schovej(); return true }
+        val v = Volby(this)
+        if (e.keyCode != KeyEvent.KEYCODE_HOME || !v.domu) return false
+        // Bez panelu se nečeká na puštění tlačítka: Domů zabere hned, jako vždycky.
+        if (!v.panel) { if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) proved(Tlacitko.Co.KRATKE); return true }
+        val ted = SystemClock.uptimeMillis()
+        if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) { tlacitko.stisk(ted); ui.removeCallbacks(podrzeno); ui.postDelayed(podrzeno, Tlacitko.PODRZENI_MS) }
+        if (e.action == KeyEvent.ACTION_UP) { ui.removeCallbacks(podrzeno); proved(tlacitko.pusteno(ted)) }
         return true
+    }
+
+    private fun proved(co: Tlacitko.Co) {
+        val ted = SystemClock.uptimeMillis()
+        when (co) {
+            Tlacitko.Co.NIC -> Unit
+            // Podržení: panel přes to, co běží. Na ploše Kino je všechno vidět i bez něj.
+            Tlacitko.Co.DLOUHE -> if (panel.videt) panel.schovej() else if (Plocha.naPopredi == 0L) panel.ukaz()
+            Tlacitko.Co.KRATKE -> {
+                panel.schovej()
+                // Druhé Domů: z plochy zpátky tam, odkud se přišlo. Spuštění si vynuluje [stisk] samo.
+                val kam = zpet(Volby(this).domuZpet, Plocha.naPopredi, ted, Spousteni.posledni)
+                if (kam != null && Spousteni.spust(this, kam) == null) return
+                stisk = ted
+                naPlochu()
+            }
+        }
     }
 
     /**
@@ -55,7 +84,7 @@ class Domu : AccessibilityService() {
 
     private val spanek = PoZapnuti.Spanek()
     override fun onServiceConnected() { super.onServiceConnected(); spanek.prihlas(this); ziva = this; titulky() }
-    override fun onDestroy() { ziva = null; prijem?.zavri(); prijem = null; ukazTitulek(null); spanek.odhlas(this); super.onDestroy() }
+    override fun onDestroy() { ziva = null; ui.removeCallbacks(podrzeno); panel.schovej(); prijem?.zavri(); prijem = null; ukazTitulek(null); spanek.odhlas(this); super.onDestroy() }
 
     // ---- titulky ke hrám z telefonu: jen služba usnadnění smí bez rootu kreslit přes obraz z HDMI ----
 
@@ -124,6 +153,14 @@ class Domu : AccessibilityService() {
         /** Z plochy se něco pustilo a teď je vidět Projectivy: člověk z toho odešel. Hned po spuštění ne, to Projectivy jen problikne. */
         internal fun odesel(ted: Long, spusteno: Long): Boolean = spusteno != 0L && ted - spusteno > 4_000
 
+        /**
+         * Kam vede Domů z otevřené plochy Kino. Null = nikam, plocha zůstane. Těsně po otevření plochy ne: dvojí stisk
+         * (nebo ovladač, který pošle Domů dvakrát) by jinak hned skočil zpátky.
+         */
+        internal fun zpet(zapnuto: Boolean, naPopredi: Long, ted: Long, posledni: Listek?): Listek? =
+            posledni.takeIf { zapnuto && naPopredi != 0L && ted - naPopredi >= ZPET_NEJDRIV_MS }
+        internal const val ZPET_NEJDRIV_MS = 700L
+
         /** Zapnout ji může jen člověk v nastavení projektoru. */
         fun povolena(c: Context): Boolean = Settings.Secure.getString(c.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
             .split(':').any { ComponentName.unflattenFromString(it) == ComponentName(c, Domu::class.java) }
@@ -133,4 +170,21 @@ class Domu : AccessibilityService() {
             c.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); null
         } catch (e: ActivityNotFoundException) { "Projektor nemá nastavení Usnadnění" } catch (e: SecurityException) { "Projektor nedovolil otevřít Usnadnění" }
     }
+}
+
+/**
+ * Krátký a dlouhý stisk jednoho tlačítka. Čas dodává volající, ať se to dá zkoušet bez hodin. Krátký stisk platí až
+ * po puštění, dlouhý hned, jak uběhne [PODRZENI_MS], a puštění po něm už nic neudělá.
+ */
+internal class Tlacitko {
+    enum class Co { NIC, KRATKE, DLOUHE }
+    private var dole = 0L
+    private var ceka = false
+
+    fun stisk(ted: Long) { dole = ted; ceka = true }
+    /** Časovač: tlačítko se pořád drží? */
+    fun cas(ted: Long): Co = if (ceka && ted - dole >= PODRZENI_MS) { ceka = false; Co.DLOUHE } else Co.NIC
+    fun pusteno(ted: Long): Co = if (!ceka) Co.NIC else { ceka = false; if (ted - dole >= PODRZENI_MS) Co.DLOUHE else Co.KRATKE }
+
+    companion object { const val PODRZENI_MS = 600L }
 }

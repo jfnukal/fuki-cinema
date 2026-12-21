@@ -1,4 +1,10 @@
 [
+  {"cislo": 8, "kdy": "21. 12. 2026", "co": [
+    "Druhé Domů vrátí zpět: z plochy Kino tě tlačítko Domů vrátí do hry, na televizi nebo do aplikace, odkud jsi přišel.",
+    "Panel přes hru: podrž Domů a přes obraz se ukážou hodiny, vzkazy, nákup a nové verze. Hra běží dál.",
+    "Panel zavřeš tlačítkem Zpět, jinak po půl minutě zhasne sám.",
+    "Obojí jde vypnout v Nastavení → Projektor. Je tam i řádek Zkusit panel."
+  ]},
   {"cislo": 7, "kdy": "21. 12. 2026", "co": [
     "Kino ví o aplikaci titulků ke hrám (TitulkyCZ), když je v projektoru nainstalovaná.",
     "Když pro ni vyjde nová verze, rozsvítí se u hodin malá bublina se šipkou.",

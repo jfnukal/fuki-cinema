@@ -46,6 +46,9 @@ object Znamky {
     /** Číslo nejnovější vydané verze. Zapisuje ho hodinová kontrola a nastavení, plocha se na GitHub sama neptá. */
     fun verze(c: Context, cislo: Int) = pamet(c).edit().putInt("verze", cislo).apply()
 
+    /** Poslední zapsané číslo vydané verze Kina, 0 = neznámé. */
+    fun vydana(c: Context) = pamet(c).getInt("verze", 0)
+
     /** Ptá se domácího panelu, nevolat z hlavního vlákna. Co se nepovede, to se neohlásí. */
     fun zjisti(c: Context): List<Druh> {
         zdroj?.let { return it(c) }
