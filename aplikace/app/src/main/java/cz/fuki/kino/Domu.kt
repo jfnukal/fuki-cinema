@@ -64,6 +64,9 @@ class Domu : AccessibilityService() {
     private val ui = Handler(Looper.getMainLooper())
     private val schovat = Runnable { ukazTitulek(null) }
 
+    /** Příjem titulků opravdu běží. Ne = je vypnutý, nebo se nepovedl (třeba obsazený port) a zkouší to sám znovu. */
+    internal val titulkyPrijima get() = prijem.let { it != null && it.chyba == null }
+
     /** Zapne nebo vypne příjem podle nastavení. */
     internal fun titulky() {
         val chci = Volby(this).titulky

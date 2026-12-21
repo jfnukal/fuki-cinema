@@ -31,6 +31,12 @@ class ZnamkyTest {
         // Panel posílá jen začátek seznamu. Co přibylo za ním, pozná se podle počtu.
         assertEquals(listOf(NAKUP), Znamky.co(0, 165, doma(nakup = listOf("Mléko"), zbyva = 14), videl(nakup = setOf("Mléko"), zbyva = 13)))
         assertEquals(emptyList<Znamky.Druh>(), Znamky.co(0, 165, doma(nakup = listOf("Mléko"), zbyva = 13), videl(nakup = setOf("Mléko"), zbyva = 13)))
+        // Dlouhý nákup, panel poslal jen prvních 12 ze 13. Někdo škrtl první: na konec se posune třináctá, ale nic nepřibylo.
+        val a = (1..13).map { "A$it" }
+        assertEquals("jen škrtnutí", emptyList<Znamky.Druh>(), Znamky.co(0, 165, doma(nakup = a.drop(1), zbyva = 12), videl(nakup = a.take(12).toSet(), zbyva = 13)))
+        assertEquals("škrtnutí a dvě nové", listOf(NAKUP), Znamky.co(0, 165, doma(nakup = a.drop(1).take(12), zbyva = 14), videl(nakup = a.take(12).toSet(), zbyva = 13)))
+        // Úplný seznam (12 z 12): nový název je opravdu nová položka, i když počet zůstal.
+        assertEquals(listOf(NAKUP), Znamky.co(0, 165, doma(nakup = a.drop(1).take(12), zbyva = 12), videl(nakup = a.take(12).toSet(), zbyva = 12)))
         // Ještě nic neviděl: první stav se jen zapamatuje.
         assertEquals(emptyList<Znamky.Druh>(), Znamky.co(0, 165, doma(nakup = listOf("Mléko")), videl(nakup = null)))
     }
