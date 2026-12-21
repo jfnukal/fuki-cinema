@@ -248,7 +248,7 @@ class Obrazovka : Activity() {
             if (PoZapnuti.vypnulaPojistka(this)) "Vypnulo se samo: plocha se po zapnutí dvakrát nerozběhla" else "Po startu i po probuzení ze spánku", zmen = { PoZapnuti.nastav(this, !volby.poZapnuti) }) { PoZapnuti.nastav(this, !volby.poZapnuti) },
         vyber("Klidová obrazovka", KLID, { "po $it min" }, { volby.klid }) { volby.klid = it },
         vyber("Zhasnout obraz", ZHASNOUT, { "po $it min" }, { volby.zhasnout }, "Černo a tlumené hodiny, video se zastaví") { volby.zhasnout = it },
-        Radek("Titulky ke hrám z telefonu", { if (!Domu.povolena(this)) "nejdřív Usnadnění" else if (!volby.titulky) "‹  vypnuté  ›" else if (Domu.ziva?.titulkyNejdou == true) "‹  zapnuté, příjem neběží  ›" else "‹  zapnuté  ›" },
+        Radek("Titulky ke hrám z telefonu", { Titulky.stav(Domu.povolena(this), volby.titulky, Domu.ziva?.titulkyPrijima) },
             "Český překlad z aplikace PlayCaption v telefonu, přes obraz z Xboxu", zmen = if (Domu.povolena(this)) { _ -> titulky() } else null, klic = "titulky") { titulky() },
         Radek("Zkusit titulek", podpis = "Na půl minuty ukáže zkušební text. Přepni mezitím na Xbox a uvidíš, jestli je přes hru.", klic = "titulek") {
             val d = Domu.ziva

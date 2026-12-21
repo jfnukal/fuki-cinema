@@ -41,13 +41,40 @@ class TitulkyTest {
         assertNull(Titulky.odpoved("PCT1\t1\t1\ta\t"))
     }
 
+    /** Pořadí zpráv: co se ukáže (N), co je jen opakování (O) a co se zahodí (-). Trojice = číslo, obsah, čas v ms. */
+    private fun rada(vararg z: Triple<Long, Int, Long>) = Titulky.Rada().let { r ->
+        z.joinToString("") { when (r.prisla(it.first, it.second, it.third, false)) { Titulky.Rada.Co.NOVA -> "N"; Titulky.Rada.Co.OPAKOVANI -> "O"; else -> "-" } }
+    }
+    private fun z(cislo: Long, cas: Long, obsah: Int = cislo.toInt()) = Triple(cislo, obsah, cas)
+
     @Test fun poradiZprav() {
         // Opožděná kopie starší zprávy se nevrátí: 2 „Next“, 3 prázdný, znovu 2.
-        Titulky.Rada().let { r -> assertEquals(listOf(true, true, false, false, true), listOf(2L, 3L, 2L, 3L, 4L).map { r.nova(it, false) }) }
-        // Po odmlčení začíná nová řada, i kdyby měla stejné číslo jako ta stará.
-        Titulky.Rada().let { r -> assertTrue(r.nova(1, true)); assertFalse(r.nova(1, false)); assertTrue(r.nova(1, true)); assertFalse(r.nova(1, false)) }
-        // Aplikace v telefonu se pustila znovu bez odmlky a čísluje od začátku: na třetí pokus se jí uvěří.
-        Titulky.Rada().let { r -> r.nova(40, false); assertEquals(listOf(false, false, true, false, true), listOf(1L, 1L, 1L, 1L, 2L).map { r.nova(it, false) }) }
+        assertEquals("NN-ON", rada(z(2, 0), z(3, 100), z(2, 200), z(3, 1_100), z(4, 2_000)))
+        // Ani když jich přijde víc naráz, sestupně nebo vzestupně: 10 prázdný a po 100 ms 9, 8, 7, nebo 7, 8, 9.
+        assertEquals("N---", rada(z(10, 0), z(9, 100), z(8, 200), z(7, 300)))
+        assertEquals("N---", rada(z(10, 0), z(7, 100), z(8, 200), z(9, 300)))
+        // Ani když se trousí dlouho: relace, která svítí, se mezi nimi každou vteřinu ozve.
+        assertEquals("N-O--O--O", rada(z(10, 0), z(9, 100), z(10, 1_000), z(9, 1_100), z(8, 1_900), z(10, 2_000), z(9, 2_100), z(9, 2_900), z(10, 3_000)))
+        // Aplikace v telefonu se pustila znovu bez odmlky a čísluje od začátku: stará relace mlčí, po chvíli se nové uvěří.
+        assertEquals("N--NON", rada(z(40, 0), z(1, 1_000), z(1, 2_000), z(1, 3_000), z(1, 4_000), z(2, 5_000)))
+        // I když se v ní text rychle mění.
+        assertEquals("N--N", rada(z(40, 0), z(1, 1_000), z(2, 1_800), z(3, 2_600)))
+        // Restart na stejném čísle: 1 „Before“ a pak pořád 1 „Restarted“.
+        assertEquals("N--NOO", rada(z(1, 0, 10), z(1, 1_000, 11), z(1, 2_000, 11), z(1, 3_000, 11), z(1, 4_000, 11), z(1, 5_000, 11)))
+        // Po odmlčení začíná nová řada hned, i kdyby měla stejné číslo i obsah jako ta stará.
+        Titulky.Rada().let { r ->
+            assertEquals(Titulky.Rada.Co.NOVA, r.prisla(1, 10, 0, true)); assertEquals(Titulky.Rada.Co.OPAKOVANI, r.prisla(1, 10, 1_000, false))
+            assertEquals(Titulky.Rada.Co.NOVA, r.prisla(1, 10, 9_000, true))
+        }
+    }
+
+    @Test fun radekVNastaveni() {
+        assertEquals("nejdřív Usnadnění", Titulky.stav(false, true, null))
+        assertEquals("‹  vypnuté  ›", Titulky.stav(true, false, null))
+        assertEquals("‹  zapnuté  ›", Titulky.stav(true, true, true))
+        // Obsazený port i služba, kterou Android zrovna nedrží: zapnuté je, ale nikdo nepřijímá.
+        assertEquals("‹  zapnuté, příjem neběží  ›", Titulky.stav(true, true, false))
+        assertEquals("‹  zapnuté, příjem neběží  ›", Titulky.stav(true, true, null))
     }
 
     // ---- skutečný příjem po síti v počítači ----
@@ -94,6 +121,21 @@ class TitulkyTest {
         posli("PCT1\t4\t30000\tStará řada\t"); assertEquals("Stará řada", videl.poll(3, TimeUnit.SECONDS))
         assertEquals("<schovat>", videl.poll(6, TimeUnit.SECONDS))
         posli("PCT1\t4\t30000\tNová řada\t"); assertEquals("Nová řada", videl.poll(3, TimeUnit.SECONDS))
+    }
+
+    /** Druhá kontrola: víc opožděných zpráv po smazání nic neukáže, a restart telefonu na stejném čísle se pozná i bez odmlky. */
+    @Test fun opozdeneKopieARestartNaStejnemCisle() = sPrijmem(tichoMs = 5_000) { _, videl, hledani, posli ->
+        assertNotNull("příjem se rozběhl", precti(hledani))
+        posli("PCT1\t9\t30000\tDevět\t"); assertEquals("Devět", videl.poll(3, TimeUnit.SECONDS))
+        posli("PCT1\t10\t0\t\t"); assertEquals("<schovat>", videl.poll(3, TimeUnit.SECONDS))
+        for (zprava in listOf("PCT1\t9\t30000\tDevět\t", "PCT1\t8\t30000\tOsm\t", "PCT1\t7\t30000\tSedm\t")) { posli(zprava); Thread.sleep(100) }
+        assertNull("žádná stará věta", videl.poll(600, TimeUnit.MILLISECONDS))
+        // Telefon se ozve dál, tím opožděné kopie skončily.
+        posli("PCT1\t10\t0\t\t")
+        posli("PCT1\t11\t30000\tBefore\t"); assertEquals("Before", videl.poll(3, TimeUnit.SECONDS))
+        posli("PCT1\t11\t30000\tRestarted\t"); Thread.sleep(800); posli("PCT1\t11\t30000\tRestarted\t")
+        assertNull("hned se nové relaci nevěří", videl.poll(300, TimeUnit.MILLISECONDS))
+        Thread.sleep(600); posli("PCT1\t11\t30000\tRestarted\t"); assertEquals("Restarted", videl.poll(3, TimeUnit.SECONDS))
     }
 
     /** Výhrada kontroly: s obsazeným portem se Kino telefonu nehlásí, a když se port uvolní, rozběhne se samo. */

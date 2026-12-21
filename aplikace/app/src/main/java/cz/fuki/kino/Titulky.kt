@@ -55,22 +55,40 @@ object Titulky {
     @Volatile internal var znovuMs = 5_000L
 
     /**
-     * Hlídá pořadí zpráv. Telefon čísluje od nuly a v jedné relaci čísla jen rostou; stejné číslo je kontrolní
-     * opakování. Menší číslo je buď opožděná kopie (zahodit), nebo nová relace po restartu aplikace v telefonu.
+     * Hlídá pořadí zpráv. Telefon čísluje od nuly, v jedné relaci čísla jen rostou a stejná zpráva se po vteřině
+     * opakuje. Menší číslo, nebo stejné číslo s jiným obsahem, je buď opožděná kopie (zahodit), nebo nová relace
+     * po restartu aplikace v telefonu. Opožděné kopie přijdou naráz a relace, která svítí, se mezi nimi dál
+     * ozývá. Nové relaci se proto uvěří, až když takové zprávy chodí [RESTART_MS] a ta stará se mezitím neozvala.
      */
     class Rada {
+        enum class Co { NOVA, OPAKOVANI, NIC }
         private var posledni = -1L
-        private var starsich = 0
+        private var otisk = 0
+        /** Kdy přišla první zpráva, která do řady nepatří. Null = žádná taková teď není. */
+        private var odkdy: Long? = null
 
-        /** Má se zpráva ukázat? [poOdmlce] = telefon se předtím odmlčel, takže začíná nová řada. */
-        fun nova(cislo: Long, poOdmlce: Boolean): Boolean {
-            if (poOdmlce) { posledni = -1; starsich = 0 }
-            if (cislo == posledni) { starsich = 0; return false }
-            // Opožděná kopie přijde jednou. Když telefon na menším čísle trvá, pustil se znovu a čísluje od začátku.
-            if (cislo < posledni && ++starsich < 3) return false
-            posledni = cislo; starsich = 0
-            return true
+        /** [obsah] = otisk celé zprávy, [ted] v ms. [poOdmlce] = telefon se předtím odmlčel, takže začíná nová řada. */
+        fun prisla(cislo: Long, obsah: Int, ted: Long, poOdmlce: Boolean): Co {
+            if (poOdmlce) { posledni = -1; odkdy = null }
+            // Skutečné opakování: relace, kterou ukazujeme, žije dál.
+            if (cislo == posledni && obsah == otisk) { odkdy = null; return Co.OPAKOVANI }
+            if (cislo <= posledni) {
+                val od = odkdy ?: ted.also { odkdy = it }
+                if (ted - od < RESTART_MS) return Co.NIC
+            }
+            posledni = cislo; otisk = obsah; odkdy = null
+            return Co.NOVA
         }
+
+        companion object { const val RESTART_MS = 1_500L }
+    }
+
+    /** Co říká řádek v nastavení. [prijima] null = služba usnadnění neběží, takže není, kdo by přijímal. */
+    fun stav(povolena: Boolean, zapnute: Boolean, prijima: Boolean?) = when {
+        !povolena -> "nejdřív Usnadnění"
+        !zapnute -> "‹  vypnuté  ›"
+        prijima != true -> "‹  zapnuté, příjem neběží  ›"
+        else -> "‹  zapnuté  ›"
     }
 
     /** Ohlašuje se do sítě a přijímá titulky. [ukaz] se volá z vlákna sítě, null = schovat. */
@@ -129,9 +147,11 @@ object Titulky {
                 val o = odpoved(z)
                 if (o != null) { val d = o.toByteArray(); try { s.send(DatagramPacket(d, d.size, p.address, p.port)) } catch (e: IOException) { /* zeptá se znovu */ }; continue }
                 val t = rozbor(z) ?: continue
-                val poOdmlce = ted - naposledy > tichoMs
+                val co = rada.prisla(t.cislo, z.hashCode(), ted, ted - naposledy > tichoMs)
+                // Zahozená zpráva nic nedokazuje o tom, že telefon, jehož titulek svítí, ještě běží.
+                if (co == Rada.Co.NIC) continue
                 naposledy = ted
-                if (!rada.nova(t.cislo, poOdmlce)) continue
+                if (co == Rada.Co.OPAKOVANI) continue
                 sviti = t.text.isNotBlank()
                 ukaz(if (sviti) t else null)
             }
