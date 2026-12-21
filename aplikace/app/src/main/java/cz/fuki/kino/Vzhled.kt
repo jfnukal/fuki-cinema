@@ -170,13 +170,13 @@ class Vzhled(private val c: Context) {
  * Jak vypadá vybraný lístek, určuje [podoba]: buď má utržený a pootočený útržek (se září nebo bez), nebo jantarový
  * rámeček jako dřív. Ostatní lístky můžou ztmavnout.
  *
- * [zmensene] = lístek bude malý: obrázek se načte čtvrtinový a zůstane v téhle zásobě. Celý má v paměti skoro 4 MB.
+ * [zmensene] = lístek bude malý: obrázek se načte poloviční (v paměti čtvrtina) a zůstane v téhle zásobě.
  */
 class ListekView(c: Context, val listek: Listek, ikona: Drawable?, internal val podoba: Podoba = Volby(c).podoba, zmensene: HashMap<Int, Bitmap>? = null) : View(c) {
     private val obrazek: Bitmap? = VyberListku.LISTKY.firstOrNull { (_, id) -> listek.obrazek.isNotEmpty() && resources.getResourceEntryName(id) == listek.obrazek }
         // Přejmenovaný lístek musí ukázat nové jméno, ne to z obrázku.
         ?.takeIf { it.first == listek.jmeno }?.let { (_, id) ->
-            zmensene?.get(id) ?: BitmapFactory.decodeResource(resources, id, BitmapFactory.Options().apply { inScaled = false; if (zmensene != null) inSampleSize = 4 })?.also { zmensene?.put(id, it) }
+            zmensene?.get(id) ?: BitmapFactory.decodeResource(resources, id, BitmapFactory.Options().apply { inScaled = false; if (zmensene != null) inSampleSize = 2 })?.also { zmensene?.put(id, it) }
         }
     private val ikona = ikona?.mutate()
     private val plocha = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { color = Vzhled.KARTA }
