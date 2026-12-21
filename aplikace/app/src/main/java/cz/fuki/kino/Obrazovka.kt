@@ -258,7 +258,15 @@ class Obrazovka : Activity() {
         instalace(),
         Radek("Zkontrolovat nová videa a verzi", klic = "kontrola") { prace("Kontroluji GitHub…") { Kino.zkontroluj(applicationContext); hledejNovou() } },
         Radek("Nastavit z telefonu", { "QR kód" }, dal = true, klic = "telefon") { naTelefon() },
-        Radek("Novinky", podpis = "Co přibylo v posledních verzích", dal = true, klic = "novinky") { otevri(novinky()) })
+        Radek("Novinky", podpis = "Co přibylo v posledních verzích", dal = true, klic = "novinky") { otevri(novinky()) },
+        Radek("Paměť aplikace", { pamet() }, "Kolik si Kino právě bere z paměti projektoru", klic = "pamet"))
+    }
+
+    /** Celá aplikace i s obrazem a videem, a kolik z toho je vlastní paměť programu proti stropu, který jí Android dává. */
+    private fun pamet(): String {
+        val m = android.os.Debug.MemoryInfo().also { android.os.Debug.getMemoryInfo(it) }
+        val r = Runtime.getRuntime()
+        return "${m.totalPss / 1024} MB, program ${(r.totalMemory() - r.freeMemory()) shr 20} z ${r.maxMemory() shr 20} MB"
     }
 
     /** Jeden řádek na záznam: datum a pod ním, co přibylo. Na řádky se jen najíždí, nic nedělají. */
@@ -783,6 +791,7 @@ class Obrazovka : Activity() {
     internal fun hledejNovou() {
         val z = Aktualizace.zdroj
         val n = if (z != null) z() else Aktualizace.najdi(Kino.sit(this).vydani(Zdroj(), Zdroj.APLIKACE), BuildConfig.VERSION_CODE)
+        Znamky.verze(this, n?.cislo ?: 0)
         runOnUiThread {
             // Nejen když nabídka přibude: další kontrola může najít novější verzi, nebo už žádnou. Starý řádek by dál
             // nabízel a stahoval tu původní.

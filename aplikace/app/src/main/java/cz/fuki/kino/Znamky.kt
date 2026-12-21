@@ -1,0 +1,73 @@
+package cz.fuki.kino
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.view.View
+
+/**
+ * Malé značky vedle hodin: něco přibylo a stojí za to se podívat. Nic neotevírají a ovladačem se na ně nechodí.
+ * Další druh = řádek v [Druh], podmínka v [co] a tvar ve [Znamka].
+ */
+object Znamky {
+    enum class Druh(val popis: String) { VERZE("nová verze"), VZKAZ("nový vzkaz"), NAKUP("přibylo v nákupu") }
+
+    /** Co už člověk viděl. [nakup] null = ještě nic, pak se první stav jen zapamatuje a neohlásí. */
+    class Videl(val vzkaz: Long, val nakup: Set<String>?, val zbyva: Int)
+
+    /** Zkoušky dosazují, co má u hodin svítit. Na síť se pak nesahá. */
+    @Volatile internal var zdroj: ((Context) -> List<Druh>)? = null
+
+    private fun pamet(c: Context) = c.getSharedPreferences("znamky", Context.MODE_PRIVATE)
+
+    /** Co je nového proti tomu, co už člověk viděl. Výpadek panelu ([doma] null) nic neohlásí. */
+    fun co(verze: Int, mam: Int, doma: Doma.Stav?, videl: Videl): List<Druh> = listOfNotNull(
+        Druh.VERZE.takeIf { verze > mam },
+        Druh.VZKAZ.takeIf { doma != null && doma.vzkazy.any { it.kdy > videl.vzkaz } },
+        Druh.NAKUP.takeIf { doma != null && videl.nakup != null && (doma.nakup.any { it !in videl.nakup } || doma.zbyva > maxOf(videl.zbyva, videl.nakup.size)) })
+
+    private fun videl(c: Context) = pamet(c).let { Videl(it.getLong("vzkaz", 0), it.getStringSet("nakup", null), it.getInt("zbyva", 0)) }
+
+    /** Člověk má stav z panelu před očima (obrazovka Doma), nebo ho aplikace vidí poprvé. */
+    fun videl(c: Context, s: Doma.Stav) {
+        pamet(c).edit().putLong("vzkaz", maxOf(pamet(c).getLong("vzkaz", 0), s.vzkazy.maxOfOrNull { it.kdy } ?: 0))
+            .putStringSet("nakup", s.nakup.toSet()).putInt("zbyva", s.zbyva).apply()
+    }
+
+    /** Číslo nejnovější vydané verze. Zapisuje ho hodinová kontrola a nastavení, plocha se na GitHub sama neptá. */
+    fun verze(c: Context, cislo: Int) = pamet(c).edit().putInt("verze", cislo).apply()
+
+    /** Ptá se domácího panelu, nevolat z hlavního vlákna. Co se nepovede, to se neohlásí. */
+    fun zjisti(c: Context): List<Druh> {
+        zdroj?.let { return it(c) }
+        val doma = if (Doma.pripojeno(c)) try { Doma.nacti(c) } catch (e: java.io.IOException) { null } else null
+        if (doma != null && pamet(c).getStringSet("nakup", null) == null) videl(c, doma)
+        return co(pamet(c).getInt("verze", 0), BuildConfig.VERSION_CODE, doma, videl(c))
+    }
+}
+
+/** Jedna značka. Kreslí se čarou, na Androidu 6 nejsou obrázková písmena, na která by se dalo spolehnout. */
+class Znamka(c: Context, private val druh: Znamky.Druh, barva: Int) : View(c) {
+    private val cara = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND; color = barva; setShadowLayer(6f, 0f, 2f, 0xC0000000.toInt()) }
+    private val tvar = Path()
+
+    init { contentDescription = druh.popis; setLayerType(LAYER_TYPE_SOFTWARE, null) }
+
+    override fun onDraw(k: Canvas) {
+        // Tvar je v mřížce 24 × 24.
+        val m = width / 24f
+        cara.strokeWidth = 2f * m
+        fun cesta(vararg b: Float) { tvar.moveTo(b[0] * m, b[1] * m); for (n in 2 until b.size step 2) tvar.lineTo(b[n] * m, b[n + 1] * m) }
+        tvar.reset()
+        when (druh) {
+            // Šipka dolů do misky: ke stažení je nová verze.
+            Znamky.Druh.VERZE -> { cesta(12f, 3f, 12f, 15f); cesta(7f, 10f, 12f, 15f, 17f, 10f); cesta(4f, 20f, 20f, 20f) }
+            // Obálka.
+            Znamky.Druh.VZKAZ -> { cesta(3f, 6f, 21f, 6f, 21f, 18f, 3f, 18f, 3f, 6f, 12f, 13f, 21f, 6f) }
+            // Nákupní vozík.
+            Znamky.Druh.NAKUP -> { cesta(2f, 4f, 5f, 4f, 8f, 15f, 19f, 15f, 21f, 7f, 6f, 7f); tvar.addCircle(9.5f * m, 19.5f * m, 1.2f * m, Path.Direction.CW); tvar.addCircle(17.5f * m, 19.5f * m, 1.2f * m, Path.Direction.CW) }
+        }
+        k.drawPath(tvar, cara)
+    }
+}

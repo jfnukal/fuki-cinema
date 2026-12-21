@@ -46,6 +46,8 @@ class Plocha : Activity() {
     private lateinit var hodiny: TextView
     private lateinit var datum: TextView
     private lateinit var pocasi: TextView
+    /** Malé značky vlevo od hodin: nová verze, nový vzkaz, přibylo v nákupu. */
+    internal lateinit var znamky: LinearLayout
     private lateinit var odpocet: TextView
     private lateinit var panel: LinearLayout
     private var vybranyTitul: Titul? = null
@@ -150,7 +152,9 @@ class Plocha : Activity() {
         panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.END
-            addView(hodiny, mezera()); addView(datum, mezera(nahore = 10)); addView(pocasi, mezera(nahore = 14)); addView(odpocet, mezera(nahore = 14))
+            znamky = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
+            addView(LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL; addView(znamky); addView(hodiny) }, mezera())
+            addView(datum, mezera(nahore = 10)); addView(pocasi, mezera(nahore = 14)); addView(odpocet, mezera(nahore = 14))
         }
         koren.addView(panel, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP or Gravity.END).apply { topMargin = v.px(64); rightMargin = v.px(96) })
         // Novinky jsou pod tmou i pod úvodem: zhasnutá plocha je černá celá a po úvodu se ukážou samy.
@@ -394,6 +398,13 @@ class Plocha : Activity() {
 
     // ---- data zvenku: co se nepovede, to nechá na ploše poslední stav ----
 
+    /** Značky se kreslí znovu, jen když se změnily. */
+    private fun ukazZnamky(co: List<Znamky.Druh>) {
+        if (co.map { it.popis } == (0 until znamky.childCount).map { znamky.getChildAt(it).contentDescription }) return
+        znamky.removeAllViews()
+        for (d in co) znamky.addView(Znamka(this, d, Vzhled.JANTAR), LinearLayout.LayoutParams(v.px(40), v.px(40)).apply { rightMargin = v.px(22) })
+    }
+
     internal fun nactiNovinky() {
         if (prace.isShutdown) return
         prace.execute {
@@ -403,6 +414,8 @@ class Plocha : Activity() {
             else runOnUiThread { pocasi.text = venku?.let(Cidlo::slovy) ?: "" }
             val u = Dnes.nacti(this)
             runOnUiThread { ukazDnes(u) }
+            val z = zkus { Znamky.zjisti(this) }.orEmpty()
+            runOnUiThread { ukazZnamky(z) }
             if (plex.prihlasen) {
                 val r = volby.rady.toMutableList()
                 // V prosinci přibude sama: hned za rozkoukané, jinak první.
