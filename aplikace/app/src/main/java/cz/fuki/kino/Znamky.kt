@@ -25,7 +25,14 @@ object Znamky {
     fun co(verze: Int, mam: Int, doma: Doma.Stav?, videl: Videl): List<Druh> = listOfNotNull(
         Druh.VERZE.takeIf { verze > mam },
         Druh.VZKAZ.takeIf { doma != null && doma.vzkazy.any { it.kdy > videl.vzkaz } },
-        Druh.NAKUP.takeIf { doma != null && videl.nakup != null && (doma.nakup.any { it !in videl.nakup } || doma.zbyva > maxOf(videl.zbyva, videl.nakup.size)) })
+        Druh.NAKUP.takeIf { doma != null && videl.nakup != null && pribylo(doma, videl.nakup, maxOf(videl.zbyva, videl.nakup.size)) })
+
+    /**
+     * Panel posílá jen začátek seznamu a celkový počet. Když byl seznam minule zkrácený, nový název nic nedokazuje:
+     * stačí jednu položku škrtnout a na její místo se posune další. Pak rozhoduje jen to, že počet vzrostl.
+     */
+    private fun pribylo(doma: Doma.Stav, videl: Set<String>, pocet: Int) =
+        doma.zbyva > pocet || (pocet <= videl.size && doma.nakup.any { it !in videl })
 
     private fun videl(c: Context) = pamet(c).let { Videl(it.getLong("vzkaz", 0), it.getStringSet("nakup", null), it.getInt("zbyva", 0)) }
 

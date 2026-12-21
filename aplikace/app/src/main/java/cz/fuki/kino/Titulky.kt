@@ -49,60 +49,95 @@ object Titulky {
         return b.toString()
     }
 
+    /** Jen pro zkoušky: kam se ohlašovat místo celé sítě, a jak často se ohlašovat a zkoušet příjem znovu. */
+    @Volatile internal var kamOhlasit: InetAddress? = null
+    @Volatile internal var ohlasMs = 2_000L
+    @Volatile internal var znovuMs = 5_000L
+
+    /**
+     * Hlídá pořadí zpráv. Telefon čísluje od nuly a v jedné relaci čísla jen rostou; stejné číslo je kontrolní
+     * opakování. Menší číslo je buď opožděná kopie (zahodit), nebo nová relace po restartu aplikace v telefonu.
+     */
+    class Rada {
+        private var posledni = -1L
+        private var starsich = 0
+
+        /** Má se zpráva ukázat? [poOdmlce] = telefon se předtím odmlčel, takže začíná nová řada. */
+        fun nova(cislo: Long, poOdmlce: Boolean): Boolean {
+            if (poOdmlce) { posledni = -1; starsich = 0 }
+            if (cislo == posledni) { starsich = 0; return false }
+            // Opožděná kopie přijde jednou. Když telefon na menším čísle trvá, pustil se znovu a čísluje od začátku.
+            if (cislo < posledni && ++starsich < 3) return false
+            posledni = cislo; starsich = 0
+            return true
+        }
+    }
+
     /** Ohlašuje se do sítě a přijímá titulky. [ukaz] se volá z vlákna sítě, null = schovat. */
     class Prijem(private val jmeno: String, private val ukaz: (Titulek?) -> Unit) {
         @Volatile private var bezi = true
         @Volatile private var zasuvka: DatagramSocket? = null
+        @Volatile private var prijima = false
+        private var sviti = false
         private val id = java.util.UUID.randomUUID().toString().take(8)
-        /** Proč příjem neběží. Null = běží. */
+        /** Proč příjem neběží (třeba obsazený port). Null = běží. Zkouší se to pořád znovu. */
         @Volatile var chyba: String? = null
             private set
         private fun ted() = System.nanoTime() / 1_000_000
 
         init {
+            vlakno("titulky-prijem") {
+                while (bezi) {
+                    try { prijimej() } catch (e: IOException) { if (bezi) chyba = e.javaClass.simpleName }
+                    prijima = false
+                    zasuvka?.close()
+                    if (sviti) { sviti = false; ukaz(null) }
+                    if (bezi) Thread.sleep(znovuMs)
+                }
+            }
             vlakno("titulky-ohlaseni") {
                 DatagramSocket().use { s ->
                     s.broadcast = true
                     val d = ohlaseni(id, jmeno).toByteArray()
-                    val kam = InetAddress.getByName("255.255.255.255")
                     while (bezi) {
-                        try { s.send(DatagramPacket(d, d.size, kam, PORT_HLEDANI)) } catch (e: IOException) { /* síť zrovna není */ }
-                        Thread.sleep(2_000)
+                        // Telefonu se hlásí jen televize, která titulky opravdu přijímá.
+                        if (prijima) try { s.send(DatagramPacket(d, d.size, kamOhlasit ?: InetAddress.getByName("255.255.255.255"), PORT_HLEDANI)) } catch (e: IOException) { /* síť zrovna není */ }
+                        Thread.sleep(ohlasMs)
                     }
-                }
-            }
-            vlakno("titulky-prijem") {
-                val s = DatagramSocket(null)
-                zasuvka = s
-                s.reuseAddress = true; s.soTimeout = 1_000; s.bind(InetSocketAddress(PORT_TITULKY))
-                val buf = ByteArray(8192)
-                var posledni = -1L
-                var naposledy = 0L
-                var sviti = false
-                while (bezi) {
-                    val p = DatagramPacket(buf, buf.size)
-                    try { s.receive(p) } catch (e: SocketTimeoutException) {
-                        if (sviti && ted() - naposledy > tichoMs) { sviti = false; ukaz(null) }
-                        continue
-                    }
-                    // Jen z domácí sítě.
-                    if (!p.address.isSiteLocalAddress && !p.address.isLoopbackAddress) continue
-                    val z = String(p.data, 0, p.length, Charsets.UTF_8)
-                    val o = odpoved(z)
-                    if (o != null) { val d = o.toByteArray(); try { s.send(DatagramPacket(d, d.size, p.address, p.port)) } catch (e: IOException) { /* zeptá se znovu */ }; continue }
-                    val t = rozbor(z) ?: continue
-                    naposledy = ted()
-                    // Stejné číslo = kontrolní opakování, telefon jen říká, že tu pořád je.
-                    if (t.cislo == posledni) continue
-                    posledni = t.cislo
-                    sviti = t.text.isNotBlank()
-                    ukaz(if (sviti) t else null)
                 }
             }
         }
 
+        private fun prijimej() {
+            val s = DatagramSocket(null)
+            zasuvka = s
+            s.reuseAddress = true; s.soTimeout = 1_000; s.bind(InetSocketAddress(PORT_TITULKY))
+            chyba = null; prijima = true
+            val buf = ByteArray(8192)
+            val rada = Rada()
+            var naposledy = ted() - tichoMs - 1
+            while (bezi) {
+                val p = DatagramPacket(buf, buf.size)
+                val prislo = try { s.receive(p); true } catch (e: SocketTimeoutException) { false }
+                val ted = ted()
+                // Odmlka se měří od posledního titulku z telefonu, ať mezitím po síti chodí cokoli jiného.
+                if (sviti && ted - naposledy > tichoMs) { sviti = false; ukaz(null) }
+                if (!prislo) continue
+                // Jen z domácí sítě.
+                if (!p.address.isSiteLocalAddress && !p.address.isLoopbackAddress) continue
+                val z = String(p.data, 0, p.length, Charsets.UTF_8)
+                val o = odpoved(z)
+                if (o != null) { val d = o.toByteArray(); try { s.send(DatagramPacket(d, d.size, p.address, p.port)) } catch (e: IOException) { /* zeptá se znovu */ }; continue }
+                val t = rozbor(z) ?: continue
+                val poOdmlce = ted - naposledy > tichoMs
+                naposledy = ted
+                if (!rada.nova(t.cislo, poOdmlce)) continue
+                sviti = t.text.isNotBlank()
+                ukaz(if (sviti) t else null)
+            }
+        }
+
         private fun vlakno(jmeno: String, co: () -> Unit) = Thread({
-            // Třeba obsazený port. Příjem pak neběží a [chyba] řekne proč.
             try { co() } catch (e: Exception) { if (bezi) chyba = e.javaClass.simpleName }
         }, jmeno).apply { isDaemon = true }.start()
 
