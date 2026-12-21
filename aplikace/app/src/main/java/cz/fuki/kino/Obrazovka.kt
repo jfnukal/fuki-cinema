@@ -147,6 +147,7 @@ class Obrazovka : Activity() {
     private var presun: Poradi<*>? = null
 
     private var nabidka: Aktualizace.Nova? = null
+    private var naseVidet = emptyList<String>()
     private var pracuje = false
     private val aplikace by lazy { Spousteni.aplikace(this) }
     private var knihovny: List<Plex.Knihovna>? = null
@@ -807,10 +808,12 @@ class Obrazovka : Activity() {
         val z = Aktualizace.zdroj
         val n = if (z != null) z() else Aktualizace.najdi(Kino.sit(this).vydani(Zdroj(), Zdroj.APLIKACE), BuildConfig.VERSION_CODE)
         Znamky.verze(this, n?.cislo ?: 0)
-        val drive = Nase.stav(this).map { it.popis }
         Nase.zjisti(this)
-        val jinak = Nase.stav(this).map { it.popis } != drive
+        val nase = Nase.stav(this).map { it.popis }
         runOnUiThread {
+            // Proti tomu, co se kreslilo naposledy: verze v projektoru se mění i mimo tuhle kontrolu (aplikace se aktualizovala).
+            val jinak = nase != naseVidet
+            naseVidet = nase
             // Nejen když nabídka přibude: další kontrola může najít novější verzi, nebo už žádnou. Starý řádek by dál
             // nabízel a stahoval tu původní.
             val zmena = nabidka != n
