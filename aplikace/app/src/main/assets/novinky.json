@@ -1,4 +1,9 @@
 [
+  {"cislo": 7, "kdy": "21. 12. 2026", "co": [
+    "Kino ví o aplikaci titulků ke hrám (TitulkyCZ), když je v projektoru nainstalovaná.",
+    "Když pro ni vyjde nová verze, rozsvítí se u hodin malá bublina se šipkou.",
+    "V Nastavení je pak řádek, který TitulkyCZ otevře. Novou verzi si stáhne sama."
+  ]},
   {"cislo": 6, "kdy": "21. 12. 2026", "co": [
     "Vozík u hodin už se nerozsvítí jen proto, že někdo v dlouhém nákupu položku škrtl.",
     "Příjem titulků z telefonu je spolehlivější: stará věta se nevrátí a titulek nezůstane viset."

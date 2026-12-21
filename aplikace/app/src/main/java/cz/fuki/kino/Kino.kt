@@ -281,6 +281,8 @@ class Kontrola : JobService() {
             // Číslo nejnovější verze pro značku u hodin. Když se nezjistí, zůstane poslední známé.
             try { Znamky.verze(applicationContext, Aktualizace.najdi(Kino.sit(applicationContext).vydani(Zdroj(), Zdroj.APLIKACE), BuildConfig.VERSION_CODE)?.cislo ?: 0) }
             catch (e: Exception) { android.util.Log.w("FukiKino", "Verze: ${e.javaClass.simpleName}") }
+            // Naše další aplikace v projektoru: jestli nemají venku novější verzi.
+            try { Nase.zjisti(applicationContext) } catch (e: RuntimeException) { android.util.Log.w("FukiKino", "Naše aplikace: ${e.javaClass.simpleName}") }
             // Lístek Doma, až panel poprvé odpoví. Chyba tady nesmí shodit kontrolu videí.
             try { Doma.nabidni(applicationContext) } catch (e: RuntimeException) { android.util.Log.w("FukiKino", "Doma: ${e.javaClass.simpleName}") }
             if (p.jobId !in zastavene) jobFinished(p, !ok)

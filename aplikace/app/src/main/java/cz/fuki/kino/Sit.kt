@@ -80,6 +80,19 @@ class Sit(korenyPem: String, iSystemove: Boolean = true) {
         } finally { s.disconnect() }
     }
 
+    /** Kam server posílá dál. Sám tam nejde a nic nestahuje. Null = neposílá nikam. */
+    fun kam(url: String): String? {
+        val s = otevri(url, "text/html")
+        try {
+            s.instanceFollowRedirects = false
+            s.requestMethod = "HEAD"
+            val kod = s.responseCode
+            if (kod in 300..399) return s.getHeaderField("Location")
+            over(s, url)
+            return null
+        } finally { s.disconnect() }
+    }
+
     /** Všechny soubory vydání. Když vydání není, vrátí null. Běžně stačí jediný dotaz. */
     fun vydani(zdroj: Zdroj, znacka: String): JSONArray? {
         val v = try { JSONObject(text(zdroj.vydani(znacka))) } catch (e: NenalezenoException) { return null }
