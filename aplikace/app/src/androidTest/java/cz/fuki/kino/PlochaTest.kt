@@ -92,7 +92,7 @@ class PlochaTest {
         }
     }
 
-    @After fun uklid() { domov.close(); Aktualizace.zdroj = null; Znamky.zdroj = null; Nase.instalace = null; Nase.zdroj = null }
+    @After fun uklid() { domov.close(); Aktualizace.zdroj = null; Znamky.zdroj = null; Nase.instalace = null; Nase.zdroj = null; Nase.instalator = null }
 
     private fun uvod(uzByl: Boolean) = c.getSharedPreferences("uvod", Context.MODE_PRIVATE).edit().putLong("uvodStart", if (uzByl) System.currentTimeMillis() - SystemClock.elapsedRealtime() else 0).commit()
 
@@ -1032,10 +1032,15 @@ class PlochaTest {
         venku(55)
         val o = spust(Obrazovka::class.java)
         fun napsano() = na { texty(o.window.decorView) }
-        cekej("řádek na hlavní stránce: ${napsano()}") { "TitulkyCZ: vyšla nová verze" in napsano() && "fuki53 → fuki55" in napsano() }
+        cekej("řádek na hlavní stránce: ${napsano()}") { "TitulkyCZ: nainstalovat novou verzi" in napsano() && "fuki53 → fuki55" in napsano() }
         naRadek(o, "Aktualizace a telefon"); klavesa(OK)
-        cekej("řádek v oblasti: ${napsano()}") { "TitulkyCZ: vyšla nová verze" in napsano() }
+        cekej("řádek v oblasti: ${napsano()}") { "TitulkyCZ: nainstalovat novou verzi" in napsano() }
         snimek("82-nase-aplikace")
+        // OK na řádku pustí stahování a instalaci právě téhle aplikace. Co se nepovede, řekne.
+        val chtel = java.util.Collections.synchronizedList(ArrayList<String>())
+        Nase.instalator = { a -> chtel += a.balicek; throw java.io.IOException("zkouška bez sítě") }
+        naRadek(o, "TitulkyCZ: nainstalovat novou verzi"); klavesa(OK)
+        cekej("instalace se pustila a chyba je napsaná: $chtel") { chtel == listOf("cz.titulky.tv.fuki") && "Nepovedlo se: zkouška bez sítě" in napsano() }
         // Aplikace se aktualizovala: řádek zůstane jen jako odkaz na ni a z hlavní stránky zmizí.
         mam("0.20.1-fuki55")
         o.hledejNovou(); i.waitForIdleSync()

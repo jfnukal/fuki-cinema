@@ -825,12 +825,16 @@ class Obrazovka : Activity() {
     }
 
     /**
-     * Naše další aplikace, které v projektoru jsou. Kino jejich novou verzi jen ohlásí a aplikaci otevře, stáhne si ji sama.
-     * [jenNove] = hlavní stránka: řádek tam je, jen když je co aktualizovat.
+     * Naše další aplikace, které v projektoru jsou. Novou verzi Kino stáhne samo a předá instalátoru Androidu (jako tu svoji),
+     * jinak řádek aplikaci jen otevře. [jenNove] = hlavní stránka: řádek tam je, jen když je co aktualizovat.
      */
     private fun nase(jenNove: Boolean) = Nase.stav(this).filter { it.nova || !jenNove }.map { s ->
-        Radek(if (s.nova) "${s.a.jmeno}: vyšla nová verze" else s.a.jmeno, { s.popis },
-            if (s.nova) "OK aplikaci otevře, novou verzi si nabídne a stáhne sama" else "Naše aplikace v projektoru. OK ji otevře.", klic = "nase.${s.a.balicek}") {
+        if (s.nova) Radek("${s.a.jmeno}: nainstalovat novou verzi", { s.popis }, "Kino ji stáhne a otevře instalaci. Je velká, chvíli to potrvá.", klic = "nase.${s.a.balicek}") {
+            prace("Stahuji ${s.a.jmeno}, chvíli to potrvá…") {
+                val okno = Nase.priprav(applicationContext, s.a)
+                runOnUiThread { startActivity(okno) }
+            }
+        } else Radek(s.a.jmeno, { s.popis }, "Naše aplikace v projektoru. OK ji otevře.", klic = "nase.${s.a.balicek}") {
             Nase.otevri(this, s.a)?.let { startActivity(it) } ?: rekni("${s.a.jmeno} nejde otevřít")
         }
     }.toTypedArray()

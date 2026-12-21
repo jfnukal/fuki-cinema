@@ -61,6 +61,24 @@ class NaseTest {
         try { sit.kam(adresa); throw AssertionError("má selhat") } catch (e: NenalezenoException) { /* správně */ }
     }
 
+    @Test fun instalacniSoubor() {
+        val otisk = "a".repeat(64)
+        fun soubor(jmeno: String, digest: String? = "sha256:$otisk", stav: String = "uploaded") = org.json.JSONObject().put("name", jmeno).put("state", stav)
+            .put("size", 85_000_000L).put("browser_download_url", "https://priklad.test/$jmeno").apply { if (digest != null) put("digest", digest) }
+        fun vydani(znacka: String, vararg s: org.json.JSONObject) = org.json.JSONObject().put("tag_name", znacka).put("assets", org.json.JSONArray(s.toList()))
+        val b = Nase.balik(vydani("v0.20.1-fuki56", soubor("poznamky.txt"), soubor("TitulkyCZ_Fuki_0.20.1-fuki56.apk")))!!
+        assertEquals(56, b.cislo); assertEquals(85_000_000L, b.velikost); assertEquals(otisk, b.sha256); assertEquals("https://priklad.test/TitulkyCZ_Fuki_0.20.1-fuki56.apk", b.url)
+        // Bez otisku, nedonahraný, bez čísla verze, žádný nebo dva instalační soubory: neinstaluje se nic.
+        assertNull(Nase.balik(vydani("v0.20.1-fuki56", soubor("a.apk", digest = null))))
+        assertNull(Nase.balik(vydani("v0.20.1-fuki56", soubor("a.apk", stav = "starter"))))
+        assertNull(Nase.balik(vydani("v0.20.1", soubor("a.apk"))))
+        assertNull(Nase.balik(vydani("v0.20.1-fuki56")))
+        assertNull(Nase.balik(vydani("v0.20.1-fuki56", soubor("a.apk"), soubor("b.apk"))))
+        assertNull(Nase.balik(org.json.JSONObject()))
+    }
+
+    @Test fun adresaVydaniSeSoubory() = assertEquals("https://api.github.com/repos/jfnukal/TitulkyCZ_Fuki/releases/latest", Zdroj().posledniVydani(Nase.TITULKY.repo))
+
     @Test fun ostraAdresa() = assertEquals("https://github.com/jfnukal/TitulkyCZ_Fuki/releases/latest", Zdroj().posledni(Nase.TITULKY.repo))
 
     companion object { private val KORENY = File("src/main/res/raw/koreny.pem").readText() }

@@ -2,7 +2,8 @@
   {"cislo": 7, "kdy": "21. 12. 2026", "co": [
     "Kino ví o aplikaci titulků ke hrám (TitulkyCZ), když je v projektoru nainstalovaná.",
     "Když pro ni vyjde nová verze, rozsvítí se u hodin malá bublina se šipkou.",
-    "V Nastavení je pak řádek, který TitulkyCZ otevře. Novou verzi si stáhne sama."
+    "V Nastavení je pak řádek TitulkyCZ: nainstalovat novou verzi. Kino ji stáhne a otevře instalaci.",
+    "Hodí se to hlavně tady v projektoru, kde si TitulkyCZ starší než fuki56 novou verzi samy nestáhnou."
   ]},
   {"cislo": 6, "kdy": "21. 12. 2026", "co": [
     "Vozík u hodin už se nerozsvítí jen proto, že někdo v dlouhém nákupu položku škrtl.",
