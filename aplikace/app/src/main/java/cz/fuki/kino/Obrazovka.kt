@@ -227,8 +227,19 @@ class Obrazovka : Activity() {
 
     private fun instalace() = nabidka?.let { n -> Radek("Nainstalovat novou verzi 0.${n.cislo}", klic = "instalace") { prace("Stahuji novou verzi…") {
         val okno = Aktualizace.priprav(applicationContext, n)
-        runOnUiThread { startActivity(okno) }
+        runOnUiThread { instaluj(okno, "Nová verze") }
     } } }
+
+    /**
+     * Okno instalátoru Androidu. Stahování trvá: kdo mezitím odešel (třeba na Xbox), tomu instalátor do hry nevyskočí.
+     * Stažený a ověřený soubor zůstane a příští OK ho použije hned. Běží na hlavním vlákně, proto si chyby chytá samo.
+     */
+    private fun instaluj(okno: Intent, co: String) {
+        if (zastaveno || isDestroyed) { rekni("$co je stažená. Instalaci pustíš dalším OK."); return }
+        try { startActivity(okno) }
+        catch (e: android.content.ActivityNotFoundException) { rekni("Instalaci nejde otevřít, projektor na to nic nemá") }
+        catch (e: SecurityException) { rekni("Instalaci projektor nedovolil") }
+    }
 
     private fun plocha() = Stranka("Plocha", "Všechno, co je vidět na úvodní obrazovce.") { listOf(
         Radek("Lístky na ploše", { pocet(Spousteni.listky(this).size, "lístek", "lístky", "lístků") }, "Pořadí, přidat, odebrat a vstup HDMI", dal = true) { otevri(listky.stranka) },
@@ -246,6 +257,12 @@ class Obrazovka : Activity() {
 
     private fun projektor() = Stranka("Projektor", "Jak se Kino chová k ovladači a k projektoru, když se na nic nesahá.") { listOf(
         Radek("Tlačítko Domů", { if (!Domu.povolena(this)) "nastavit na Kino" else if (volby.domu) "‹  otevře Kino  ›" else "‹  otevře Projectivy  ›" }, "Na ovladači", zmen = if (Domu.povolena(this)) { _ -> domu() } else null) { domu() },
+        prepinac("Druhé Domů vrátí zpět", if (domuBezi()) "Na ploše Kino tě Domů vrátí tam, odkud jsi přišel: do hry, na televizi nebo do aplikace" else DOMU_NEBEZI, { volby.domuZpet }) { volby.domuZpet = it },
+        prepinac("Panel přes hru", if (domuBezi()) "Podrž Domů: hodiny, vzkazy a nákup se ukážou přes obraz a hra běží dál. Zavřeš ho tlačítkem Zpět." else DOMU_NEBEZI, { volby.panel }) { volby.panel = it },
+        Radek("Zkusit panel", podpis = "Ukáže ho na půl minuty i tady. Zavřeš ho tlačítkem Zpět.", klic = "panel") {
+            val d = Domu.ziva
+            if (d == null) rekni("Nejdřív v Usnadnění zapni „${getString(R.string.domu)}“") else { d.panel.schovej(); d.panel.ukaz() }
+        },
         Radek("Po zapnutí projektoru", { if (volby.poZapnuti) "‹  otevře Kino  ›" else "‹  nechá Projectivy  ›" },
             if (PoZapnuti.vypnulaPojistka(this)) "Vypnulo se samo: plocha se po zapnutí dvakrát nerozběhla" else "Po startu i po probuzení ze spánku", zmen = { PoZapnuti.nastav(this, !volby.poZapnuti) }) { PoZapnuti.nastav(this, !volby.poZapnuti) },
         vyber("Klidová obrazovka", KLID, { "po $it min" }, { volby.klid }) { volby.klid = it },
@@ -575,6 +592,9 @@ class Obrazovka : Activity() {
         return Radek(popis, { "‹  ${nabidka().first { it.first == cti() }.second}  ›" }, podpis, zmen = zmen) { zmen(1) }
     }
 
+    /** Návrat tlačítkem Domů i panel přes hru dělá služba usnadnění, a jen když jí tlačítko Domů patří. */
+    private fun domuBezi() = Domu.povolena(this) && volby.domu
+
     private fun prepinac(popis: String, podpis: String, cti: () -> Boolean, zapis: (Boolean) -> Unit) =
         Radek(popis, { if (cti()) "‹  zapnuto  ›" else "‹  vypnuto  ›" }, podpis, zmen = { zapis(!cti()) }) { zapis(!cti()) }
 
@@ -832,7 +852,7 @@ class Obrazovka : Activity() {
         if (s.nova) Radek("${s.a.jmeno}: nainstalovat novou verzi", { s.popis }, "Kino ji stáhne a otevře instalaci. Je velká, chvíli to potrvá.", klic = "nase.${s.a.balicek}") {
             prace("Stahuji ${s.a.jmeno}, chvíli to potrvá…") {
                 val okno = Nase.priprav(applicationContext, s.a)
-                runOnUiThread { startActivity(okno) }
+                runOnUiThread { instaluj(okno, "Nová verze ${s.a.jmeno}") }
             }
         } else Radek(s.a.jmeno, { s.popis }, "Naše aplikace v projektoru. OK ji otevře.", klic = "nase.${s.a.balicek}") {
             Nase.otevri(this, s.a)?.let { startActivity(it) } ?: rekni("${s.a.jmeno} nejde otevřít")
@@ -859,6 +879,7 @@ class Obrazovka : Activity() {
     }
 
     private companion object {
+        const val DOMU_NEBEZI = "Funguje, jen když tlačítko Domů otevírá Kino (první řádek)"
         /** Stránky, které ukazují verzi a nabídku nové. */
         val S_VERZI = setOf("Nastavení", "Aktualizace a telefon")
         /** Kolik snímků z videí si nastavení drží v paměti. Jeden má necelý megabajt, ostatní se berou ze souboru. */

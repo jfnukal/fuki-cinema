@@ -85,6 +85,12 @@ class Plocha : Activity() {
     /** Sklo pod lístky. Odstín má z Nastavení → Vzhled plochy. */
     internal lateinit var pruh: HorizontalScrollView
     private var otevrena = 0L
+    /** Plocha není na plátně. Nový pokyn pro zastavenou plochu přijde dřív než její nový start. */
+    private var zastavena = true
+    /** Od kdy je plocha po posledním otevření vidět a má ovladač. Na rozdíl od [naPopredi] ji krátká pauza nevynuluje. */
+    private var vpreduOd = 0L
+    /** Kdy plocha naposledy ustoupila do pozadí. 0 = je vpředu. */
+    private var pauzaOd = 0L
     /** Číslo samočinného otevření po zapnutí, které má plocha potvrdit. 0 = otevřel ji člověk. */
     private var pokus = 0L
 
@@ -205,6 +211,7 @@ class Plocha : Activity() {
 
     override fun onStart() {
         super.onStart()
+        zastavena = false
         if (isFinishing) return
         otevrena = android.os.SystemClock.uptimeMillis()
         Domu.spusteno = 0
@@ -244,23 +251,51 @@ class Plocha : Activity() {
     /** Kdo se z televize vrátí dřív, než plocha stihla zmizet, nedostane nový start. Pozadí se proto pouští i tady. */
     override fun onResume() {
         super.onResume()
+        naPopredi = android.os.SystemClock.uptimeMillis()
+        if (vpreduOd == 0L) vpreduOd = naPopredi
+        pauzaOd = 0
         if (::obsah.isInitialized && !zhasnuto) video.stoji = false
     }
 
-    /** Tlačítko Domů: návrat z filmu nechá výběr tam, kde byl. Teprve na otevřené ploše skočí na začátek. */
+    override fun onPause() { naPopredi = 0; pauzaOd = android.os.SystemClock.uptimeMillis(); super.onPause() }
+
+    /**
+     * Tlačítko Domů: návrat z filmu nechá výběr tam, kde byl. Teprve na otevřené ploše něco udělá: vrátí tam, odkud se
+     * přišlo, nebo skočí na začátek, viz [poDomu].
+     */
     override fun onNewIntent(z: Intent?) {
         super.onNewIntent(z)
         // Plocha už byla vidět a potvrzení dávno proběhlo: nový samočinný pokus potřebuje vlastní.
         z?.getLongExtra(PoZapnuti.POKUS, 0)?.takeIf { it != 0L }?.let { cislo -> pokus = cislo; casovac.postDelayed({ PoZapnuti.povedloSe(this, cislo) }, drziMs) }
-        if (!::obsah.isInitialized || android.os.SystemClock.uptimeMillis() - otevrena < 1_000) return
+        // Pokyn pro plochu, která je vpředu, ji pozastaví jen na okamžik doručení. Starší pauza znamená, že plocha
+        // ustoupila něčemu spuštěnému a teprve se vrací: čas „vidět od“ se bude počítat znovu.
+        val ted = android.os.SystemClock.uptimeMillis()
+        val bylaVpredu = !zastavena && pauzaOd != 0L && ted - pauzaOd < 250
+        if (!bylaVpredu) vpreduOd = 0
+        // Návrat odjinud (plocha stála, nebo se právě otevřela) nic dalšího nedělá. Jinak by první Domů ze hry rovnou vrátilo do hry.
+        if (!::obsah.isInitialized || zastavena || ted - otevrena < 1_000) return
+        // Plocha už je otevřená. Rozhoduje se podle stavu před probuzením.
+        val kam = Spousteni.posledni
+        val bezi = uvod?.takeIf { !it.konci }
+        // Stisk, který přišel dřív, než byla plocha pořádně vidět (dvojí Domů, pomalý start), patří ještě k cestě sem.
+        val stisk = z?.getLongExtra(Domu.STISKEM, 0) ?: 0
+        val naPlose = bylaVpredu && stisk != 0L && vpreduOd != 0L && stisk - vpreduOd >= DOMU_NEJDRIV_MS
+        val co = poDomu(naPlose, vKlidu, bezi != null, novinky != null, vyberCasu != null, volby.domuZpet, kam)
         klid(false)
         hlidejKlid()
-        zavriVyber()
-        listky.getChildAt(0)?.requestFocusFromTouch()
+        when (co) {
+            PoDomu.UVOD -> bezi?.zavri()
+            PoDomu.NOVINKY -> zavriNovinky()
+            // Stejnou cestou jako OK na lístku: Televize potřebuje nejdřív zastavit video na pozadí.
+            PoDomu.ZPET -> spust(kam!!)
+            PoDomu.ZACATEK -> { zavriVyber(); listky.getChildAt(0)?.requestFocusFromTouch() }
+        }
     }
 
     override fun onStop() {
         super.onStop()
+        zastavena = true
+        vpreduOd = 0
         zavriVyber()
         casovac.removeCallbacksAndMessages(null)
         if (!::obsah.isInitialized) return
@@ -657,7 +692,26 @@ class Plocha : Activity() {
     @Deprecated("Android 6 jiný způsob nemá")
     override fun onBackPressed() { if (strana == 1) listky.getChildAt(0)?.requestFocusFromTouch() else @Suppress("DEPRECATION") super.onBackPressed() }
 
+    internal enum class PoDomu { ZACATEK, UVOD, NOVINKY, ZPET }
+
     companion object {
+        /**
+         * Co udělá Domů na už otevřené ploše. První stisk v klidu nebo ve tmě plochu jen probudí, úvod a novinky jen
+         * zavře, stejně jako každé jiné tlačítko. Zpátky do hry vede, až když plocha přijímá běžnou volbu.
+         * [stiskem] ne = plochu vrací služba nebo zapnutí projektoru: to nesmí nic spustit ani zavřít.
+         */
+        internal fun poDomu(stiskem: Boolean, spi: Boolean, uvod: Boolean, novinky: Boolean, vyber: Boolean, zapnuto: Boolean, posledni: Listek?): PoDomu = when {
+            !stiskem || spi -> PoDomu.ZACATEK
+            uvod -> PoDomu.UVOD
+            novinky -> PoDomu.NOVINKY
+            vyber || !zapnuto || posledni == null -> PoDomu.ZACATEK
+            else -> PoDomu.ZPET
+        }
+
+        /** Jak dlouho musí být plocha vidět, než na ní Domů něco udělá. */
+        internal const val DOMU_NEJDRIV_MS = 700L
+        /** Od kdy je plocha vidět a má ovladač. 0 = není. Čte to služba [Domu]: na otevřené ploše se panel přes hru neotevírá. */
+        @Volatile internal var naPopredi = 0L
         /** Video, které má plocha pustit hned po otevření. Nastaví ho nastavení těsně před tím, než plochu otevře. */
         @Volatile internal var ukazat: Uri? = null
         private val CESKY = Locale.forLanguageTag("cs-CZ")

@@ -179,6 +179,16 @@ class Volby(c: Context) {
         get() = p.getBoolean("domu", true)
         set(v) = p.edit().putBoolean("domu", v).apply()
 
+    /** Domů na otevřené ploše Kino vrátí tam, odkud se přišlo (hra na HDMI, televize, aplikace). */
+    var domuZpet: Boolean
+        get() = p.getBoolean("domuZpet", true)
+        set(v) = p.edit().putBoolean("domuZpet", v).apply()
+
+    /** Podržené Domů ukáže malý panel přes to, co zrovna běží, viz [Panel]. */
+    var panel: Boolean
+        get() = p.getBoolean("panel", true)
+        set(v) = p.edit().putBoolean("panel", v).apply()
+
     /** Plocha Kino se sama otevře po zapnutí projektoru, viz [PoZapnuti]. Zapíná se přes [PoZapnuti.nastav]. */
     var poZapnuti: Boolean
         get() = p.getBoolean("poZapnuti", false)
