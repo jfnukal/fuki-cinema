@@ -89,6 +89,8 @@ class Plocha : Activity() {
     private var zastavena = true
     /** Od kdy je plocha po posledním otevření vidět a má ovladač. Na rozdíl od [naPopredi] ji krátká pauza nevynuluje. */
     private var vpreduOd = 0L
+    /** Kdy plocha naposledy ustoupila do pozadí. 0 = je vpředu. */
+    private var pauzaOd = 0L
     /** Číslo samočinného otevření po zapnutí, které má plocha potvrdit. 0 = otevřel ji člověk. */
     private var pokus = 0L
 
@@ -251,10 +253,11 @@ class Plocha : Activity() {
         super.onResume()
         naPopredi = android.os.SystemClock.uptimeMillis()
         if (vpreduOd == 0L) vpreduOd = naPopredi
+        pauzaOd = 0
         if (::obsah.isInitialized && !zhasnuto) video.stoji = false
     }
 
-    override fun onPause() { naPopredi = 0; super.onPause() }
+    override fun onPause() { naPopredi = 0; pauzaOd = android.os.SystemClock.uptimeMillis(); super.onPause() }
 
     /**
      * Tlačítko Domů: návrat z filmu nechá výběr tam, kde byl. Teprve na otevřené ploše něco udělá: vrátí tam, odkud se
@@ -270,8 +273,10 @@ class Plocha : Activity() {
         val kam = Spousteni.posledni
         val bezi = uvod?.takeIf { !it.konci }
         // Stisk, který přišel dřív, než byla plocha pořádně vidět (dvojí Domů, pomalý start), patří ještě k cestě sem.
+        // A stisk až potom, co plocha ustoupila něčemu spuštěnému (pauza je starší než stisk), už k ploše nepatří.
         val stisk = z?.getLongExtra(Domu.STISKEM, 0) ?: 0
-        val co = poDomu(stisk != 0L && vpreduOd != 0L && stisk - vpreduOd >= DOMU_NEJDRIV_MS, vKlidu, bezi != null, novinky != null, vyberCasu != null, volby.domuZpet, kam)
+        val naPlose = stisk != 0L && vpreduOd != 0L && stisk - vpreduOd >= DOMU_NEJDRIV_MS && (pauzaOd == 0L || pauzaOd >= stisk)
+        val co = poDomu(naPlose, vKlidu, bezi != null, novinky != null, vyberCasu != null, volby.domuZpet, kam)
         klid(false)
         hlidejKlid()
         when (co) {

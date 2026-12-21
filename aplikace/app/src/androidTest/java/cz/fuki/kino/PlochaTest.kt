@@ -1134,18 +1134,20 @@ class PlochaTest {
             // Zastavenému oknu Android schová kořen, proto se čte až jeho obsah.
             cekej("řeklo, že je staženo") { na { texty(o.findViewById(android.R.id.content)) }.any { it.startsWith("Nová verze TitulkyCZ je stažená") } }
             assertEquals("instalátor po odchodu nevyskočil", 0, okna.hits)
-            // Návrat a další OK: teď se okno otevře.
+            // Návrat do nastavení a další OK: teď se okno otevře.
             Nase.instalator = { okno }
-            val o2 = spust(Obrazovka::class.java)
-            naRadek(o2, "TitulkyCZ: nainstalovat novou verzi"); klavesa(OK)
+            c.startActivity(Intent(c, Obrazovka::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            cekej("nastavení jsou zpátky") { !o.zastaveno }; i.waitForIdleSync()
+            naRadek(o, "TitulkyCZ: nainstalovat novou verzi"); klavesa(OK)
             cekej("instalace se otevřela") { okna.hits == 1 }
-            okna.lastActivity?.let { a -> na { a.finish() } }
+            val instalace = okna.lastActivity
+            na { instalace.finish() }
+            cekej("instalace je pryč a nastavení zpátky") { instalace.isDestroyed && !o.zastaveno }; i.waitForIdleSync()
             // Okno, které projektor otevřít neumí: řekne to a nastavení běží dál.
             okno = Intent().setClassName("cz.neni.tu", "cz.neni.tu.Instalace")
-            cekej("nastavení jsou zpátky") { !o2.zastaveno }
-            naRadek(o2, "TitulkyCZ: nainstalovat novou verzi"); klavesa(OK)
-            cekej("řekne, že to nejde: ${na { texty(o2.window.decorView) }}") { na { texty(o2.window.decorView) }.any { it.startsWith("Instalaci nejde otevřít") } }
-            assertFalse(o2.isDestroyed)
+            naRadek(o, "TitulkyCZ: nainstalovat novou verzi"); klavesa(OK)
+            cekej("řekne, že to nejde: ${napsano()}") { napsano().any { it.startsWith("Instalaci nejde otevřít") } }
+            assertFalse(o.isDestroyed)
         } finally { pust.countDown(); i.removeMonitor(okna) }
     }
 
