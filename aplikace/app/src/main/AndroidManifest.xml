@@ -15,6 +15,7 @@
     <uses-feature android:name="android.software.leanback" android:required="false" />
 
     <application
+        android:name=".Vpredu"
         android:allowBackup="false"
         android:banner="@drawable/banner"
         android:icon="@drawable/ikona"

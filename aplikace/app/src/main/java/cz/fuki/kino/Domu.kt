@@ -22,7 +22,7 @@ import android.widget.TextView
 /**
  * Tlačítko Domů otevře plochu Kino místo Projectivy. Jiný způsob bez rootu není, než služba usnadnění, stejně to dělá
  * i Projectivy. Obsah obrazovky číst nesmí (res/xml/domu.xml) a kromě Domů všechny klávesy pouští dál. Jediná výjimka:
- * dokud svítí [Panel], tlačítko Zpět ho jen zavře.
+ * dokud svítí [Panel], patří mu šipky, OK a Zpět.
  */
 class Domu : AccessibilityService() {
     private val tlacitko = Tlacitko()
@@ -30,8 +30,8 @@ class Domu : AccessibilityService() {
     internal val panel by lazy { Panel(this) }
 
     override fun onKeyEvent(e: KeyEvent): Boolean {
-        // Panel svítí přes hru: Zpět zavře jen jeho, vstup HDMI pod ním o stisku neví.
-        if (e.keyCode == KeyEvent.KEYCODE_BACK && panel.videt) { if (e.action == KeyEvent.ACTION_UP) panel.schovej(); return true }
+        // Panel svítí přes hru: šipky, OK a Zpět patří jemu, vstup HDMI pod ním o nich neví. Ostatní (hlasitost) jde dál.
+        if (panel.videt && panel.klavesa(e.keyCode, e.action, e.repeatCount)) return true
         val v = Volby(this)
         if (e.keyCode != KeyEvent.KEYCODE_HOME || !v.domu) return false
         // Bez panelu se nečeká na puštění tlačítka: Domů zabere hned, jako vždycky.
@@ -80,7 +80,7 @@ class Domu : AccessibilityService() {
 
     private val spanek = PoZapnuti.Spanek()
     override fun onServiceConnected() { super.onServiceConnected(); spanek.prihlas(this); ziva = this; titulky() }
-    override fun onDestroy() { ziva = null; ui.removeCallbacks(podrzeno); panel.schovej(); prijem?.zavri(); prijem = null; ukazTitulek(null); spanek.odhlas(this); super.onDestroy() }
+    override fun onDestroy() { ziva = null; ui.removeCallbacks(podrzeno); panel.schovej(hned = true); prijem?.zavri(); prijem = null; ukazTitulek(null); spanek.odhlas(this); super.onDestroy() }
 
     // ---- titulky ke hrám z telefonu: jen služba usnadnění smí bez rootu kreslit přes obraz z HDMI ----
 
