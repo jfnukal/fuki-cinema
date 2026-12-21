@@ -85,6 +85,8 @@ class Plocha : Activity() {
     /** Sklo pod lístky. Odstín má z Nastavení → Vzhled plochy. */
     internal lateinit var pruh: HorizontalScrollView
     private var otevrena = 0L
+    /** Plocha není na plátně. Nový pokyn pro zastavenou plochu přijde dřív než její nový start. */
+    private var zastavena = true
     /** Číslo samočinného otevření po zapnutí, které má plocha potvrdit. 0 = otevřel ji člověk. */
     private var pokus = 0L
 
@@ -205,6 +207,7 @@ class Plocha : Activity() {
 
     override fun onStart() {
         super.onStart()
+        zastavena = false
         if (isFinishing) return
         otevrena = android.os.SystemClock.uptimeMillis()
         Domu.spusteno = 0
@@ -250,20 +253,34 @@ class Plocha : Activity() {
 
     override fun onPause() { naPopredi = 0; super.onPause() }
 
-    /** Tlačítko Domů: návrat z filmu nechá výběr tam, kde byl. Teprve na otevřené ploše skočí na začátek. */
+    /**
+     * Tlačítko Domů: návrat z filmu nechá výběr tam, kde byl. Teprve na otevřené ploše něco udělá: vrátí tam, odkud se
+     * přišlo, nebo skočí na začátek, viz [poDomu].
+     */
     override fun onNewIntent(z: Intent?) {
         super.onNewIntent(z)
         // Plocha už byla vidět a potvrzení dávno proběhlo: nový samočinný pokus potřebuje vlastní.
         z?.getLongExtra(PoZapnuti.POKUS, 0)?.takeIf { it != 0L }?.let { cislo -> pokus = cislo; casovac.postDelayed({ PoZapnuti.povedloSe(this, cislo) }, drziMs) }
-        if (!::obsah.isInitialized || android.os.SystemClock.uptimeMillis() - otevrena < 1_000) return
+        // Návrat odjinud (plocha stála, nebo se právě otevřela) nic dalšího nedělá. Jinak by první Domů ze hry rovnou vrátilo do hry.
+        if (!::obsah.isInitialized || zastavena || android.os.SystemClock.uptimeMillis() - otevrena < 1_000) return
+        // Plocha už je otevřená. Rozhoduje se podle stavu před probuzením.
+        val kam = Spousteni.posledni
+        val bezi = uvod?.takeIf { !it.konci }
+        val co = poDomu(z?.getBooleanExtra(Domu.STISKEM, false) == true, vKlidu, bezi != null, novinky != null, vyberCasu != null, volby.domuZpet, kam)
         klid(false)
         hlidejKlid()
-        zavriVyber()
-        listky.getChildAt(0)?.requestFocusFromTouch()
+        when (co) {
+            PoDomu.UVOD -> bezi?.zavri()
+            PoDomu.NOVINKY -> zavriNovinky()
+            // Stejnou cestou jako OK na lístku: Televize potřebuje nejdřív zastavit video na pozadí.
+            PoDomu.ZPET -> spust(kam!!)
+            PoDomu.ZACATEK -> { zavriVyber(); listky.getChildAt(0)?.requestFocusFromTouch() }
+        }
     }
 
     override fun onStop() {
         super.onStop()
+        zastavena = true
         zavriVyber()
         casovac.removeCallbacksAndMessages(null)
         if (!::obsah.isInitialized) return
@@ -660,8 +677,23 @@ class Plocha : Activity() {
     @Deprecated("Android 6 jiný způsob nemá")
     override fun onBackPressed() { if (strana == 1) listky.getChildAt(0)?.requestFocusFromTouch() else @Suppress("DEPRECATION") super.onBackPressed() }
 
+    internal enum class PoDomu { ZACATEK, UVOD, NOVINKY, ZPET }
+
     companion object {
-        /** Od kdy je plocha vidět a má ovladač. 0 = není. Čte to služba [Domu]: Domů na otevřené ploše vrací zpět. */
+        /**
+         * Co udělá Domů na už otevřené ploše. První stisk v klidu nebo ve tmě plochu jen probudí, úvod a novinky jen
+         * zavře, stejně jako každé jiné tlačítko. Zpátky do hry vede, až když plocha přijímá běžnou volbu.
+         * [stiskem] ne = plochu vrací služba nebo zapnutí projektoru: to nesmí nic spustit ani zavřít.
+         */
+        internal fun poDomu(stiskem: Boolean, spi: Boolean, uvod: Boolean, novinky: Boolean, vyber: Boolean, zapnuto: Boolean, posledni: Listek?): PoDomu = when {
+            !stiskem || spi -> PoDomu.ZACATEK
+            uvod -> PoDomu.UVOD
+            novinky -> PoDomu.NOVINKY
+            vyber || !zapnuto || posledni == null -> PoDomu.ZACATEK
+            else -> PoDomu.ZPET
+        }
+
+        /** Od kdy je plocha vidět a má ovladač. 0 = není. Čte to služba [Domu]: na otevřené ploše se panel přes hru neotevírá. */
         @Volatile internal var naPopredi = 0L
         /** Video, které má plocha pustit hned po otevření. Nastaví ho nastavení těsně před tím, než plochu otevře. */
         @Volatile internal var ukazat: Uri? = null

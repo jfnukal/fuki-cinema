@@ -38,7 +38,8 @@ class Domu : AccessibilityService() {
         if (!v.panel) { if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) proved(Tlacitko.Co.KRATKE); return true }
         val ted = SystemClock.uptimeMillis()
         if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) { tlacitko.stisk(ted); ui.removeCallbacks(podrzeno); ui.postDelayed(podrzeno, Tlacitko.PODRZENI_MS) }
-        if (e.action == KeyEvent.ACTION_UP) { ui.removeCallbacks(podrzeno); proved(tlacitko.pusteno(ted)) }
+        // Zrušený stisk (systém si ho vzal zpátky) není stisk: neudělá krátkou ani dlouhou akci.
+        if (e.action == KeyEvent.ACTION_UP) { ui.removeCallbacks(podrzeno); if (e.isCanceled) tlacitko.zrus() else proved(tlacitko.pusteno(ted)) }
         return true
     }
 
@@ -48,14 +49,8 @@ class Domu : AccessibilityService() {
             Tlacitko.Co.NIC -> Unit
             // Podržení: panel přes to, co běží. Na ploše Kino je všechno vidět i bez něj.
             Tlacitko.Co.DLOUHE -> if (panel.videt) panel.schovej() else if (Plocha.naPopredi == 0L) panel.ukaz()
-            Tlacitko.Co.KRATKE -> {
-                panel.schovej()
-                // Druhé Domů: z plochy zpátky tam, odkud se přišlo. Spuštění si vynuluje [stisk] samo.
-                val kam = zpet(Volby(this).domuZpet, Plocha.naPopredi, ted, Spousteni.posledni)
-                if (kam != null && Spousteni.spust(this, kam) == null) return
-                stisk = ted
-                naPlochu()
-            }
+            // Co udělá Domů na už otevřené ploše (probudit, zavřít novinky, vrátit zpět), rozhoduje plocha: [Plocha.poDomu].
+            Tlacitko.Co.KRATKE -> { panel.schovej(); stisk = ted; naPlochu(stiskem = true) }
         }
     }
 
@@ -78,7 +73,8 @@ class Domu : AccessibilityService() {
         naPlochu()
     }
 
-    private fun naPlochu() = startActivity(Intent(this, Plocha::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    /** [stiskem] = člověk zmáčkl Domů. Bez toho plochu vrací služba sama a nic dalšího se tím spustit nesmí. */
+    private fun naPlochu(stiskem: Boolean = false) = startActivity(Intent(this, Plocha::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(STISKEM, stiskem))
 
     override fun onInterrupt() = Unit
 
@@ -153,13 +149,8 @@ class Domu : AccessibilityService() {
         /** Z plochy se něco pustilo a teď je vidět Projectivy: člověk z toho odešel. Hned po spuštění ne, to Projectivy jen problikne. */
         internal fun odesel(ted: Long, spusteno: Long): Boolean = spusteno != 0L && ted - spusteno > 4_000
 
-        /**
-         * Kam vede Domů z otevřené plochy Kino. Null = nikam, plocha zůstane. Těsně po otevření plochy ne: dvojí stisk
-         * (nebo ovladač, který pošle Domů dvakrát) by jinak hned skočil zpátky.
-         */
-        internal fun zpet(zapnuto: Boolean, naPopredi: Long, ted: Long, posledni: Listek?): Listek? =
-            posledni.takeIf { zapnuto && naPopredi != 0L && ted - naPopredi >= ZPET_NEJDRIV_MS }
-        internal const val ZPET_NEJDRIV_MS = 700L
+        /** Plochu otevírá stisk tlačítka Domů, ne služba sama od sebe. */
+        const val STISKEM = "domuStiskem"
 
         /** Zapnout ji může jen člověk v nastavení projektoru. */
         fun povolena(c: Context): Boolean = Settings.Secure.getString(c.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
@@ -182,6 +173,7 @@ internal class Tlacitko {
     private var ceka = false
 
     fun stisk(ted: Long) { dole = ted; ceka = true }
+    fun zrus() { ceka = false }
     /** Časovač: tlačítko se pořád drží? */
     fun cas(ted: Long): Co = if (ceka && ted - dole >= PODRZENI_MS) { ceka = false; Co.DLOUHE } else Co.NIC
     fun pusteno(ted: Long): Co = if (!ceka) Co.NIC else { ceka = false; if (ted - dole >= PODRZENI_MS) Co.DLOUHE else Co.KRATKE }

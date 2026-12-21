@@ -125,16 +125,26 @@ class PlochaDataTest {
         // Časovač se zpozdil a puštění přišlo dřív: podle doby držení je to pořád dlouhý stisk, a jen jednou.
         Tlacitko().run { stisk(1_000); assertEquals(D, pusteno(1_700)); assertEquals(N, cas(1_700)) }
         // Puštění bez stisku (služba naběhla uprostřed) a druhý stisk po prvním.
+        // Zrušený stisk neudělá nic, ani když časovač doběhne, a další stisk funguje normálně.
+        Tlacitko().run { stisk(1_000); zrus(); assertEquals(N, cas(1_700)); assertEquals(N, pusteno(1_800)); stisk(2_000); assertEquals(K, pusteno(2_100)); stisk(3_000); zrus(); stisk(3_100); assertEquals(D, cas(3_700)) }
         Tlacitko().run { assertEquals(N, pusteno(500)); stisk(1_000); assertEquals(K, pusteno(1_100)); stisk(2_000); assertEquals(K, pusteno(2_599)); stisk(3_000); assertEquals(D, pusteno(3_600)) }
     }
 
-    @Test fun kamVedeDruheDomu() {
+    /** Kontrola GPT u #56: první Domů ve tmě jen probudí, úvod a novinky jen zavře. Zpátky vede až běžná plocha. */
+    @Test fun coUdelaDomuNaOtevrenePlose() {
         val hra = Listek("hdmi", "1", "Xbox")
-        assertEquals(hra, Domu.zpet(true, 10_000, 10_700, hra))
-        assertNull("plocha není vpředu: Domů na ni teprve vede", Domu.zpet(true, 0, 10_700, hra))
-        assertNull("těsně po otevření plochy", Domu.zpet(true, 10_000, 10_699, hra))
-        assertNull("vypnuté v nastavení", Domu.zpet(false, 10_000, 20_000, hra))
-        assertNull("nic se nepustilo", Domu.zpet(true, 10_000, 20_000, null))
+        fun co(stiskem: Boolean = true, spi: Boolean = false, uvod: Boolean = false, novinky: Boolean = false, vyber: Boolean = false, zapnuto: Boolean = true, posledni: Listek? = hra) =
+            Plocha.poDomu(stiskem, spi, uvod, novinky, vyber, zapnuto, posledni)
+        assertEquals(Plocha.PoDomu.ZPET, co())
+        assertEquals("klid a tma: jen probudit", Plocha.PoDomu.ZACATEK, co(spi = true))
+        assertEquals("i s novinkami pod tmou", Plocha.PoDomu.ZACATEK, co(spi = true, novinky = true))
+        assertEquals(Plocha.PoDomu.UVOD, co(uvod = true, novinky = true))
+        assertEquals(Plocha.PoDomu.NOVINKY, co(novinky = true))
+        assertEquals("otevřený výběr se jen zavře", Plocha.PoDomu.ZACATEK, co(vyber = true))
+        assertEquals("vypnuté v nastavení", Plocha.PoDomu.ZACATEK, co(zapnuto = false))
+        assertEquals("nic se nepustilo", Plocha.PoDomu.ZACATEK, co(posledni = null))
+        // Plochu vrátila služba nebo zapnutí projektoru, ne člověk: nic se nespouští ani nezavírá.
+        for (uvod in listOf(false, true)) for (novinky in listOf(false, true)) assertEquals(Plocha.PoDomu.ZACATEK, co(stiskem = false, uvod = uvod, novinky = novinky))
     }
 
     @Test fun coJeNaPaneluPresHru() {

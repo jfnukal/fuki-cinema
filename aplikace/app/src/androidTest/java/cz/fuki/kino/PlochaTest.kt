@@ -1061,32 +1061,89 @@ class PlochaTest {
 
     /**
      * Fuki 21. 12.: „vždy když jdu z Xboxu na Kino a chci zpět, zas ověřuje HDMI“. Druhé Domů na otevřené ploše vrací
-     * tam, odkud se přišlo. Stisk sám jde přes službu usnadnění, kterou emulátor zapnout neumí: tady se zkouší, co si
-     * plocha a spouštění pamatují a kam by služba šla.
+     * tam, odkud se přišlo. Stisk sám jde přes službu usnadnění, kterou emulátor zapnout neumí: zkouška proto plochu
+     * otevírá stejným pokynem, jaký po stisku posílá služba.
+     * Kontrola GPT: první Domů v klidu a ve tmě plochu jen probudí, u novinek jen zavře kartu, teprve další vrací.
      */
     @Test fun druheDomuVraciZpet() {
-        otevri()
-        cekej("plocha je vpředu") { Plocha.naPopredi != 0L }
-        assertNull("nic se nepustilo, není kam", Domu.zpet(true, Plocha.naPopredi, Plocha.naPopredi + 5_000, Spousteni.posledni))
-        // Nastavení Kina ani seznam aplikací nejsou místo, kam se vracet.
-        assertNull(Spousteni.spust(c, Listek("nastaveni", "", "Nastavení")))
-        cekej("plocha už vpředu není") { Plocha.naPopredi == 0L }
-        assertNull(Spousteni.posledni)
+        fun domu(stiskem: Boolean = true) { c.startActivity(Intent(c, Plocha::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(Domu.STISKEM, stiskem)); i.waitForIdleSync(); SystemClock.sleep(500); i.waitForIdleSync() }
+        fun vpredu() = Plocha.naPopredi != 0L
+        val v = Volby(c)
+        val pamet = c.getSharedPreferences("novinky", Context.MODE_PRIVATE)
+        pamet.edit().clear().putInt("videl", 4).commit()
+        Novinky.zdroj = { listOf(Novinky.Zaznam(5, "21. 12. 2026", listOf("Páté"))) }; Novinky.aktualizovano = { true }
         val hra = Listek("app", "com.android.settings", "Zkouška")
-        assertNull(Spousteni.spust(c, hra))
-        assertEquals(hra, Spousteni.posledni)
-        // První Domů: plocha. Hned po otevření ještě ne (dvojí stisk), po chvíli ano. Vypnuté v nastavení nikdy.
-        c.startActivity(Intent(c, Plocha::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        cekej("plocha je zase vpředu") { Plocha.naPopredi != 0L }
-        val od = Plocha.naPopredi
-        assertNull(Domu.zpet(true, od, od + 100, Spousteni.posledni))
-        assertEquals(hra, Domu.zpet(true, od, od + Domu.ZPET_NEJDRIV_MS, Spousteni.posledni))
-        assertNull(Domu.zpet(false, od, od + 5_000, Spousteni.posledni))
-        // Druhé Domů: služba pustí totéž znovu a plocha jde do pozadí.
-        assertNull(Spousteni.spust(c, Domu.zpet(true, od, od + 5_000, Spousteni.posledni)!!))
-        cekej("plocha ustoupila") { Plocha.naPopredi == 0L }
-        c.startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        SystemClock.sleep(1_000)
+        try {
+            val p = otevri()
+            cekej("plocha je vpředu s novinkami") { vpredu() && na { p.novinkyVidet } }
+            SystemClock.sleep(1_100)
+            // Nic se z plochy nepustilo: není kam. Novinky zavře stisk, služba sama ne.
+            domu(stiskem = false); assertTrue("služba sama kartu nezavírá", na { p.novinkyVidet })
+            Spousteni.posledni = hra
+            domu(); assertFalse("první Domů jen zavřelo novinky", na { p.novinkyVidet }); assertTrue(vpredu()); assertEquals(5, pamet.getInt("videl", -1))
+            // Klid a tma: první Domů jen probudí.
+            na { p.klid(true) }; domu(); assertFalse(na { p.vKlidu }); assertTrue("z klidu jen probudit", vpredu())
+            na { p.zhasni(true) }; domu(); assertFalse(na { p.zhasnuto || p.vKlidu }); assertTrue("ze tmy jen probudit", vpredu())
+            // Plochu vrací služba sama (Projectivy se ukázala) nebo je návrat vypnutý: nic se nespustí.
+            domu(stiskem = false); assertTrue(vpredu())
+            v.domuZpet = false; domu(); assertTrue("vypnuté v nastavení", vpredu()); v.domuZpet = true
+            // Co už v projektoru není, řekne a plocha zůstane, video na pozadí se nezastaví.
+            Spousteni.posledni = Listek("app", "cz.neni.tu", "Pryč")
+            domu(); assertTrue(vpredu()); assertFalse(na { p.video.stoji })
+            // Běžná plocha: Domů pustí to, z čeho se odešlo, a plocha ustoupí.
+            Spousteni.posledni = hra
+            domu(); cekej("plocha ustoupila aplikaci") { !vpredu() }
+            assertEquals("pamatuje si to dál", hra, Spousteni.posledni)
+            // Zpátky na plochu (první Domů): hned po otevření se nevrací, ani když stisk přijde dvakrát.
+            domu(); domu()
+            cekej("plocha je zase vpředu") { vpredu() }
+            SystemClock.sleep(1_100)
+            domu(); cekej("a druhé Domů zase vrací") { !vpredu() }
+            // Nastavení Kina ani seznam aplikací nejsou místo, kam se vracet.
+            assertNull(Spousteni.spust(c, Listek("nastaveni", "", "Nastavení"))); assertEquals(hra, Spousteni.posledni)
+        } finally {
+            v.domuZpet = true; Novinky.zdroj = { emptyList() }; Novinky.aktualizovano = null; pamet.edit().putInt("videl", 1000).commit()
+            c.startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            SystemClock.sleep(1_000)
+        }
+    }
+
+    /**
+     * Kontrola GPT u #55: stahování trvá a člověk mezitím odejde na Xbox. Instalátor mu do hry vyskočit nesmí, soubor
+     * počká na další OK. A okno, které nejde otevřít, nesmí shodit nastavení.
+     */
+    @Test fun instalatorNevyskociPoOdchodu() {
+        c.getSharedPreferences("nase", Context.MODE_PRIVATE).edit().clear().commit()
+        Nase.instalace = { "0.20.1-fuki53" }; Nase.zdroj = { 56 }
+        val okna = i.addMonitor(VsechnyAplikace::class.java.name, null, false)
+        val pust = java.util.concurrent.CountDownLatch(1)
+        var okno = Intent(c, VsechnyAplikace::class.java)
+        Nase.instalator = { pust.await(30, TimeUnit.SECONDS); okno }
+        try {
+            val o = spust(Obrazovka::class.java)
+            fun napsano() = na { texty(o.window.decorView) }
+            cekej("řádek je: ${napsano()}") { "TitulkyCZ: nainstalovat novou verzi" in napsano() }
+            naRadek(o, "TitulkyCZ: nainstalovat novou verzi"); klavesa(OK)
+            cekej("stahuje: ${napsano()}") { napsano().any { it.startsWith("Stahuji TitulkyCZ") } }
+            // Odchod (Domů na jinou plochu) a teprve pak stahování doběhne.
+            c.startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            cekej("nastavení už není vidět") { o.zastaveno }
+            pust.countDown()
+            cekej("řeklo, že je staženo") { na { texty(o.window.decorView) }.any { it.startsWith("Nová verze TitulkyCZ je stažená") } }
+            assertEquals("instalátor po odchodu nevyskočil", 0, okna.hits)
+            // Návrat a další OK: teď se okno otevře.
+            Nase.instalator = { okno }
+            val o2 = spust(Obrazovka::class.java)
+            naRadek(o2, "TitulkyCZ: nainstalovat novou verzi"); klavesa(OK)
+            cekej("instalace se otevřela") { okna.hits == 1 }
+            okna.lastActivity?.let { a -> na { a.finish() } }
+            // Okno, které projektor otevřít neumí: řekne to a nastavení běží dál.
+            okno = Intent().setClassName("cz.neni.tu", "cz.neni.tu.Instalace")
+            cekej("nastavení jsou zpátky") { !o2.zastaveno }
+            naRadek(o2, "TitulkyCZ: nainstalovat novou verzi"); klavesa(OK)
+            cekej("řekne, že to nejde: ${na { texty(o2.window.decorView) }}") { na { texty(o2.window.decorView) }.any { it.startsWith("Instalaci nejde otevřít") } }
+            assertFalse(o2.isDestroyed)
+        } finally { pust.countDown(); i.removeMonitor(okna) }
     }
 
     /**

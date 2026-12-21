@@ -227,8 +227,19 @@ class Obrazovka : Activity() {
 
     private fun instalace() = nabidka?.let { n -> Radek("Nainstalovat novou verzi 0.${n.cislo}", klic = "instalace") { prace("Stahuji novou verzi…") {
         val okno = Aktualizace.priprav(applicationContext, n)
-        runOnUiThread { startActivity(okno) }
+        runOnUiThread { instaluj(okno, "Nová verze") }
     } } }
+
+    /**
+     * Okno instalátoru Androidu. Stahování trvá: kdo mezitím odešel (třeba na Xbox), tomu instalátor do hry nevyskočí.
+     * Stažený a ověřený soubor zůstane a příští OK ho použije hned. Běží na hlavním vlákně, proto si chyby chytá samo.
+     */
+    private fun instaluj(okno: Intent, co: String) {
+        if (zastaveno || isDestroyed) { rekni("$co je stažená. Instalaci pustíš dalším OK."); return }
+        try { startActivity(okno) }
+        catch (e: android.content.ActivityNotFoundException) { rekni("Instalaci nejde otevřít, projektor na to nic nemá") }
+        catch (e: SecurityException) { rekni("Instalaci projektor nedovolil") }
+    }
 
     private fun plocha() = Stranka("Plocha", "Všechno, co je vidět na úvodní obrazovce.") { listOf(
         Radek("Lístky na ploše", { pocet(Spousteni.listky(this).size, "lístek", "lístky", "lístků") }, "Pořadí, přidat, odebrat a vstup HDMI", dal = true) { otevri(listky.stranka) },
@@ -841,7 +852,7 @@ class Obrazovka : Activity() {
         if (s.nova) Radek("${s.a.jmeno}: nainstalovat novou verzi", { s.popis }, "Kino ji stáhne a otevře instalaci. Je velká, chvíli to potrvá.", klic = "nase.${s.a.balicek}") {
             prace("Stahuji ${s.a.jmeno}, chvíli to potrvá…") {
                 val okno = Nase.priprav(applicationContext, s.a)
-                runOnUiThread { startActivity(okno) }
+                runOnUiThread { instaluj(okno, "Nová verze ${s.a.jmeno}") }
             }
         } else Radek(s.a.jmeno, { s.popis }, "Naše aplikace v projektoru. OK ji otevře.", klic = "nase.${s.a.balicek}") {
             Nase.otevri(this, s.a)?.let { startActivity(it) } ?: rekni("${s.a.jmeno} nejde otevřít")
