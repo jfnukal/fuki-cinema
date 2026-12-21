@@ -49,8 +49,6 @@ class Panel(private val c: Context, private val typOkna: Int = WindowManager.Lay
     private var chyba = false
     private var pokus = 0
     private var listky = emptyList<Listek>()
-    /** Lístek, ze kterého se sem přišlo a který pod panelem běží. OK na něm panel jen zavře. */
-    private var tady: Listek? = null
     internal var vyber = 0
         private set
     private var okDole = false
@@ -58,6 +56,7 @@ class Panel(private val c: Context, private val typOkna: Int = WindowManager.Lay
     private val tik = object : Runnable { override fun run() { if (okno != null) { kresli(); ui.postDelayed(this, 15_000) } } }
 
     val videt get() = okno != null
+    internal val nabidka get() = listky.map { it.jmeno }
 
     /** Ukáže panel a zeptá se domácího panelu. Co bylo načtené minule, je vidět hned. Sám se po chvíli schová. */
     fun ukaz() {
@@ -77,12 +76,12 @@ class Panel(private val c: Context, private val typOkna: Int = WindowManager.Lay
         okno = obal
         vnitrek = posuvny
         chyba = false
-        listky = Spousteni.listky(c)
-        tady = kdeJsem(Spousteni.posledni, Domu.spusteno, Vpredu.obrazovka)
-        // Výběr začíná na prvním lístku, který vede jinam.
-        vyber = listky.indexOfFirst { it != tady }.coerceAtLeast(0)
+        // Co pod panelem běží, se nenabízí (Fuki: „snad vím, kde jsem“). Zpátky k tomu vede tlačítko Zpět.
+        val tady = kdeJsem(Spousteni.posledni, Domu.spusteno, Vpredu.obrazovka)
+        listky = Spousteni.listky(c).filter { tady == null || it.druh != tady.druh || it.cil != tady.cil }
+        vyber = 0
         okDole = false
-        mrizka = if (listky.isEmpty()) null else Mrizka(c, listky, tady, obrazky).also { it.vyber(vyber) }
+        mrizka = if (listky.isEmpty()) null else Mrizka(c, listky, obrazky).also { it.vyber(vyber) }
         nacita = Doma.pripojeno(c)
         kresli()
         posuvny.animate().translationX(0f).setDuration(PRIJEZD_MS).setInterpolator(DecelerateInterpolator(1.6f)).start()
@@ -130,9 +129,8 @@ class Panel(private val c: Context, private val typOkna: Int = WindowManager.Lay
 
     private fun otevri() {
         val l = listky.getOrNull(vyber)
-        val uzTamJe = l == tady
         schovej()
-        if (l == null || uzTamJe) return
+        if (l == null) return
         Spousteni.spust(c, l)?.let { android.widget.Toast.makeText(c, "${l.jmeno}: $it", android.widget.Toast.LENGTH_LONG).show() }
     }
 
@@ -250,7 +248,7 @@ class Panel(private val c: Context, private val typOkna: Int = WindowManager.Lay
     }
 
     /** Zmenšené lístky z plochy a pod nimi, co udělá OK. Kreslí se jednou, šipky jen přehodí výběr. */
-    internal class Mrizka(c: Context, private val listky: List<Listek>, private val tady: Listek?, obrazky: HashMap<Int, Bitmap>) : LinearLayout(c) {
+    internal class Mrizka(c: Context, private val listky: List<Listek>, obrazky: HashMap<Int, Bitmap>) : LinearLayout(c) {
         private val pohledy = ArrayList<ListekView>()
         private val popis: TextView
         val radku: Int
@@ -267,16 +265,11 @@ class Panel(private val c: Context, private val typOkna: Int = WindowManager.Lay
             radku = rady.size
             for ((n, rada) in rady.withIndex()) addView(LinearLayout(c).apply {
                 clipChildren = false; clipToPadding = false
-                for ((i, l) in rada.withIndex()) addView(FrameLayout(c).apply {
-                    clipChildren = false; clipToPadding = false
+                for ((i, l) in rada.withIndex()) {
                     val ikona = if (l.druh == "app") try { c.packageManager.getApplicationIcon(l.cil) } catch (e: PackageManager.NameNotFoundException) { null } else null
-                    addView(ListekView(c, l, ikona, podoba, obrazky).apply { isFocusable = false; isClickable = false; naoko = false }.also { pohledy += it }, MATCH_PARENT, MATCH_PARENT)
-                    if (l == tady) addView(v.text(18, 0xFF161C24.toInt(), co = "tady jsi").apply {
-                        setShadowLayer(0f, 0f, 0f, 0)
-                        setPadding(v.px(9), v.px(2), v.px(9), v.px(3))
-                        background = GradientDrawable().apply { cornerRadius = v.px(9).toFloat(); setColor(Vzhled.JANTAR) }
-                    }, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = v.px(-6) })
-                }, LayoutParams(v.px(sirka), v.px(sirka * 9 / 16)).apply { if (i < rada.size - 1) rightMargin = v.px(mezera) })
+                    addView(ListekView(c, l, ikona, podoba, obrazky).apply { isFocusable = false; isClickable = false; naoko = false }.also { pohledy += it },
+                        LayoutParams(v.px(sirka), v.px(sirka * 9 / 16)).apply { if (i < rada.size - 1) rightMargin = v.px(mezera) })
+                }
             }, LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { if (n > 0) topMargin = v.px(mezera) })
             popis = v.text(24, Vzhled.DATUM).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
             addView(popis, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = v.px(16) })
@@ -285,7 +278,7 @@ class Panel(private val c: Context, private val typOkna: Int = WindowManager.Lay
         fun vyber(n: Int) {
             for ((i, p) in pohledy.withIndex()) if (p.naoko != (i == n)) p.naoko = i == n
             val l = listky.getOrNull(n)
-            popis.text = if (l == null) "" else if (l == tady) "${l.jmeno}: tady jsi, OK panel zavře" else "OK otevře: ${l.jmeno}"
+            popis.text = if (l == null) "" else "OK otevře: ${l.jmeno}"
         }
     }
 }

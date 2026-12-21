@@ -1190,7 +1190,7 @@ class PlochaTest {
 
     /**
      * Fuki po zkoušce panelu na projektoru: „čekal jsem, že tam budou i lístky“. Šipky a OK dostává panel od služby
-     * usnadnění; tady se mu posílají přímo. OK pustí vybraný lístek, na tom, který pod panelem běží, panel jen zavře.
+     * usnadnění; tady se mu posílají přímo. OK pustí vybraný lístek. Ten, který pod panelem běží, v nabídce není.
      */
     @Test fun listkyNaPaneluPresHru() {
         val DOLU_ = KeyEvent.ACTION_DOWN; val NAHORU_ = KeyEvent.ACTION_UP
@@ -1207,22 +1207,18 @@ class PlochaTest {
             Spousteni.posledni = hra; Domu.spusteno = SystemClock.uptimeMillis()
             assertFalse("schovaný panel si klávesy nebere", stisk(KeyEvent.KEYCODE_DPAD_DOWN))
             na { panel.ukaz() }
-            assertEquals("výběr začíná na prvním lístku, který vede jinam", 1, na { panel.vyber })
             val prazdne = Panel.obsah(null, false, false, false, 0, BuildConfig.VERSION_CODE, emptyList(), 0)
-            fun napsano(vyber: Int) = texty(na { Panel.pohled(c, prazdne, 0, Panel.Mrizka(c, v.listky, hra, HashMap()).also { it.vyber(vyber) }) })
-            for (t in "tady jsi|OK otevře: Aplikace|Šipky a OK: přepnout  •  Zpět: zavřít  •  Domů: plocha Kino".split("|")) assertTrue("$t v ${napsano(1)}", t in napsano(1))
-            assertTrue("${napsano(0)}", "Xbox: tady jsi, OK panel zavře" in napsano(0))
+            fun napsano(vyber: Int) = texty(na { Panel.pohled(c, prazdne, 0, Panel.Mrizka(c, v.listky, HashMap()).also { it.vyber(vyber) }) })
+            for (t in "OK otevře: Aplikace|Šipky a OK: přepnout  •  Zpět: zavřít  •  Domů: plocha Kino".split("|")) assertTrue("$t v ${napsano(1)}", t in napsano(1))
             snimek("85-panel-s-listky")
             // Hlasitost a jiné klávesy panel nechá projít. Šipky si bere.
             assertFalse(na { panel.klavesa(KeyEvent.KEYCODE_VOLUME_UP, DOLU_) })
-            assertTrue(stisk(KeyEvent.KEYCODE_DPAD_LEFT)); assertEquals(0, na { panel.vyber })
-            // OK na lístku, který pod panelem běží: panel se jen zavře, nic se nepouští znovu.
-            assertTrue(stisk(KeyEvent.KEYCODE_DPAD_CENTER)); assertFalse(na { panel.videt }); assertEquals(0, vsechny.hits)
+            // Lístek, který pod panelem běží (Xbox), v nabídce není: zbývají Aplikace a Nastavení.
+            assertEquals(listOf("Aplikace", "Nastavení"), na { panel.nabidka })
+            assertTrue(stisk(KeyEvent.KEYCODE_DPAD_RIGHT)); assertEquals(1, na { panel.vyber }); assertTrue(stisk(KeyEvent.KEYCODE_DPAD_LEFT)); assertEquals(0, na { panel.vyber })
             // Puštění OK bez stisku (stisk přišel dřív, než panel svítil) nic nespustí.
-            na { panel.ukaz() }
             assertTrue(na { panel.klavesa(KeyEvent.KEYCODE_DPAD_CENTER, NAHORU_) }); assertTrue(na { panel.videt }); assertEquals(0, vsechny.hits)
-            // OK na jiném lístku ho pustí a panel zmizí.
-            assertEquals(1, na { panel.vyber })
+            // OK lístek pustí a panel zmizí.
             assertTrue(stisk(KeyEvent.KEYCODE_DPAD_CENTER))
             cekej("seznam aplikací se otevřel") { vsechny.hits == 1 }
             assertFalse(na { panel.videt })
@@ -1232,11 +1228,11 @@ class PlochaTest {
             // Rychle zavřít a zase otevřít: starý panel ještě odjíždí, nový svítí a po chvíli tam pořád je.
             na { panel.ukaz(); panel.schovej(); panel.ukaz() }; SystemClock.sleep(600); assertTrue(na { panel.videt })
             na { panel.schovej() }
-            // Nastavení otevřené z panelu nad hrou: panel vyvolaný tam ví, že na Xboxu nejsem, a výběr začíná na něm.
+            // Nastavení otevřené z panelu nad hrou: panel vyvolaný tam ví, že na Xboxu nejsem, a nabídne ho.
             cekej("žádná obrazovka Kina vepředu") { Vpredu.obrazovka == null || Vpredu.obrazovka == VsechnyAplikace::class.java }
             val o = spust(Obrazovka::class.java)
             cekej("nastavení je vepředu") { Vpredu.obrazovka == Obrazovka::class.java }
-            na { panel.ukaz() }; assertEquals(0, na { panel.vyber })
+            na { panel.ukaz() }; assertEquals(listOf("Xbox", "Aplikace", "Nastavení"), na { panel.nabidka })
             na { panel.schovej(); o.finish() }
             cekej("nastavení odešlo") { Vpredu.obrazovka != Obrazovka::class.java }
         } finally { na { panel.schovej(hned = true) }; i.removeMonitor(vsechny); Domu.spusteno = 0 }
@@ -1251,7 +1247,7 @@ class PlochaTest {
         val obrazky = HashMap<Int, Bitmap>()
         for (pocet in 0..Listek.NEJVYS) {
             val listky = (0 until pocet).map { if (it % 2 == 0) Listek("hdmi", "1", "Xbox", "xbox") else Listek("app", "com.android.settings", "Aplikace číslo $it") }
-            val vyska = na { Panel.pohled(c, o, ted, if (pocet == 0) null else Panel.Mrizka(c, listky, listky[0], obrazky).also { it.vyber(pocet - 1) }).apply {
+            val vyska = na { Panel.pohled(c, o, ted, if (pocet == 0) null else Panel.Mrizka(c, listky, obrazky).also { it.vyber(pocet - 1) }).apply {
                 measure(View.MeasureSpec.makeMeasureSpec((Panel.SIRKA * u).toInt(), View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)) }.measuredHeight }
             assertTrue("$pocet lístků: ${vyska / u} z 1080", vyska <= 1070 * u)
         }
@@ -1268,9 +1264,9 @@ class PlochaTest {
         val panel = Panel(c, android.view.WindowManager.LayoutParams.TYPE_TOAST)
         try {
             Spousteni.posledni = xbox; Domu.spusteno = SystemClock.uptimeMillis()
-            na { panel.ukaz() }; assertEquals(1, na { panel.vyber })
+            na { panel.ukaz() }; assertFalse("Xbox" in na { panel.nabidka })
             SystemClock.sleep(1_000); snimek("86-panel-s-obrazky")
-            na { panel.klavesa(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.ACTION_DOWN) }; assertEquals(4, na { panel.vyber })
+            na { panel.klavesa(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.ACTION_DOWN) }; assertEquals(3, na { panel.vyber })
             snimek("87-panel-dalsi-listek")
         } finally { na { panel.schovej(hned = true) }; Doma.zdroj = null; Domu.spusteno = 0 }
     }
