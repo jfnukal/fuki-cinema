@@ -80,7 +80,7 @@ class Domu : AccessibilityService() {
 
     private val spanek = PoZapnuti.Spanek()
     override fun onServiceConnected() { super.onServiceConnected(); spanek.prihlas(this); ziva = this; titulky() }
-    override fun onDestroy() { ziva = null; ui.removeCallbacks(podrzeno); panel.schovej(); prijem?.zavri(); prijem = null; ukazTitulek(null); spanek.odhlas(this); super.onDestroy() }
+    override fun onDestroy() { ziva = null; ui.removeCallbacks(podrzeno); panel.schovej(hned = true); prijem?.zavri(); prijem = null; ukazTitulek(null); spanek.odhlas(this); super.onDestroy() }
 
     // ---- titulky ke hrám z telefonu: jen služba usnadnění smí bez rootu kreslit přes obraz z HDMI ----
 

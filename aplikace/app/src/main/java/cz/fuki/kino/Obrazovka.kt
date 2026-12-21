@@ -855,7 +855,8 @@ class Obrazovka : Activity() {
                 runOnUiThread { instaluj(okno, "Nová verze ${s.a.jmeno}") }
             }
         } else Radek(s.a.jmeno, { s.popis }, "Naše aplikace v projektoru. OK ji otevře.", klic = "nase.${s.a.balicek}") {
-            Nase.otevri(this, s.a)?.let { startActivity(it) } ?: rekni("${s.a.jmeno} nejde otevřít")
+            // Stejnou cestou jako lístek, ať Domů i panel vědí, kam se odešlo.
+            Spousteni.spust(this, Listek("app", s.a.balicek, s.a.jmeno))?.let { rekni("${s.a.jmeno}: $it") }
         }
     }.toTypedArray()
 

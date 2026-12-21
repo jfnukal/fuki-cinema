@@ -105,8 +105,4 @@ object Nase {
         }
         return Intent(Intent.ACTION_VIEW).setDataAndType(Uri.fromFile(apk), "application/vnd.android.package-archive").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
-
-    /** Okno, kterým se aplikace otevře. Null = v projektoru není, nebo nemá co otevřít. */
-    fun otevri(c: Context, a: Aplikace): Intent? =
-        (c.packageManager.getLeanbackLaunchIntentForPackage(a.balicek) ?: c.packageManager.getLaunchIntentForPackage(a.balicek))?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 }

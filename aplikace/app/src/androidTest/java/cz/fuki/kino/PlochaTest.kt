@@ -1208,8 +1208,10 @@ class PlochaTest {
             assertFalse("schovaný panel si klávesy nebere", stisk(KeyEvent.KEYCODE_DPAD_DOWN))
             na { panel.ukaz() }
             assertEquals("výběr začíná na prvním lístku, který vede jinam", 1, na { panel.vyber })
-            val napsano = texty(na { Panel.pohled(c, Panel.obsah(null, false, false, false, 0, BuildConfig.VERSION_CODE, emptyList(), 0), 0, listOf("Xbox", "Aplikace", "Nastavení"), 1, 0) })
-            for (t in "Xbox  •  tady jsi|Aplikace|Nastavení|Šipky a OK: přepnout  •  Zpět: zavřít  •  Domů: plocha Kino".split("|")) assertTrue("$t v $napsano", t in napsano)
+            val prazdne = Panel.obsah(null, false, false, false, 0, BuildConfig.VERSION_CODE, emptyList(), 0)
+            fun napsano(vyber: Int) = texty(na { Panel.pohled(c, prazdne, 0, Panel.Mrizka(c, v.listky, hra, HashMap()).also { it.vyber(vyber) }) })
+            for (t in "tady jsi|OK otevře: Aplikace|Šipky a OK: přepnout  •  Zpět: zavřít  •  Domů: plocha Kino".split("|")) assertTrue("$t v ${napsano(1)}", t in napsano(1))
+            assertTrue("${napsano(0)}", "Xbox: tady jsi, OK panel zavře" in napsano(0))
             snimek("85-panel-s-listky")
             // Hlasitost a jiné klávesy panel nechá projít. Šipky si bere.
             assertFalse(na { panel.klavesa(KeyEvent.KEYCODE_VOLUME_UP, DOLU_) })
@@ -1227,7 +1229,50 @@ class PlochaTest {
             vsechny.lastActivity?.let { a -> na { a.finish() } }
             // Zpět panel zavře a nic nepustí.
             na { panel.ukaz() }; assertTrue(stisk(KeyEvent.KEYCODE_BACK)); assertFalse(na { panel.videt }); assertEquals(1, vsechny.hits)
-        } finally { na { panel.schovej() }; i.removeMonitor(vsechny); Domu.spusteno = 0 }
+            // Rychle zavřít a zase otevřít: starý panel ještě odjíždí, nový svítí a po chvíli tam pořád je.
+            na { panel.ukaz(); panel.schovej(); panel.ukaz() }; SystemClock.sleep(600); assertTrue(na { panel.videt })
+            na { panel.schovej() }
+            // Nastavení otevřené z panelu nad hrou: panel vyvolaný tam ví, že na Xboxu nejsem, a výběr začíná na něm.
+            cekej("žádná obrazovka Kina vepředu") { Vpredu.obrazovka == null || Vpredu.obrazovka == VsechnyAplikace::class.java }
+            val o = spust(Obrazovka::class.java)
+            cekej("nastavení je vepředu") { Vpredu.obrazovka == Obrazovka::class.java }
+            na { panel.ukaz() }; assertEquals(0, na { panel.vyber })
+            na { panel.schovej(); o.finish() }
+            cekej("nastavení odešlo") { Vpredu.obrazovka != Obrazovka::class.java }
+        } finally { na { panel.schovej(hned = true) }; i.removeMonitor(vsechny); Domu.spusteno = 0 }
+    }
+
+    /** Panel se musí vejít na výšku plátna i v nejhorším případě: dvanáct lístků, dlouhé vzkazy, dvě nové verze a výpadek. */
+    @Test fun panelSeVejdeNaVysku() {
+        val ted = System.currentTimeMillis()
+        val stav = Doma.Stav((1..3).map { Doma.Vzkaz("Máma", "Dlouhý vzkaz číslo $it, který se na jeden řádek panelu opravdu nevejde", ted) }, 30, (1..12).map { "Položka nákupu $it" }, "Táta", "Máma", 0)
+        val o = Panel.obsah(stav, true, false, true, BuildConfig.VERSION_CODE + 1, BuildConfig.VERSION_CODE, listOf(Nase.Stav(Nase.TITULKY, 53, 56)), ted)
+        val u = c.resources.displayMetrics.widthPixels / 1920f
+        val obrazky = HashMap<Int, Bitmap>()
+        for (pocet in 0..Listek.NEJVYS) {
+            val listky = (0 until pocet).map { if (it % 2 == 0) Listek("hdmi", "1", "Xbox", "xbox") else Listek("app", "com.android.settings", "Aplikace číslo $it") }
+            val vyska = na { Panel.pohled(c, o, ted, if (pocet == 0) null else Panel.Mrizka(c, listky, listky[0], obrazky).also { it.vyber(pocet - 1) }).apply {
+                measure(View.MeasureSpec.makeMeasureSpec((Panel.SIRKA * u).toInt(), View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)) }.measuredHeight }
+            assertTrue("$pocet lístků: ${vyska / u} z 1080", vyska <= 1070 * u)
+        }
+        assertTrue("obrázek na panelu je zmenšený a načtený jednou", obrazky.size == 1 && obrazky.values.single().width == 320)
+    }
+
+    /** Snímek na posouzení: panel s opravdovými lístky přes pestré pozadí. */
+    @Test fun panelSObrazky() {
+        val v = Volby(c)
+        val xbox = Listek("hdmi", "1", "Xbox", "xbox")
+        v.listky = listOf(xbox, Listek("tv", "", "Televize", "televize"), Listek("app", "com.android.settings", "Plex", "plex"), Listek("app", "com.android.settings", "YouTube", "youtube"), Listek("doma", "", "Doma"), Listek("nastaveni", "", "Nastavení", "nastaveni"))
+        val ted = System.currentTimeMillis()
+        Doma.zdroj = { Doma.Stav(listOf(Doma.Vzkaz("Máma", "Kup chleba", ted - 5 * 60_000)), 4, listOf("Eidam", "Mléčná rýže", "Okurky", "Máslo"), "Táta", "Máma", 0) }
+        val panel = Panel(c, android.view.WindowManager.LayoutParams.TYPE_TOAST)
+        try {
+            Spousteni.posledni = xbox; Domu.spusteno = SystemClock.uptimeMillis()
+            na { panel.ukaz() }; assertEquals(1, na { panel.vyber })
+            SystemClock.sleep(1_000); snimek("86-panel-s-obrazky")
+            na { panel.klavesa(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.ACTION_DOWN) }; assertEquals(4, na { panel.vyber })
+            snimek("87-panel-dalsi-listek")
+        } finally { na { panel.schovej(hned = true) }; Doma.zdroj = null; Domu.spusteno = 0 }
     }
 
     /** Obojí jde v Nastavení → Projektor vypnout. Bez služby usnadnění řádky řeknou, proč nic nedělají. */

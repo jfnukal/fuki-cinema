@@ -167,24 +167,34 @@ class PlochaDataTest {
         assertEquals("Mléko a 2 dalších", o(doma(zbyva = 3)).nakup)
     }
 
-    /** Lístky na panelu přes hru jsou ve dvou sloupcích: 0 1 / 2 3 / 4. */
+    /** Lístky na panelu přes hru: do šesti po třech (0 1 2 / 3 4), víc po čtyřech. */
     @Test fun sipkyMeziListkyNaPanelu() {
         val L = android.view.KeyEvent.KEYCODE_DPAD_LEFT; val P = android.view.KeyEvent.KEYCODE_DPAD_RIGHT
         val N = android.view.KeyEvent.KEYCODE_DPAD_UP; val D = android.view.KeyEvent.KEYCODE_DPAD_DOWN
         fun cesta(od: Int, pocet: Int, vararg k: Int) = k.fold(od) { v, kod -> Panel.posun(v, kod, pocet) }
-        assertEquals(1, cesta(0, 5, P)); assertEquals("vpravo už není kam", 1, cesta(1, 5, P)); assertEquals(0, cesta(1, 5, L)); assertEquals(0, cesta(0, 5, L))
-        assertEquals(2, cesta(0, 5, D)); assertEquals(4, cesta(0, 5, D, D)); assertEquals("dole konec", 4, cesta(4, 5, D)); assertEquals(0, cesta(4, 5, N, N)); assertEquals(0, cesta(0, 5, N))
-        // Lichý počet: z pravého sloupce dolů na osamělý poslední lístek, vpravo od něj nic není.
-        assertEquals(4, cesta(3, 5, D)); assertEquals(4, cesta(4, 5, P)); assertEquals(2, cesta(4, 5, N))
-        // Sudý počet a jediný lístek.
-        assertEquals(3, cesta(1, 4, D)); assertEquals(3, cesta(3, 4, D)); assertEquals(0, cesta(0, 1, P, D, L, N)); assertEquals(0, Panel.posun(0, D, 0))
-        // Každý lístek jde dosáhnout a žádná šipka nevede mimo.
-        for (pocet in 1..12) for (v in 0 until pocet) for (k in listOf(L, P, N, D)) assertTrue("$pocet $v $k", Panel.posun(v, k, pocet) in 0 until pocet)
+        assertEquals(2, cesta(0, 5, P, P)); assertEquals("vpravo už není kam", 2, cesta(2, 5, P)); assertEquals(0, cesta(1, 5, L)); assertEquals("vlevo se neskáče na jiný řádek", 3, cesta(3, 5, L))
+        assertEquals(3, cesta(0, 5, D)); assertEquals("dole konec", 4, cesta(4, 5, D)); assertEquals(1, cesta(4, 5, N)); assertEquals(0, cesta(0, 5, N))
+        // Neúplný poslední řádek: dolů z posledního sloupce na poslední lístek, vpravo od něj nic není.
+        assertEquals(4, cesta(2, 5, D)); assertEquals(4, cesta(4, 5, P))
+        // Sedm a víc lístků je po čtyřech.
+        assertEquals(4, cesta(0, 7, D)); assertEquals(6, cesta(3, 7, D)); assertEquals(11, cesta(3, 12, D, D))
+        assertEquals(0, cesta(0, 1, P, D, L, N)); assertEquals(0, Panel.posun(0, D, 0))
         for (pocet in 1..12) {
+            for (v in 0 until pocet) for (k in listOf(L, P, N, D)) assertTrue("$pocet $v $k", Panel.posun(v, k, pocet) in 0 until pocet)
             val videl = hashSetOf(0)
             repeat(pocet) { for (v in videl.toList()) for (k in listOf(L, P, N, D)) videl += Panel.posun(v, k, pocet) }
             assertEquals("z prvního lístku se dá dojít na všechny ($pocet)", pocet, videl.size)
         }
+    }
+
+    /** Z panelu nad hrou jde otevřít i Nastavení. Panel vyvolaný tam nesmí tvrdit, že se pořád hraje. */
+    @Test fun kdeJePanelVyvolany() {
+        val xbox = Listek("hdmi", "1", "Xbox"); val tv = Listek("tv", "", "Televize")
+        assertEquals("nad hrou", xbox, Panel.kdeJsem(xbox, 1_000, null))
+        for (o in listOf(Obrazovka::class.java, DomaObrazovka::class.java, VsechnyAplikace::class.java)) assertNull(o.simpleName, Panel.kdeJsem(xbox, 1_000, o))
+        assertEquals("televize je taky obrazovka Kina, ale je to lístek", tv, Panel.kdeJsem(tv, 1_000, TvObrazovka::class.java))
+        assertNull(Panel.kdeJsem(xbox, 1_000, TvObrazovka::class.java))
+        assertNull("z plochy se nikam neodešlo", Panel.kdeJsem(xbox, 0, null)); assertNull(Panel.kdeJsem(null, 1_000, null))
     }
 
     @Test fun kdyVratitPlochuPresProjectivy() {
