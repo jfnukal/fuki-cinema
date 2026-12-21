@@ -212,6 +212,11 @@ class Volby(c: Context) {
         get() = p.getBoolean("tvChranene", true)
         set(v) = p.edit().putBoolean("tvChranene", v).apply()
 
+    /** Český překlad her z telefonu (aplikace PlayCaption) přes obraz z HDMI. Zapíná si ho Fuki. */
+    var titulky: Boolean
+        get() = p.getBoolean("titulky", false)
+        set(v) = p.edit().putBoolean("titulky", v).apply()
+
     /** Označení stanice, která v TV hrála naposledy. Prázdné = ještě žádná. */
     var tvStanice: String
         get() = p.getString("tvStanice", "").orEmpty()

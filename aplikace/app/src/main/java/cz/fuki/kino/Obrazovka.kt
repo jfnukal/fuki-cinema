@@ -248,6 +248,13 @@ class Obrazovka : Activity() {
             if (PoZapnuti.vypnulaPojistka(this)) "Vypnulo se samo: plocha se po zapnutí dvakrát nerozběhla" else "Po startu i po probuzení ze spánku", zmen = { PoZapnuti.nastav(this, !volby.poZapnuti) }) { PoZapnuti.nastav(this, !volby.poZapnuti) },
         vyber("Klidová obrazovka", KLID, { "po $it min" }, { volby.klid }) { volby.klid = it },
         vyber("Zhasnout obraz", ZHASNOUT, { "po $it min" }, { volby.zhasnout }, "Černo a tlumené hodiny, video se zastaví") { volby.zhasnout = it },
+        Radek("Titulky ke hrám z telefonu", { if (!Domu.povolena(this)) "nejdřív Usnadnění" else if (volby.titulky) "‹  zapnuté  ›" else "‹  vypnuté  ›" },
+            "Český překlad z aplikace PlayCaption v telefonu, přes obraz z Xboxu", zmen = if (Domu.povolena(this)) { _ -> titulky() } else null, klic = "titulky") { titulky() },
+        Radek("Zkusit titulek", podpis = "Na půl minuty ukáže zkušební text. Přepni mezitím na Xbox a uvidíš, jestli je přes hru.", klic = "titulek") {
+            val d = Domu.ziva
+            if (d == null) rekni("Nejdřív v Usnadnění zapni „${getString(R.string.domu)}“")
+            else { d.ukazTitulek(Titulky.Titulek(0, "Zkušební titulek z Kina.\nKdyž ho vidíš přes hru, půjde to.", 30_000)); rekni("Titulek svítí půl minuty, přepni na Xbox") }
+        },
         Radek("Nouzový návrat k Projectivy", dal = true) { otevri(potvrd("Nouzový návrat", "Tlačítko Domů přestane otevírat Kino, po zapnutí zůstane Projectivy a hned se otevře. Nic se nesmaže. Zpátky to zapneš v Nastavení → Projektor.", "Vrátit Projectivy") {
             Kino.nouze(this)
             Spousteni.aplikaci(this, Kino.PROJECTIVY)?.let { rekni("Projectivy: $it") }
@@ -451,6 +458,12 @@ class Obrazovka : Activity() {
     private fun domu() {
         if (Domu.povolena(this)) volby.domu = !volby.domu
         else { volby.domu = true; rekni(Domu.otevriNastaveni(this) ?: "V Usnadnění zapni „${getString(R.string.domu)}“") }
+    }
+
+    /** Titulky kreslí služba usnadnění. Bez ní to nejde, proto vede nejdřív tam. */
+    private fun titulky() {
+        if (Domu.povolena(this)) { volby.titulky = !volby.titulky; Domu.ziva?.titulky() }
+        else { volby.titulky = true; rekni(Domu.otevriNastaveni(this) ?: "V Usnadnění zapni „${getString(R.string.domu)}“") }
     }
 
     private fun naTelefon() = startActivity(Intent(this, PresTelefon::class.java))

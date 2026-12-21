@@ -5,10 +5,19 @@ import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.graphics.drawable.GradientDrawable
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
+import android.util.TypedValue
+import android.view.Gravity
 import android.view.KeyEvent
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
+import android.widget.TextView
 
 /**
  * Tlačítko Domů otevře plochu Kino místo Projectivy. Jiný způsob bez rootu není, než služba usnadnění, stejně to dělá
@@ -45,10 +54,57 @@ class Domu : AccessibilityService() {
     override fun onInterrupt() = Unit
 
     private val spanek = PoZapnuti.Spanek()
-    override fun onServiceConnected() { super.onServiceConnected(); spanek.prihlas(this) }
-    override fun onDestroy() { spanek.odhlas(this); super.onDestroy() }
+    override fun onServiceConnected() { super.onServiceConnected(); spanek.prihlas(this); ziva = this; titulky() }
+    override fun onDestroy() { ziva = null; prijem?.zavri(); prijem = null; ukazTitulek(null); spanek.odhlas(this); super.onDestroy() }
+
+    // ---- titulky ke hrám z telefonu: jen služba usnadnění smí bez rootu kreslit přes obraz z HDMI ----
+
+    private var prijem: Titulky.Prijem? = null
+    private var titulek: TextView? = null
+    private val ui = Handler(Looper.getMainLooper())
+    private val schovat = Runnable { ukazTitulek(null) }
+
+    /** Zapne nebo vypne příjem podle nastavení. */
+    internal fun titulky() {
+        val chci = Volby(this).titulky
+        if (chci && prijem == null) prijem = Titulky.Prijem("Fuki Kino") { t -> ui.post { ukazTitulek(t) } }
+        if (!chci) { prijem?.zavri(); prijem = null; ukazTitulek(null) }
+    }
+
+    /** Text přes cokoli, co je zrovna na plátně. Na nic nesahá a klávesy pouští dál. Null = schovat. */
+    internal fun ukazTitulek(t: Titulky.Titulek?) {
+        ui.removeCallbacks(schovat)
+        val okna = getSystemService(WINDOW_SERVICE) as WindowManager
+        if (t == null || t.text.isBlank()) {
+            titulek?.let { try { okna.removeView(it) } catch (e: IllegalArgumentException) { /* už tam není */ } }
+            titulek = null
+            return
+        }
+        val m = resources.displayMetrics
+        val sirka = ((t.misto?.get(2) ?: 0.7f).coerceIn(0.2f, 1f) * m.widthPixels).toInt()
+        val kde = WindowManager.LayoutParams(sirka, WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, PixelFormat.TRANSLUCENT).apply {
+            gravity = Gravity.BOTTOM or Gravity.LEFT
+            x = ((t.misto?.get(0) ?: 0.5f) * m.widthPixels - sirka / 2f).toInt().coerceIn(0, m.widthPixels - sirka)
+            y = ((1f - (t.misto?.get(1) ?: 0.93f).coerceIn(0.1f, 1f)) * m.heightPixels).toInt()
+        }
+        val v = titulek ?: TextView(this).apply {
+            setTextColor(Color.WHITE); gravity = Gravity.CENTER; setShadowLayer(6f, 0f, 2f, Color.BLACK)
+            (m.heightPixels / 60).let { setPadding(it * 2, it, it * 2, it) }
+            contentDescription = "titulek"
+        }
+        v.text = t.text
+        v.setTextSize(TypedValue.COMPLEX_UNIT_PX, m.heightPixels / 24f * (t.misto?.get(3) ?: 1f).coerceIn(0.5f, 2.5f))
+        v.background = GradientDrawable().apply { cornerRadius = m.heightPixels / 60f; setColor(Color.argb((255 * (t.pozadi ?: 0.6f)).toInt(), 0, 0, 0)) }
+        try { if (titulek == null) okna.addView(v, kde) else okna.updateViewLayout(v, kde); titulek = v }
+        catch (e: RuntimeException) { android.util.Log.w("FukiKino", "Titulek: ${e.javaClass.simpleName}"); titulek = null }
+        ui.postDelayed(schovat, t.dobaMs)
+    }
 
     companion object {
+        /** Běžící služba. Null = v Usnadnění není zapnutá, nebo ji Android zrovna nedrží. */
+        @Volatile internal var ziva: Domu? = null
+
         private const val DOMOV_PROJECTIVY = "com.spocky.projengmenu.ui.home.MainActivity"
 
         /** Kdy se naposledy stisklo Domů. Nula = nebylo, už se vyřídilo, nebo si člověk mezitím něco spustil. */
