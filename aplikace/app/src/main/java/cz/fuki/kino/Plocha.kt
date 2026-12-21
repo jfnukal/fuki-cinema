@@ -267,15 +267,19 @@ class Plocha : Activity() {
         super.onNewIntent(z)
         // Plocha už byla vidět a potvrzení dávno proběhlo: nový samočinný pokus potřebuje vlastní.
         z?.getLongExtra(PoZapnuti.POKUS, 0)?.takeIf { it != 0L }?.let { cislo -> pokus = cislo; casovac.postDelayed({ PoZapnuti.povedloSe(this, cislo) }, drziMs) }
+        // Pokyn pro plochu, která je vpředu, ji pozastaví jen na okamžik doručení. Starší pauza znamená, že plocha
+        // ustoupila něčemu spuštěnému a teprve se vrací: čas „vidět od“ se bude počítat znovu.
+        val ted = android.os.SystemClock.uptimeMillis()
+        val bylaVpredu = !zastavena && pauzaOd != 0L && ted - pauzaOd < 250
+        if (!bylaVpredu) vpreduOd = 0
         // Návrat odjinud (plocha stála, nebo se právě otevřela) nic dalšího nedělá. Jinak by první Domů ze hry rovnou vrátilo do hry.
-        if (!::obsah.isInitialized || zastavena || android.os.SystemClock.uptimeMillis() - otevrena < 1_000) return
+        if (!::obsah.isInitialized || zastavena || ted - otevrena < 1_000) return
         // Plocha už je otevřená. Rozhoduje se podle stavu před probuzením.
         val kam = Spousteni.posledni
         val bezi = uvod?.takeIf { !it.konci }
         // Stisk, který přišel dřív, než byla plocha pořádně vidět (dvojí Domů, pomalý start), patří ještě k cestě sem.
-        // A stisk až potom, co plocha ustoupila něčemu spuštěnému (pauza je starší než stisk), už k ploše nepatří.
         val stisk = z?.getLongExtra(Domu.STISKEM, 0) ?: 0
-        val naPlose = stisk != 0L && vpreduOd != 0L && stisk - vpreduOd >= DOMU_NEJDRIV_MS && (pauzaOd == 0L || pauzaOd >= stisk)
+        val naPlose = bylaVpredu && stisk != 0L && vpreduOd != 0L && stisk - vpreduOd >= DOMU_NEJDRIV_MS
         val co = poDomu(naPlose, vKlidu, bezi != null, novinky != null, vyberCasu != null, volby.domuZpet, kam)
         klid(false)
         hlidejKlid()
