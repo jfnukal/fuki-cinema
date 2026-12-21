@@ -1104,8 +1104,11 @@ class PlochaTest {
         try {
             val o = Panel.obsah(stav, true, false, false, Znamky.vydana(c), BuildConfig.VERSION_CODE, Nase.stav(c), ted)
             val napsano = texty(na { Panel.pohled(c, o, ted) })
-            for (t in listOf("Nová verze Kina 0.${BuildConfig.VERSION_CODE + 1}", "TitulkyCZ: nová verze fuki56", "Vzkazy", "Kup chleba  (Máma, před 5 min)\nJsem v garáži  (Táta, před 40 min)", "Nákup", "Mléko, Chleba, Máslo", "Myčka", "Na řadě je Táta"))
-                assertTrue("$t v $napsano", t in napsano)
+            val verze = "Nová verze Kina 0." + (BuildConfig.VERSION_CODE + 1)
+            val vzkazy = "Kup chleba  (Máma, před 5 min)\nJsem v garáži  (Táta, před 40 min)"
+            assertTrue("$verze v $napsano", verze in napsano)
+            assertTrue("vzkazy v $napsano", vzkazy in napsano)
+            assertTrue("zbytek v $napsano", napsano.containsAll(setOf("TitulkyCZ: nová verze fuki56", "Vzkazy", "Nákup", "Mléko, Chleba, Máslo", "Myčka", "Na řadě je Táta")))
             otevri()
             na { panel.ukaz() }
             assertTrue(na { panel.videt })
