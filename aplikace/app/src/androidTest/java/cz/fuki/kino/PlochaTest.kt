@@ -78,6 +78,8 @@ class PlochaTest {
         Novinky.zdroj = { emptyList() }; Novinky.aktualizovano = null
         // Značky u hodin mají vlastní zkoušku. Jinde se na domácí panel kvůli nim neptá.
         Znamky.zdroj = { emptyList() }
+        // Naše další aplikace v emulátoru nejsou. Zkouška, která je potřebuje, si je dosadí.
+        Nase.instalace = { null }; Nase.zdroj = null
         domov = Domov(i.context)
     }
     companion object {
@@ -90,7 +92,7 @@ class PlochaTest {
         }
     }
 
-    @After fun uklid() { domov.close(); Aktualizace.zdroj = null; Znamky.zdroj = null }
+    @After fun uklid() { domov.close(); Aktualizace.zdroj = null; Znamky.zdroj = null; Nase.instalace = null; Nase.zdroj = null; Nase.instalator = null }
 
     private fun uvod(uzByl: Boolean) = c.getSharedPreferences("uvod", Context.MODE_PRIVATE).edit().putLong("uvodStart", if (uzByl) System.currentTimeMillis() - SystemClock.elapsedRealtime() else 0).commit()
 
@@ -996,6 +998,64 @@ class PlochaTest {
             na { p.nactiNovinky() }
             cekej("všechno zhaslo: ${svit(p)}") { svit(p).isEmpty() }
         } finally { Doma.zdroj = null }
+    }
+
+    /**
+     * Fuki 21. 12.: „naše apky by mohly o sobě vědět“. Kino pozná, že TitulkyCZ v projektoru mají venku novější verzi:
+     * u hodin svítí značka a v nastavení je řádek, který aplikaci otevře. Po aktualizaci obojí zmizí samo.
+     */
+    @Test fun naseAplikace() {
+        c.getSharedPreferences("nase", Context.MODE_PRIVATE).edit().clear().commit()
+        var mam: String? = "0.20.1-fuki53"
+        var venku = 55
+        Nase.instalace = { mam }; Nase.zdroj = { venku }
+        val zdroj = Nase.zdroj
+        // Domácí panel do toho nemluví.
+        Znamky.zdroj = null; Doma.zdroj = { throw java.io.IOException("panel neodpovídá") }
+        try { naseAplikaceKroky({ mam = it }, { venku = it; Nase.zdroj = zdroj }) } finally { Doma.zdroj = null }
+    }
+
+    private fun naseAplikaceKroky(mam: (String?) -> Unit, venku: (Int) -> Unit) {
+        val p = otevri()
+        fun svit() = na { (0 until p.znamky.childCount).map { p.znamky.getChildAt(it).contentDescription.toString() } }
+        fun znovu() { na { p.nactiNovinky() }; SystemClock.sleep(300) }
+        SystemClock.sleep(500); assertEquals("dokud se Kino nezeptalo, nesvítí nic", emptyList<String>(), svit())
+        // Hodinová kontrola se zeptá, plocha si pak jen přečte, co je zapsané.
+        Nase.zjisti(c); znovu()
+        cekej("svítí značka titulků: ${svit()}") { svit() == listOf("nová verze titulků") }
+        snimek("81-znamka-titulku")
+        // Výpadek sítě nebo odpověď bez čísla poslední známou verzi nepřepíše.
+        Nase.zdroj = { throw java.io.IOException("bez sítě") }; Nase.zjisti(c)
+        Nase.zdroj = { 0 }; Nase.zjisti(c); znovu()
+        assertEquals("svítí dál", listOf("nová verze titulků"), svit())
+        // Nastavení: řádek je na hlavní stránce i v oblasti Aktualizace a telefon.
+        venku(55)
+        val o = spust(Obrazovka::class.java)
+        fun napsano() = na { texty(o.window.decorView) }
+        cekej("řádek na hlavní stránce: ${napsano()}") { "TitulkyCZ: nainstalovat novou verzi" in napsano() && "fuki53 → fuki55" in napsano() }
+        naRadek(o, "Aktualizace a telefon"); klavesa(OK)
+        cekej("řádek v oblasti: ${napsano()}") { "TitulkyCZ: nainstalovat novou verzi" in napsano() }
+        snimek("82-nase-aplikace")
+        // OK na řádku pustí stahování a instalaci právě téhle aplikace. Co se nepovede, řekne.
+        val chtel = java.util.Collections.synchronizedList(ArrayList<String>())
+        Nase.instalator = { a -> chtel += a.balicek; throw java.io.IOException("zkouška bez sítě") }
+        naRadek(o, "TitulkyCZ: nainstalovat novou verzi"); klavesa(OK)
+        cekej("instalace se pustila a chyba je napsaná: $chtel") { chtel == listOf("cz.titulky.tv.fuki") && "Nepovedlo se: zkouška bez sítě" in napsano() }
+        // Aplikace se aktualizovala: řádek zůstane jen jako odkaz na ni a z hlavní stránky zmizí.
+        mam("0.20.1-fuki55")
+        o.hledejNovou(); i.waitForIdleSync()
+        cekej("už je aktuální: ${napsano()}") { "TitulkyCZ" in napsano() && "fuki55" in napsano() && napsano().none { it.startsWith("TitulkyCZ:") } }
+        klavesa(ZPET)
+        cekej("na hlavní stránce o ní nic: ${napsano()}") { "Otevřít plochu Kino" in napsano() && napsano().none { it.startsWith("TitulkyCZ") } }
+        // Vyjde další verze a Kino si toho všimne při kontrole z nastavení.
+        venku(56)
+        o.hledejNovou(); i.waitForIdleSync()
+        cekej("nabídka je zpátky: ${napsano()}") { "fuki55 → fuki56" in napsano() }
+        // Aplikace v projektoru není: Kino o ní mlčí, i když si verzi pamatuje.
+        mam(null)
+        o.hledejNovou(); i.waitForIdleSync()
+        cekej("bez aplikace žádný řádek: ${napsano()}") { napsano().none { it.startsWith("TitulkyCZ") } }
+        assertEquals(emptyList<Nase.Stav>(), Nase.stav(c))
     }
 
     @Test fun novinkyPoNoveVerzi() {

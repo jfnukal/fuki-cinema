@@ -18,6 +18,11 @@ class ZnamkyTest {
         for (v in listOf(165, 164, 0)) assertEquals("$v", emptyList<Znamky.Druh>(), Znamky.co(v, 165, null, videl()))
     }
 
+    @Test fun novaVerzeTitulku() {
+        assertEquals(listOf(Znamky.Druh.TITULKY), Znamky.co(0, 165, null, videl(), titulky = true))
+        assertEquals("svítí vedle verze Kina, ne místo ní", listOf(VERZE, Znamky.Druh.TITULKY), Znamky.co(166, 165, null, videl(), titulky = true))
+    }
+
     @Test fun novyVzkaz() {
         assertEquals(listOf(VZKAZ), Znamky.co(0, 165, doma(vzkazy = listOf(500, 2_000)), videl(vzkaz = 1_000)))
         assertEquals("všechny už viděl", emptyList<Znamky.Druh>(), Znamky.co(0, 165, doma(vzkazy = listOf(500, 1_000)), videl(vzkaz = 1_000)))

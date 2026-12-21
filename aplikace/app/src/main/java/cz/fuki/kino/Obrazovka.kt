@@ -147,6 +147,7 @@ class Obrazovka : Activity() {
     private var presun: Poradi<*>? = null
 
     private var nabidka: Aktualizace.Nova? = null
+    private var naseVidet = emptyList<String>()
     private var pracuje = false
     private val aplikace by lazy { Spousteni.aplikace(this) }
     private var knihovny: List<Plex.Knihovna>? = null
@@ -216,6 +217,7 @@ class Obrazovka : Activity() {
     private fun hlavni() = Stranka("Nastavení", "Vyber, čeho se změna týká. U lístku pro HDMI, Televize a Plexu stačí na ploše podržet OK.") { listOfNotNull(
         Radek("Otevřít plochu Kino", dal = true, klic = "kino") { startActivity(Intent(this, Plocha::class.java)) },
         instalace(),
+        *nase(jenNove = true),
         Radek("Plocha", { pocet(Spousteni.listky(this).size, "lístek", "lístky", "lístků") }, "Lístky a vstupy HDMI, vzhled, pozadí a videa, počasí", dal = true, klic = "plocha") { otevri(plocha()) },
         Radek("Televize", { if (volby.tvPrima) "ČT a Prima" else "ČT" }, "Chráněné pořady ČT, Prima sport, zkouška vysílání", dal = true, klic = "televize") { otevri(televize()) },
         Radek("Filmy z Plexu", { if (volby.plexKlic.isEmpty()) "nepřipojeno" else pocet(volby.rady.size, "řada", "řady", "řad") }, "Řady filmů pod lístky, připojení Plexu", dal = true, klic = "plex") { otevri(filmy.stranka); nactiKnihovny() },
@@ -263,6 +265,7 @@ class Obrazovka : Activity() {
 
     private fun aktualizace() = Stranka("Aktualizace a telefon", "Odkazy, město a vlastní jména lístků nastavíš nejlíp telefonem.") { listOfNotNull(
         instalace(),
+        *nase(jenNove = false),
         Radek("Zkontrolovat nová videa a verzi", klic = "kontrola") { prace("Kontroluji GitHub…") { Kino.zkontroluj(applicationContext); hledejNovou() } },
         Radek("Nastavit z telefonu", { "QR kód" }, dal = true, klic = "telefon") { naTelefon() },
         Radek("Novinky", podpis = "Co přibylo v posledních verzích", dal = true, klic = "novinky") { otevri(novinky()) },
@@ -805,16 +808,36 @@ class Obrazovka : Activity() {
         val z = Aktualizace.zdroj
         val n = if (z != null) z() else Aktualizace.najdi(Kino.sit(this).vydani(Zdroj(), Zdroj.APLIKACE), BuildConfig.VERSION_CODE)
         Znamky.verze(this, n?.cislo ?: 0)
+        Nase.zjisti(this)
+        val nase = Nase.stav(this).map { it.popis }
         runOnUiThread {
+            // Proti tomu, co se kreslilo naposledy: verze v projektoru se mění i mimo tuhle kontrolu (aplikace se aktualizovala).
+            val jinak = nase != naseVidet
+            naseVidet = nase
             // Nejen když nabídka přibude: další kontrola může najít novější verzi, nebo už žádnou. Starý řádek by dál
             // nabízel a stahoval tu původní.
             val zmena = nabidka != n
             nabidka = n
             // Řádek je nahoře na hlavní stránce i v oblasti Aktualizace a telefon. Která z nich je právě otevřená, ta se
             // překreslí hned; výběr drží klíč řádku, takže zůstane, kde byl. Ta druhá se nakreslí, až se na ni přijde.
-            if (zmena && tady.nadpis in S_VERZI && !isDestroyed) kresli()
+            if ((zmena || jinak) && tady.nadpis in S_VERZI && !isDestroyed) kresli()
         }
     }
+
+    /**
+     * Naše další aplikace, které v projektoru jsou. Novou verzi Kino stáhne samo a předá instalátoru Androidu (jako tu svoji),
+     * jinak řádek aplikaci jen otevře. [jenNove] = hlavní stránka: řádek tam je, jen když je co aktualizovat.
+     */
+    private fun nase(jenNove: Boolean) = Nase.stav(this).filter { it.nova || !jenNove }.map { s ->
+        if (s.nova) Radek("${s.a.jmeno}: nainstalovat novou verzi", { s.popis }, "Kino ji stáhne a otevře instalaci. Je velká, chvíli to potrvá.", klic = "nase.${s.a.balicek}") {
+            prace("Stahuji ${s.a.jmeno}, chvíli to potrvá…") {
+                val okno = Nase.priprav(applicationContext, s.a)
+                runOnUiThread { startActivity(okno) }
+            }
+        } else Radek(s.a.jmeno, { s.popis }, "Naše aplikace v projektoru. OK ji otevře.", klic = "nase.${s.a.balicek}") {
+            Nase.otevri(this, s.a)?.let { startActivity(it) } ?: rekni("${s.a.jmeno} nejde otevřít")
+        }
+    }.toTypedArray()
 
     private fun prace(popis: String, co: () -> Unit) {
         if (pracuje) return

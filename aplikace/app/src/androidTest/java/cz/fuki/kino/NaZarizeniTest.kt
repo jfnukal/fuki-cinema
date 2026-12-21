@@ -83,6 +83,36 @@ class NaZarizeniTest {
         assertEquals(nova.velikost, jinaAplikacePrecte(apk).length.toLong())
     }
 
+    /**
+     * Stránka posledního vydání je na github.com, ne na API. Android 6 se tam musí dostat jen s certifikáty, které
+     * aplikace nese, a z přesměrování přečíst číslo verze.
+     */
+    @Test fun posledniVydaniNasiAplikace() = naSkutecnemGitHubu {
+        val sit = Sit(c.resources.openRawResource(R.raw.koreny).use { it.readBytes().toString(Charsets.UTF_8) }, iSystemove = false)
+        val kam = sit.kam(Zdroj().posledni(Nase.TITULKY.repo))
+        assertTrue("$kam", Nase.cislo(kam) >= 55)
+    }
+
+    /** Skutečné TitulkyCZ z GitHubu: Kino je stáhne celé, otisk sedí, Android 6 v souboru pozná správnou aplikaci a instalátor ho přečte. */
+    @Test fun pripraviNasiAplikaci() = naSkutecnemGitHubu {
+        // Jako by v projektoru byla stará verze.
+        Nase.instalace = { "0.20.1-fuki1" }
+        try {
+            val okno = Nase.priprav(c, Nase.TITULKY)
+            val apk = File(okno.data!!.path!!)
+            assertEquals("application/vnd.android.package-archive", okno.type)
+            assertTrue("${apk.name} ${apk.length()}", apk.name.startsWith("cz.titulky.tv.fuki-") && apk.length() > 50_000_000)
+            assertEquals("cz.titulky.tv.fuki", c.packageManager.getPackageArchiveInfo(apk.path, 0)!!.packageName)
+            // Instalátor je jiná aplikace: soubor i složka musí být čitelné pro všechny (celý soubor čte zkouška u vlastní aktualizace).
+            assertTrue("soubor čitelný pro ostatní", android.system.Os.stat(apk.path).st_mode and android.system.OsConstants.S_IROTH != 0)
+            assertTrue("složka průchozí pro ostatní", android.system.Os.stat(apk.parent).st_mode and android.system.OsConstants.S_IXOTH != 0)
+            // Aplikace se nainstalovala: další kontrola soubor uklidí.
+            Nase.instalace = { "0.20.1-fuki9999" }; Nase.zdroj = { 55 }
+            Nase.zjisti(c)
+            assertFalse("po instalaci soubor nezůstává", apk.exists())
+        } finally { Nase.instalace = null; Nase.zdroj = null; File(c.filesDir, "nase").deleteRecursively() }
+    }
+
     @Test fun novaVerzeZahodiStaryVysledek() {
         val planovac = c.getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler
         val pamet = c.getSharedPreferences("kino", Context.MODE_PRIVATE)

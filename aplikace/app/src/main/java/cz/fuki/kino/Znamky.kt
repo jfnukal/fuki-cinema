@@ -11,7 +11,7 @@ import android.view.View
  * Další druh = řádek v [Druh], podmínka v [co] a tvar ve [Znamka].
  */
 object Znamky {
-    enum class Druh(val popis: String) { VERZE("nová verze"), VZKAZ("nový vzkaz"), NAKUP("přibylo v nákupu") }
+    enum class Druh(val popis: String) { VERZE("nová verze"), TITULKY("nová verze titulků"), VZKAZ("nový vzkaz"), NAKUP("přibylo v nákupu") }
 
     /** Co už člověk viděl. [nakup] null = ještě nic, pak se první stav jen zapamatuje a neohlásí. */
     class Videl(val vzkaz: Long, val nakup: Set<String>?, val zbyva: Int)
@@ -21,9 +21,10 @@ object Znamky {
 
     private fun pamet(c: Context) = c.getSharedPreferences("znamky", Context.MODE_PRIVATE)
 
-    /** Co je nového proti tomu, co už člověk viděl. Výpadek panelu ([doma] null) nic neohlásí. */
-    fun co(verze: Int, mam: Int, doma: Doma.Stav?, videl: Videl): List<Druh> = listOfNotNull(
+    /** Co je nového proti tomu, co už člověk viděl. Výpadek panelu ([doma] null) nic neohlásí. [titulky] = naše aplikace titulků má venku novější verzi. */
+    fun co(verze: Int, mam: Int, doma: Doma.Stav?, videl: Videl, titulky: Boolean = false): List<Druh> = listOfNotNull(
         Druh.VERZE.takeIf { verze > mam },
+        Druh.TITULKY.takeIf { titulky },
         Druh.VZKAZ.takeIf { doma != null && doma.vzkazy.any { it.kdy > videl.vzkaz } },
         Druh.NAKUP.takeIf { doma != null && videl.nakup != null && pribylo(doma, videl.nakup, maxOf(videl.zbyva, videl.nakup.size)) })
 
@@ -50,7 +51,7 @@ object Znamky {
         zdroj?.let { return it(c) }
         val doma = if (Doma.pripojeno(c)) try { Doma.nacti(c) } catch (e: java.io.IOException) { null } else null
         if (doma != null && pamet(c).getStringSet("nakup", null) == null) videl(c, doma)
-        return co(pamet(c).getInt("verze", 0), BuildConfig.VERSION_CODE, doma, videl(c))
+        return co(pamet(c).getInt("verze", 0), BuildConfig.VERSION_CODE, doma, videl(c), Nase.stav(c).any { it.a === Nase.TITULKY && it.nova })
     }
 }
 
@@ -70,6 +71,8 @@ class Znamka(c: Context, private val druh: Znamky.Druh, barva: Int) : View(c) {
         when (druh) {
             // Šipka dolů do misky: ke stažení je nová verze.
             Znamky.Druh.VERZE -> { cesta(12f, 3f, 12f, 15f); cesta(7f, 10f, 12f, 15f, 17f, 10f); cesta(4f, 20f, 20f, 20f) }
+            // Bublina titulku se šipkou dolů: novou verzi má aplikace titulků.
+            Znamky.Druh.TITULKY -> { cesta(3f, 4f, 21f, 4f, 21f, 16f, 12f, 16f, 8f, 20f, 8f, 16f, 3f, 16f, 3f, 4f); cesta(12f, 6.5f, 12f, 13f); cesta(9f, 10f, 12f, 13f, 15f, 10f) }
             // Obálka.
             Znamky.Druh.VZKAZ -> { cesta(3f, 6f, 21f, 6f, 21f, 18f, 3f, 18f, 3f, 6f, 12f, 13f, 21f, 6f) }
             // Nákupní vozík.
