@@ -87,6 +87,8 @@ class Plocha : Activity() {
     private var otevrena = 0L
     /** Plocha není na plátně. Nový pokyn pro zastavenou plochu přijde dřív než její nový start. */
     private var zastavena = true
+    /** Od kdy je plocha po posledním otevření vidět a má ovladač. Na rozdíl od [naPopredi] ji krátká pauza nevynuluje. */
+    private var vpreduOd = 0L
     /** Číslo samočinného otevření po zapnutí, které má plocha potvrdit. 0 = otevřel ji člověk. */
     private var pokus = 0L
 
@@ -248,6 +250,7 @@ class Plocha : Activity() {
     override fun onResume() {
         super.onResume()
         naPopredi = android.os.SystemClock.uptimeMillis()
+        if (vpreduOd == 0L) vpreduOd = naPopredi
         if (::obsah.isInitialized && !zhasnuto) video.stoji = false
     }
 
@@ -266,7 +269,9 @@ class Plocha : Activity() {
         // Plocha už je otevřená. Rozhoduje se podle stavu před probuzením.
         val kam = Spousteni.posledni
         val bezi = uvod?.takeIf { !it.konci }
-        val co = poDomu(z?.getBooleanExtra(Domu.STISKEM, false) == true, vKlidu, bezi != null, novinky != null, vyberCasu != null, volby.domuZpet, kam)
+        // Stisk, který přišel dřív, než byla plocha pořádně vidět (dvojí Domů, pomalý start), patří ještě k cestě sem.
+        val stisk = z?.getLongExtra(Domu.STISKEM, 0) ?: 0
+        val co = poDomu(stisk != 0L && vpreduOd != 0L && stisk - vpreduOd >= DOMU_NEJDRIV_MS, vKlidu, bezi != null, novinky != null, vyberCasu != null, volby.domuZpet, kam)
         klid(false)
         hlidejKlid()
         when (co) {
@@ -281,6 +286,7 @@ class Plocha : Activity() {
     override fun onStop() {
         super.onStop()
         zastavena = true
+        vpreduOd = 0
         zavriVyber()
         casovac.removeCallbacksAndMessages(null)
         if (!::obsah.isInitialized) return
@@ -693,6 +699,8 @@ class Plocha : Activity() {
             else -> PoDomu.ZPET
         }
 
+        /** Jak dlouho musí být plocha vidět, než na ní Domů něco udělá. */
+        internal const val DOMU_NEJDRIV_MS = 700L
         /** Od kdy je plocha vidět a má ovladač. 0 = není. Čte to služba [Domu]: na otevřené ploše se panel přes hru neotevírá. */
         @Volatile internal var naPopredi = 0L
         /** Video, které má plocha pustit hned po otevření. Nastaví ho nastavení těsně před tím, než plochu otevře. */

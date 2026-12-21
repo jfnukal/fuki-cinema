@@ -50,7 +50,7 @@ class Domu : AccessibilityService() {
             // Podržení: panel přes to, co běží. Na ploše Kino je všechno vidět i bez něj.
             Tlacitko.Co.DLOUHE -> if (panel.videt) panel.schovej() else if (Plocha.naPopredi == 0L) panel.ukaz()
             // Co udělá Domů na už otevřené ploše (probudit, zavřít novinky, vrátit zpět), rozhoduje plocha: [Plocha.poDomu].
-            Tlacitko.Co.KRATKE -> { panel.schovej(); stisk = ted; naPlochu(stiskem = true) }
+            Tlacitko.Co.KRATKE -> { panel.schovej(); stisk = ted; naPlochu(stiskem = ted) }
         }
     }
 
@@ -73,8 +73,8 @@ class Domu : AccessibilityService() {
         naPlochu()
     }
 
-    /** [stiskem] = člověk zmáčkl Domů. Bez toho plochu vrací služba sama a nic dalšího se tím spustit nesmí. */
-    private fun naPlochu(stiskem: Boolean = false) = startActivity(Intent(this, Plocha::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(STISKEM, stiskem))
+    /** [stiskem] = kdy člověk zmáčkl Domů. Nula = plochu vrací služba sama a nic dalšího se tím spustit nesmí. */
+    private fun naPlochu(stiskem: Long = 0) = startActivity(Intent(this, Plocha::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(STISKEM, stiskem))
 
     override fun onInterrupt() = Unit
 
@@ -149,7 +149,7 @@ class Domu : AccessibilityService() {
         /** Z plochy se něco pustilo a teď je vidět Projectivy: člověk z toho odešel. Hned po spuštění ne, to Projectivy jen problikne. */
         internal fun odesel(ted: Long, spusteno: Long): Boolean = spusteno != 0L && ted - spusteno > 4_000
 
-        /** Plochu otevírá stisk tlačítka Domů, ne služba sama od sebe. */
+        /** Kdy (uptimeMillis) člověk zmáčkl Domů. Chybí nebo 0 = plochu otevírá služba sama od sebe. */
         const val STISKEM = "domuStiskem"
 
         /** Zapnout ji může jen člověk v nastavení projektoru. */

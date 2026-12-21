@@ -1066,7 +1066,7 @@ class PlochaTest {
      * Kontrola GPT: první Domů v klidu a ve tmě plochu jen probudí, u novinek jen zavře kartu, teprve další vrací.
      */
     @Test fun druheDomuVraciZpet() {
-        fun pokyn(stiskem: Boolean = true) = c.startActivity(Intent(c, Plocha::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(Domu.STISKEM, stiskem))
+        fun pokyn(stiskem: Boolean = true) = c.startActivity(Intent(c, Plocha::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(Domu.STISKEM, if (stiskem) SystemClock.uptimeMillis() else 0L))
         fun domu(stiskem: Boolean = true) { pokyn(stiskem); i.waitForIdleSync(); SystemClock.sleep(500); i.waitForIdleSync() }
         fun vpredu() = Plocha.naPopredi != 0L
         val v = Volby(c)
@@ -1098,7 +1098,7 @@ class PlochaTest {
             // Zpátky na plochu (první Domů): hned po otevření se nevrací, ani když stisk přijde dvakrát.
             pokyn(); pokyn()
             cekej("plocha je zase vpředu") { vpredu() }
-            SystemClock.sleep(600); assertTrue("dvojí stisk nevrátil hned zpátky", vpredu())
+            SystemClock.sleep(1_500); assertTrue("dvojí stisk nevrátil hned zpátky", vpredu())
             SystemClock.sleep(1_100)
             domu(); cekej("a druhé Domů zase vrací") { !vpredu() }
             // Nastavení Kina ani seznam aplikací nejsou místo, kam se vracet.
@@ -1131,7 +1131,8 @@ class PlochaTest {
             c.startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             cekej("nastavení už není vidět") { o.zastaveno }
             pust.countDown()
-            cekej("řeklo, že je staženo") { na { texty(o.window.decorView) }.any { it.startsWith("Nová verze TitulkyCZ je stažená") } }
+            // Zastavenému oknu Android schová kořen, proto se čte až jeho obsah.
+            cekej("řeklo, že je staženo") { na { texty(o.findViewById(android.R.id.content)) }.any { it.startsWith("Nová verze TitulkyCZ je stažená") } }
             assertEquals("instalátor po odchodu nevyskočil", 0, okna.hits)
             // Návrat a další OK: teď se okno otevře.
             Nase.instalator = { okno }
