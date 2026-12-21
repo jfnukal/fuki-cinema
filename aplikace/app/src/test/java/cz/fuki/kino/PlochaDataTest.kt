@@ -167,6 +167,26 @@ class PlochaDataTest {
         assertEquals("Mléko a 2 dalších", o(doma(zbyva = 3)).nakup)
     }
 
+    /** Lístky na panelu přes hru jsou ve dvou sloupcích: 0 1 / 2 3 / 4. */
+    @Test fun sipkyMeziListkyNaPanelu() {
+        val L = android.view.KeyEvent.KEYCODE_DPAD_LEFT; val P = android.view.KeyEvent.KEYCODE_DPAD_RIGHT
+        val N = android.view.KeyEvent.KEYCODE_DPAD_UP; val D = android.view.KeyEvent.KEYCODE_DPAD_DOWN
+        fun cesta(od: Int, pocet: Int, vararg k: Int) = k.fold(od) { v, kod -> Panel.posun(v, kod, pocet) }
+        assertEquals(1, cesta(0, 5, P)); assertEquals("vpravo už není kam", 1, cesta(1, 5, P)); assertEquals(0, cesta(1, 5, L)); assertEquals(0, cesta(0, 5, L))
+        assertEquals(2, cesta(0, 5, D)); assertEquals(4, cesta(0, 5, D, D)); assertEquals("dole konec", 4, cesta(4, 5, D)); assertEquals(0, cesta(4, 5, N, N)); assertEquals(0, cesta(0, 5, N))
+        // Lichý počet: z pravého sloupce dolů na osamělý poslední lístek, vpravo od něj nic není.
+        assertEquals(4, cesta(3, 5, D)); assertEquals(4, cesta(4, 5, P)); assertEquals(2, cesta(4, 5, N))
+        // Sudý počet a jediný lístek.
+        assertEquals(3, cesta(1, 4, D)); assertEquals(3, cesta(3, 4, D)); assertEquals(0, cesta(0, 1, P, D, L, N)); assertEquals(0, Panel.posun(0, D, 0))
+        // Každý lístek jde dosáhnout a žádná šipka nevede mimo.
+        for (pocet in 1..12) for (v in 0 until pocet) for (k in listOf(L, P, N, D)) assertTrue("$pocet $v $k", Panel.posun(v, k, pocet) in 0 until pocet)
+        for (pocet in 1..12) {
+            val videl = hashSetOf(0)
+            repeat(pocet) { for (v in videl.toList()) for (k in listOf(L, P, N, D)) videl += Panel.posun(v, k, pocet) }
+            assertEquals("z prvního lístku se dá dojít na všechny ($pocet)", pocet, videl.size)
+        }
+    }
+
     @Test fun kdyVratitPlochuPresProjectivy() {
         assertTrue("hned po Domů", Domu.vratit(10_000, 9_800, 0))
         assertTrue("po filmu, i když klávesu dostala Projectivy", Domu.vratit(9_000_000, 0, 10_000))

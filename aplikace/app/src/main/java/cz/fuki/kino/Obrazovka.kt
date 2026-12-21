@@ -258,7 +258,7 @@ class Obrazovka : Activity() {
     private fun projektor() = Stranka("Projektor", "Jak se Kino chová k ovladači a k projektoru, když se na nic nesahá.") { listOf(
         Radek("Tlačítko Domů", { if (!Domu.povolena(this)) "nastavit na Kino" else if (volby.domu) "‹  otevře Kino  ›" else "‹  otevře Projectivy  ›" }, "Na ovladači", zmen = if (Domu.povolena(this)) { _ -> domu() } else null) { domu() },
         prepinac("Druhé Domů vrátí zpět", if (domuBezi()) "Na ploše Kino tě Domů vrátí tam, odkud jsi přišel: do hry, na televizi nebo do aplikace" else DOMU_NEBEZI, { volby.domuZpet }) { volby.domuZpet = it },
-        prepinac("Panel přes hru", if (domuBezi()) "Podrž Domů: hodiny, vzkazy a nákup se ukážou přes obraz a hra běží dál. Zavřeš ho tlačítkem Zpět." else DOMU_NEBEZI, { volby.panel }) { volby.panel = it },
+        prepinac("Panel přes hru", if (domuBezi()) "Podrž Domů: lístky, hodiny, vzkazy a nákup se ukážou přes obraz a hra běží dál. Šipky a OK přepnou jinam, Zpět zavře." else DOMU_NEBEZI, { volby.panel }) { volby.panel = it },
         Radek("Zkusit panel", podpis = "Ukáže ho na půl minuty i tady. Zavřeš ho tlačítkem Zpět.", klic = "panel") {
             val d = Domu.ziva
             if (d == null) rekni("Nejdřív v Usnadnění zapni „${getString(R.string.domu)}“") else { d.panel.schovej(); d.panel.ukaz() }

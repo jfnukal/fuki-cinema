@@ -1188,6 +1188,48 @@ class PlochaTest {
         } finally { na { panel.schovej() }; Panel.dobaMs = 30_000; Doma.zdroj = null }
     }
 
+    /**
+     * Fuki po zkoušce panelu na projektoru: „čekal jsem, že tam budou i lístky“. Šipky a OK dostává panel od služby
+     * usnadnění; tady se mu posílají přímo. OK pustí vybraný lístek, na tom, který pod panelem běží, panel jen zavře.
+     */
+    @Test fun listkyNaPaneluPresHru() {
+        val DOLU_ = KeyEvent.ACTION_DOWN; val NAHORU_ = KeyEvent.ACTION_UP
+        val v = Volby(c)
+        val hra = Listek("app", "com.android.settings", "Xbox")
+        v.listky = listOf(hra, Listek("vse", "", "Aplikace", "aplikace"), Listek("nastaveni", "", "Nastavení", "nastaveni"))
+        val vsechny = i.addMonitor(VsechnyAplikace::class.java.name, null, false)
+        val panel = Panel(c, android.view.WindowManager.LayoutParams.TYPE_TOAST)
+        fun stisk(kod: Int) = na { panel.klavesa(kod, DOLU_) && panel.klavesa(kod, NAHORU_) }
+        try {
+            // Plocha se neotevírá: po aktualizaci by si sama přidala lístek Televize a pořadí by nesedělo.
+            assertEquals(listOf("Xbox", "Aplikace", "Nastavení"), Spousteni.listky(c).map { it.jmeno })
+            // Jako by pod panelem běžel Xbox, puštěný z plochy.
+            Spousteni.posledni = hra; Domu.spusteno = SystemClock.uptimeMillis()
+            assertFalse("schovaný panel si klávesy nebere", stisk(KeyEvent.KEYCODE_DPAD_DOWN))
+            na { panel.ukaz() }
+            assertEquals("výběr začíná na prvním lístku, který vede jinam", 1, na { panel.vyber })
+            val napsano = texty(na { Panel.pohled(c, Panel.obsah(null, false, false, false, 0, BuildConfig.VERSION_CODE, emptyList(), 0), 0, listOf("Xbox", "Aplikace", "Nastavení"), 1, 0) })
+            for (t in "Xbox  •  tady jsi|Aplikace|Nastavení|Šipky a OK: přepnout  •  Zpět: zavřít  •  Domů: plocha Kino".split("|")) assertTrue("$t v $napsano", t in napsano)
+            snimek("85-panel-s-listky")
+            // Hlasitost a jiné klávesy panel nechá projít. Šipky si bere.
+            assertFalse(na { panel.klavesa(KeyEvent.KEYCODE_VOLUME_UP, DOLU_) })
+            assertTrue(stisk(KeyEvent.KEYCODE_DPAD_LEFT)); assertEquals(0, na { panel.vyber })
+            // OK na lístku, který pod panelem běží: panel se jen zavře, nic se nepouští znovu.
+            assertTrue(stisk(KeyEvent.KEYCODE_DPAD_CENTER)); assertFalse(na { panel.videt }); assertEquals(0, vsechny.hits)
+            // Puštění OK bez stisku (stisk přišel dřív, než panel svítil) nic nespustí.
+            na { panel.ukaz() }
+            assertTrue(na { panel.klavesa(KeyEvent.KEYCODE_DPAD_CENTER, NAHORU_) }); assertTrue(na { panel.videt }); assertEquals(0, vsechny.hits)
+            // OK na jiném lístku ho pustí a panel zmizí.
+            assertEquals(1, na { panel.vyber })
+            assertTrue(stisk(KeyEvent.KEYCODE_DPAD_CENTER))
+            cekej("seznam aplikací se otevřel") { vsechny.hits == 1 }
+            assertFalse(na { panel.videt })
+            vsechny.lastActivity?.let { a -> na { a.finish() } }
+            // Zpět panel zavře a nic nepustí.
+            na { panel.ukaz() }; assertTrue(stisk(KeyEvent.KEYCODE_BACK)); assertFalse(na { panel.videt }); assertEquals(1, vsechny.hits)
+        } finally { na { panel.schovej() }; i.removeMonitor(vsechny); Domu.spusteno = 0 }
+    }
+
     /** Obojí jde v Nastavení → Projektor vypnout. Bez služby usnadnění řádky řeknou, proč nic nedělají. */
     @Test fun prepinaceDomuAPanelu() {
         val v = Volby(c); v.domuZpet = true; v.panel = true
