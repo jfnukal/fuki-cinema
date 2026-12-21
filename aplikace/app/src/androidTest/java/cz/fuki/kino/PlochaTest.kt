@@ -1108,7 +1108,7 @@ class PlochaTest {
             val vzkazy = "Kup chleba  (Máma, před 5 min)\nJsem v garáži  (Táta, před 40 min)"
             assertTrue("$verze v $napsano", verze in napsano)
             assertTrue("vzkazy v $napsano", vzkazy in napsano)
-            assertTrue("zbytek v $napsano", napsano.containsAll(setOf("TitulkyCZ: nová verze fuki56", "Vzkazy", "Nákup", "Mléko, Chleba, Máslo", "Myčka", "Na řadě je Táta")))
+            for (t in "TitulkyCZ: nová verze fuki56|Vzkazy|Nákup|Mléko, Chleba, Máslo|Myčka|Na řadě je Táta".split("|")) assertTrue("$t v $napsano", t in napsano)
             otevri()
             na { panel.ukaz() }
             assertTrue(na { panel.videt })
