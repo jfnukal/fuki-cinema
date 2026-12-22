@@ -24,7 +24,7 @@ class VyberListku : Activity() {
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         val d = resources.displayMetrics.widthPixels
-        val mrizka = GridLayout(this).apply { columnCount = 4 }
+        val mrizka = GridLayout(this).apply { columnCount = 5 }
         for ((jmeno, obrazek) in LISTKY) mrizka.addView(ImageView(this).apply {
             contentDescription = jmeno
             setImageResource(obrazek)
@@ -71,6 +71,7 @@ class VyberListku : Activity() {
             "Seriály" to R.drawable.serialy,
             "Hudba" to R.drawable.hudba,
             "Televize" to R.drawable.televize,
+            "Doma" to R.drawable.doma,
             "HDMI 1" to R.drawable.hdmi1,
             "HDMI 2" to R.drawable.hdmi2,
             "HDMI 3" to R.drawable.hdmi3,

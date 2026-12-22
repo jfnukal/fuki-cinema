@@ -1,4 +1,9 @@
 [
+  {"cislo": 10, "kdy": "22. 12. 2026", "co": [
+    "Lístek Doma má svoji ikonu, a nezmizí ani po přejmenování lístku.",
+    "Seznam aplikací si uspořádáš: které jsou první, v jakém pořadí a které vidět nechceš.",
+    "Podrž OK na aplikaci nebo rovnou na lístku Aplikace. Je to i v Nastavení → Plocha → Seznam aplikací."
+  ]},
   {"cislo": 9, "kdy": "21. 12. 2026", "co": [
     "Panel přes hru má lístky s obrázky: šipkami vybereš a OK přepne jinam, bez cesty přes plochu.",
     "Panel teď přijede zprava a zase odjede."

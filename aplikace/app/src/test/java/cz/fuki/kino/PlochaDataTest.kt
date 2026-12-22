@@ -19,8 +19,9 @@ class PlochaDataTest {
         assertEquals("listek", Spousteni.poPodrzeni(Listek("hdmi", "3", "Xbox", "xbox")))
         assertEquals("listek", Spousteni.poPodrzeni(Listek("hdmi", "1", "HDMI 1", "hdmi1")))
         assertEquals("tv", Spousteni.poPodrzeni(Tv.LISTEK))
+        assertEquals("aplikace", Spousteni.poPodrzeni(Listek("vse", "", "Aplikace", "aplikace")))
         assertEquals("plex", Spousteni.poPodrzeni(Listek("app", "com.plexapp.android", "Plex", "plex")))
-        for (l in listOf(Listek("app", "com.google.android.youtube.tv", "YouTube", "youtube"), Listek("vse", "", "Aplikace", "aplikace"), Listek("nastaveni", "", "Nastavení", "nastaveni"), Listek("doma", "", "Doma", "doma")))
+        for (l in listOf(Listek("app", "com.google.android.youtube.tv", "YouTube", "youtube"), Listek("nastaveni", "", "Nastavení", "nastaveni"), Doma.LISTEK))
             assertNull(l.jmeno, Spousteni.poPodrzeni(l))
     }
 

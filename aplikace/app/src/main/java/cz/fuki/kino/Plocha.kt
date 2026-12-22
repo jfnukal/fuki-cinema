@@ -828,25 +828,67 @@ object Dnes {
     }
 }
 
-/** Seznam všeho, co je v projektoru. */
+/**
+ * Seznam aplikací v projektoru: napřed hlavní v pořadí, jaké si Fuki vybral, pod nimi ostatní, skryté vůbec
+ * ([SeznamAplikaci]). Podržené OK otevře nastavení právě té aplikace.
+ */
 class VsechnyAplikace : Activity() {
+    private lateinit var v: Vzhled
+    private lateinit var obsah: LinearLayout
+    private lateinit var rada: TextView
+    private val mrizky = ArrayList<android.widget.GridLayout>()
+    private var videt: SeznamAplikaci? = null
+
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
-        val v = Vzhled(this)
-        val mrizka = android.widget.GridLayout(this).apply { columnCount = 5; clipChildren = false; clipToPadding = false; setPadding(v.px(96), v.px(30), v.px(96), v.px(80)) }
-        for (a in Spousteni.aplikace(this)) {
-            val l = Listek("app", a.balicek, a.jmeno)
-            val ikona = try { packageManager.getApplicationIcon(a.balicek) } catch (e: android.content.pm.PackageManager.NameNotFoundException) { null }
-            mrizka.addView(ListekView(this, l, ikona).apply { setOnClickListener { Spousteni.spust(this@VsechnyAplikace, l)?.let { t -> Toast.makeText(context, t, Toast.LENGTH_LONG).show() } } },
-                android.widget.GridLayout.LayoutParams().apply { width = v.px(316); height = v.px(178); setMargins(v.px(14), v.px(14), v.px(14), v.px(14)) })
-        }
+        v = Vzhled(this)
+        rada = v.text(26, Vzhled.TLUMENA)
+        obsah = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false; setPadding(0, v.px(10), 0, v.px(80)) }
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             clipChildren = false
             setBackgroundResource(R.drawable.nahradni)
-            addView(v.text(56, tucne = true, co = "Aplikace"), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { setMargins(v.px(110), v.px(60), 0, v.px(10)) })
-            addView(android.widget.ScrollView(context).apply { isVerticalScrollBarEnabled = false; clipChildren = false; addView(mrizka) })
+            addView(LinearLayout(context).apply {
+                gravity = Gravity.BOTTOM
+                addView(v.text(56, tucne = true, co = "Aplikace"), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+                addView(rada, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { bottomMargin = v.px(12) })
+            }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { setMargins(v.px(110), v.px(60), v.px(110), v.px(10)) })
+            addView(android.widget.ScrollView(context).apply { isVerticalScrollBarEnabled = false; clipChildren = false; addView(obsah) })
         })
-        mrizka.getChildAt(0)?.requestFocusFromTouch()
+    }
+
+    /** I po návratu z nastavení nebo z aplikace, kterou mezitím někdo odinstaloval. Beze změny se nic nepřekreslí. */
+    override fun onStart() {
+        super.onStart()
+        val volby = Volby(this)
+        val s = SeznamAplikaci.rozdel(Spousteni.aplikace(this), volby.aplikaceHlavni, volby.aplikaceSkryte)
+        if (s == videt) return
+        val vybrana = (obsah.findFocus() as? ListekView)?.listek?.cil
+        // Vybraná aplikace mohla zmizet: ovladač pak zůstane na stejném místě v pořadí.
+        val misto = videt?.let { (it.hlavni + it.ostatni).indexOfFirst { a -> a.balicek == vybrana } } ?: 0
+        videt = s
+        rada.text = "Podrž OK: dopředu, posunout, skrýt" + if (s.skryte.isEmpty()) "" else "  ·  skryté ${s.skryte.size}"
+        obsah.removeAllViews()
+        mrizky.clear()
+        if (s.hlavni.isNotEmpty()) mrizka(s.hlavni)
+        if (s.hlavni.isNotEmpty() && s.ostatni.isNotEmpty()) obsah.addView(v.text(30, Vzhled.TLUMENA, co = "Ostatní"), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { setMargins(v.px(110), v.px(34), 0, 0) })
+        if (s.ostatni.isNotEmpty()) mrizka(s.ostatni)
+        val listky = mrizky.flatMap { m -> (0 until m.childCount).map(m::getChildAt) }
+        if (listky.isEmpty()) obsah.addView(v.text(34, co = "Všechny aplikace jsou skryté. Vrátíš je v Nastavení → Plocha → Seznam aplikací."), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { setMargins(v.px(110), v.px(60), v.px(110), 0) })
+        (listky.firstOrNull { (it as ListekView).listek.cil == vybrana } ?: listky.getOrNull(misto.coerceIn(0, maxOf(0, listky.size - 1))))?.requestFocusFromTouch()
+    }
+
+    private fun mrizka(co: List<Spousteni.Aplikace>) {
+        val m = android.widget.GridLayout(this).apply { columnCount = 5; clipChildren = false; clipToPadding = false; setPadding(v.px(96), v.px(14), v.px(96), 0) }
+        for (a in co) {
+            val l = Listek("app", a.balicek, a.jmeno)
+            val ikona = try { packageManager.getApplicationIcon(a.balicek) } catch (e: android.content.pm.PackageManager.NameNotFoundException) { null }
+            m.addView(ListekView(this, l, ikona).apply {
+                setOnClickListener { Spousteni.spust(this@VsechnyAplikace, l)?.let { t -> Toast.makeText(context, t, Toast.LENGTH_LONG).show() } }
+                setOnLongClickListener { startActivity(Intent(this@VsechnyAplikace, Obrazovka::class.java).putExtra(Spousteni.KAM, "aplikace").putExtra(Spousteni.BALICEK, a.balicek)); true }
+            }, android.widget.GridLayout.LayoutParams().apply { width = v.px(316); height = v.px(178); setMargins(v.px(14), v.px(14), v.px(14), v.px(14)) })
+        }
+        mrizky += m
+        obsah.addView(m)
     }
 }

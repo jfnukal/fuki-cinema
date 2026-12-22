@@ -243,6 +243,7 @@ class Obrazovka : Activity() {
 
     private fun plocha() = Stranka("Plocha", "Všechno, co je vidět na úvodní obrazovce.") { listOf(
         Radek("Lístky na ploše", { pocet(Spousteni.listky(this).size, "lístek", "lístky", "lístků") }, "Pořadí, přidat, odebrat a vstup HDMI", dal = true) { otevri(listky.stranka) },
+        Radek("Seznam aplikací", { seznamAplikaci().let { s -> listOfNotNull(s.hlavni.size.takeIf { it > 0 }?.let { pocet(it, "hlavní", "hlavní", "hlavních") }, s.skryte.size.takeIf { it > 0 }?.let { pocet(it, "skrytá", "skryté", "skrytých") }).joinToString(", ") } }, "Které aplikace jsou v lístku Aplikace první a které vůbec", dal = true) { otevri(aplikaceVse()) },
         Radek("Vzhled plochy", { Podoba.VYBER.first { it.first == volby.podoba.vyber }.second }, "Vybraný lístek, záře, velikost lístků", dal = true) { otevri(vzhled()) },
         Radek("Pozadí a videa", { if (volby.vlastni.isEmpty()) "" else "s vlastními videi" }, "Která videa hrají a v jakém pořadí", dal = true) { otevri(pozadi()) },
         vyber("Střídat videa", STRIDANI, { "po $it s" }, { volby.stridani }) { volby.stridani = it },
@@ -359,6 +360,28 @@ class Obrazovka : Activity() {
             .filter { it.druh to it.cil !in je && it.jmeno.isNotEmpty() }
             .map { l -> Radek(l.jmeno, { when (l.druh) { "hdmi" -> "vstup"; "vse" -> "všechny aplikace"; "nastaveni" -> "tohle nastavení"; "doma" -> "vzkazy, nákup a myčka z domácího panelu"; "tv" -> "živě stanice ČT"; else -> "" } }) { pridejListek(l).let { proc -> zpet(); rekni(proc) } } }
             .ifEmpty { listOf(Radek("Všechno už na ploše je") { zpet() }) }
+    }
+
+    private fun seznamAplikaci() = SeznamAplikaci.rozdel(aplikace, volby.aplikaceHlavni, volby.aplikaceSkryte)
+
+    /** Podle abecedy, ne v pořadí ze seznamu: řádek by jinak při přepínání utíkal ovladači pod rukama. */
+    private fun aplikaceVse() = Stranka("Seznam aplikací", "Co ukáže lístek Aplikace. Šipkami do stran vybereš kde, OK otevře pořadí a lístek na plochu.") {
+        aplikace.map { a -> Radek(a.jmeno, { "‹  ${seznamAplikaci().kde(a.balicek).popis}  ›" }, zmen = { o -> presunAplikaci(a, o) }, klic = "aplikace.${a.balicek}") { otevri(aplikaceJedna(a)) } }
+    }
+
+    private fun presunAplikaci(a: Spousteni.Aplikace, o: Int) = SeznamAplikaci.Kde.values().let { k -> SeznamAplikaci.presun(volby, a.balicek, k[(seznamAplikaci().kde(a.balicek).ordinal + o + k.size) % k.size]) }
+
+    private fun aplikaceJedna(a: Spousteni.Aplikace) = Stranka(a.jmeno, "Kde bude v seznamu, který otevírá lístek Aplikace.") {
+        val s = seznamAplikaci()
+        val kde = { o: Int -> presunAplikaci(a, o); rekni(""); kresli() }
+        val posun = { o: Int ->
+            val n = SeznamAplikaci.posun(volby.aplikaceHlavni, a.balicek, o, aplikace.map { it.balicek }.toSet())
+            if (n == null) rekni(if (o < 0) "${a.jmeno} už je první" else "${a.jmeno} už je poslední z hlavních") else { volby.aplikaceHlavni = n; rekni("") }
+        }
+        listOfNotNull(
+            Radek("Ukázat", { "‹  ${seznamAplikaci().kde(a.balicek).popis}  ›" }, "Hlavní jsou nahoře, ostatní pod nimi podle abecedy", zmen = kde, klic = "kde") { kde(1) },
+            if (s.kde(a.balicek) == SeznamAplikaci.Kde.HLAVNI) Radek("Pořadí mezi hlavními", { seznamAplikaci().hlavni.let { h -> "‹  ${h.indexOfFirst { it.balicek == a.balicek } + 1}. z ${h.size}  ›" } }, "Vlevo dopředu, vpravo dozadu", zmen = posun, klic = "poradi") { posun(-1) } else null,
+            if (Spousteni.listky(this).none { it.druh == "app" && it.cil == a.balicek }) Radek("Přidat i na plochu", podpis = "Vlastní lístek vedle Xboxu a Televize", klic = "plocha") { pridejListek(Spousteni.novy(this, "app", a.balicek, a.jmeno)).let { proc -> kresli(); rekni(proc.ifEmpty { "${a.jmeno} je na ploše" }) } } else null)
     }
 
     /** Vzhled lístků. Každá změna se hned uloží a náhled vlevo ji ukáže, na plochu se kvůli tomu chodit nemusí. */
@@ -789,6 +812,7 @@ class Obrazovka : Activity() {
     private fun rovnouNa(kam: String?, ktery: Int) {
         when (kam) {
             "tv" -> cesta += televize()
+            "aplikace" -> aplikace.firstOrNull { it.balicek == intent.getStringExtra(Spousteni.BALICEK) }.let { a -> cesta += if (a != null) aplikaceJedna(a) else aplikaceVse() }
             "plex" -> { cesta += filmy.stranka; nactiKnihovny() }
             "listek" -> { cesta += plocha(); cesta += listky.stranka; listky.polozka(ktery)?.let { cesta += it } }
             else -> return

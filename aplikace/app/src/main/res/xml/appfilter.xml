@@ -17,6 +17,7 @@
     <item component="ComponentInfo{cz.fuki.kino/listek.serialy}" drawable="serialy" />
     <item component="ComponentInfo{cz.fuki.kino/listek.hudba}" drawable="hudba" />
     <item component="ComponentInfo{cz.fuki.kino/listek.televize}" drawable="televize" />
+    <item component="ComponentInfo{cz.fuki.kino/listek.doma}" drawable="doma" />
     <item component="ComponentInfo{cz.fuki.kino/listek.hdmi1}" drawable="hdmi1" />
     <item component="ComponentInfo{cz.fuki.kino/listek.hdmi2}" drawable="hdmi2" />
     <item component="ComponentInfo{cz.fuki.kino/listek.hdmi3}" drawable="hdmi3" />

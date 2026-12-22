@@ -50,10 +50,11 @@ data class Listek(val druh: String, val cil: String, val jmeno: String, val obra
         /**
          * Nesmyslný lístek se přeskočí, ostatní zůstanou. Čtyřka se čte dál, i když ji projektor nemá: starý lístek
          * s ní nesmí potichu zmizet. Nový s ní uložit nejde, viz [novyNeznamyVstup].
+         * Lístek Doma uložený verzí do 0.192 obrázek neměl, doplní se tady.
          */
         fun seznam(p: JSONArray): List<Listek> = (0 until p.length()).mapNotNull { i ->
             val o = p.optJSONObject(i) ?: return@mapNotNull null
-            val l = Listek(o.optString("druh"), o.optString("cil"), o.optString("jmeno").trim().take(24), o.optString("obrazek"))
+            val l = Listek(o.optString("druh"), o.optString("cil"), o.optString("jmeno").trim().take(24), o.optString("obrazek").ifEmpty { if (o.optString("druh") == "doma") Doma.LISTEK.obrazek else "" })
             l.takeIf { it.druh in DRUHY && it.jmeno.isNotEmpty() && (it.druh != "hdmi" || it.cil in "1".."4") }
         }.take(NEJVYS)
     }
@@ -262,6 +263,16 @@ class Volby(c: Context) {
     var zhasnout: Int
         get() = p.getInt("zhasnout", 30)
         set(v) = p.edit().putInt("zhasnout", v.coerceIn(0, 240)).apply()
+
+    /** Aplikace, které jsou v seznamu Aplikace první, v tomhle pořadí. Označení balíčků, viz [SeznamAplikaci]. */
+    var aplikaceHlavni: List<String>
+        get() = try { org.json.JSONArray(p.getString("aplikaceHlavni", "[]")).let { a -> (0 until a.length()).map(a::getString) } } catch (e: org.json.JSONException) { emptyList() }
+        set(v) = p.edit().putString("aplikaceHlavni", org.json.JSONArray(v).toString()).apply()
+
+    /** Aplikace, které v seznamu Aplikace být nemají. V projektoru zůstávají a lístek na ploše mít můžou. */
+    var aplikaceSkryte: Set<String>
+        get() = p.getStringSet("aplikaceSkryte", emptySet())!!.toSet()
+        set(v) = p.edit().putStringSet("aplikaceSkryte", v.toSet()).apply()
 
     /** Vánoční videa, filmy a odpočet, viz [Vanoce]. */
     /**

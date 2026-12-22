@@ -173,12 +173,19 @@ class Vzhled(private val c: Context) {
  * [zmensene] = lístek bude malý: obrázek se načte poloviční (v paměti čtvrtina) a zůstane v téhle zásobě.
  */
 class ListekView(c: Context, val listek: Listek, ikona: Drawable?, internal val podoba: Podoba = Volby(c).podoba, zmensene: HashMap<Int, Bitmap>? = null) : View(c) {
-    private val obrazek: Bitmap? = VyberListku.LISTKY.firstOrNull { (_, id) -> listek.obrazek.isNotEmpty() && resources.getResourceEntryName(id) == listek.obrazek }
+    private val hotovy = VyberListku.LISTKY.firstOrNull { (_, id) -> listek.obrazek.isNotEmpty() && resources.getResourceEntryName(id) == listek.obrazek }
+    private val obrazek: Bitmap? = hotovy
         // Přejmenovaný lístek musí ukázat nové jméno, ne to z obrázku.
         ?.takeIf { it.first == listek.jmeno }?.let { (_, id) ->
             zmensene?.get(id) ?: BitmapFactory.decodeResource(resources, id, BitmapFactory.Options().apply { inScaled = false; if (zmensene != null) inSampleSize = 2 })?.also { zmensene?.put(id, it) }
         }
-    private val ikona = ikona?.mutate()
+    /** Přejmenovaný lístek bez vlastní ikony (Doma, Televize, HDMI) si ji vezme aspoň z hotového obrázku. */
+    private val ikona = ikona?.mutate() ?: hotovy?.takeIf { obrazek == null }?.let { (_, id) ->
+        BitmapFactory.decodeResource(resources, id, BitmapFactory.Options().apply { inScaled = false })?.let { b ->
+            // Obrázky jsou poloviční proti mírám lístku. Výřez je přesně místo, kam [nakresli] ikonu dává.
+            android.graphics.drawable.BitmapDrawable(resources, Bitmap.createBitmap(b, 38, 125, 110, 110)).apply { isFilterBitmap = true }
+        }
+    }
     private val plocha = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { color = Vzhled.KARTA }
     private val cara = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val pismo = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Vzhled.BILA; typeface = Vzhled.pismo(c, true); textAlign = Paint.Align.CENTER }
