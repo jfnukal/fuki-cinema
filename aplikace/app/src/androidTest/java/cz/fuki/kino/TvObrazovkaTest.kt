@@ -56,7 +56,7 @@ class TvObrazovkaTest {
     }
     @After fun uklid() {
         otevrena?.let { a -> i.runOnMainSync { a.finish() } }
-        Tv.zdroj = null; Tv.zdrojChraneny = null; Tv.zdrojProgramu = null; Zaznamy.zdroj = null; Zaznamy.zdrojDne = null; TvObrazovka.hlas = null; Tv.hledacPrimy = null
+        Tv.zdroj = null; Tv.zdrojChraneny = null; Tv.zdrojProgramu = null; Zaznamy.zdroj = null; Zaznamy.nyni = null; Zaznamy.zdrojDne = null; TvObrazovka.hlas = null; Tv.hledacPrimy = null
         TvObrazovka.panelMs = 3_500; TvObrazovka.posunMs = 500; TvObrazovka.odkladMs = 300; TvObrazovka.opravaMs = 60_000
         TvObrazovka.programMs = 60_000; TvObrazovka.tikMs = 10_000; TvObrazovka.programPlatiMs = 5 * 60_000
         Domu.spusteno = 0
@@ -713,6 +713,57 @@ class TvObrazovkaTest {
         klavesa(OK)
         cekej("program: ${den(a)}") { den(a).contains("▶ ${v(-300)} Nejde") }
         cekej("a stanice pod ním zase hraje") { hraje(a, 0) }
+    }
+
+    /** Codex 22. 12.: pořad bez záznamu skončí, zatímco na něm stojí výběr. OK nesmí pustit živě to, co běží po něm. */
+    @Test fun poradSkonciPodVyberem() {
+        var kolikrat = 0; var idec = ""
+        Zaznamy.zdrojDne = { _, _ -> kolikrat++; listOf(porad(idec, "Končící", -30, 40), porad("", "Následující", 10, 60)) }
+        Zaznamy.zdroj = { _, _ -> hrat() }
+        val a = otevri()
+        cekej("živě") { hraje(a, 0) }
+        klavesa(OK); klavesa(DOLU); klavesa(KeyEvent.KEYCODE_DPAD_RIGHT)
+        cekej("běží: ${den(a)}") { den(a).contains("▶ ${v(-30)} Končící (právě běží, OK naladí živě)") }
+        Zaznamy.nyni = { za(11) }
+        val dotazu = ptali.size
+        klavesa(OK)
+        val neni = "ČT2|dnes|▶ ${v(-30)} Končící (skončil, ČT záznam zatím nemá, OK zkusí znovu) ✕|${v(10)} Následující (právě běží, OK naladí živě)"
+        cekej("program zůstal a zeptal se znovu: ${den(a)}") { kolikrat == 2 && den(a) == neni }
+        assertEquals("stanice se nepřepnula", dotazu, ptali.size); assertEquals("CH_4", na { a.ladi })
+        // Obnovení se nepovede: starý program zůstane vidět.
+        Zaznamy.zdrojDne = { _, _ -> kolikrat++; throw UnknownHostException("tajne.priklad.test") }
+        klavesa(OK)
+        cekej("třetí dotaz") { kolikrat == 3 }
+        SystemClock.sleep(400); assertEquals(neni, den(a))
+        // ČT mezitím záznam přidala.
+        idec = "777777"
+        Zaznamy.zdrojDne = { _, _ -> kolikrat++; listOf(porad(idec, "Končící", -30, 40), porad("", "Následující", 10, 60)) }
+        klavesa(OK)
+        cekej("už jde pustit: ${den(a)}") { den(a).contains("▶ ${v(-30)} Končící|") }
+        klavesa(OK)
+        cekej("hraje záznam") { zaznam(a, "777777") }
+    }
+
+    /** Codex 22. 12.: seznam otevřený před půlnocí, záznam puštěný po ní. Zpět musí vést do dne, ze kterého se pustil. */
+    @Test fun pulnocPriOtevrenemSeznamu() {
+        val pulnoc = Zaznamy.poledne(0, System.currentTimeMillis()) + 12 * 3_600_000L
+        val dotazy = Collections.synchronizedList(ArrayList<Int>())
+        Zaznamy.nyni = { pulnoc - 60_000 }
+        Zaznamy.zdrojDne = { _, zpet -> dotazy += zpet; listOf(Zaznamy.Porad("888888", "Večerní film", pulnoc - 3 * 3_600_000L, pulnoc - 3_600_000L), Zaznamy.Porad("999999", "Noční", pulnoc - 1_800_000L, pulnoc - 600_000L)) }
+        Zaznamy.zdroj = { _, _ -> hrat() }
+        val a = otevri()
+        cekej("živě") { hraje(a, 0) }
+        klavesa(OK); klavesa(KeyEvent.KEYCODE_DPAD_RIGHT)
+        cekej("dnes: ${den(a)}") { den(a).startsWith("ČT sport|dnes|") && den(a).contains("▶ 23:30 Noční") }
+        klavesa(NAHORU)
+        Zaznamy.nyni = { pulnoc + 60_000 }
+        klavesa(OK)
+        cekej("hraje") { zaznam(a, "888888") }
+        klavesa(ZPET)
+        cekej("stejný program, teď už včerejší: ${den(a)}") { den(a).startsWith("ČT sport|včera|") && den(a).contains("▶ 21:00 Večerní film") }
+        assertEquals("na jiný den se nikdo neptal", listOf(0), dotazy.toList())
+        klavesa(KeyEvent.KEYCODE_DPAD_RIGHT)
+        cekej("doprava je nový dnešek: ${den(a)}") { den(a).startsWith("ČT sport|dnes|") && dotazy.toList() == listOf(0, 0) }
     }
 
     @Test fun listekTvSePridaJednouAOtevreTelevizi() {

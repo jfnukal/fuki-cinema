@@ -44,17 +44,21 @@ internal object Zaznamy {
     @Volatile internal var zdrojDne: ((Tv.Stanice, Int) -> List<Porad>)? = null
     @Volatile internal var zdroj: ((String, Boolean) -> Tv.Vysilani)? = null
 
+    /** Hodiny programu zpětně a záznamů. Zkoušky si je posouvají, třeba přes konec pořadu nebo přes půlnoc. */
+    @Volatile internal var nyni: (() -> Long)? = null
+    fun ted(): Long = nyni?.invoke() ?: System.currentTimeMillis()
+
     /** Jak ČT stanicím říká v programu. Je to jiné označení než u vysílání, proto se na něj jednou zeptá. */
     @Volatile private var kanaly: Map<String, String> = emptyMap()
 
     private fun dotaz(c: Context, q: String, d: Tv.Dotaz?, nejvys: Int): String =
         String(Kino.sit(c).data(GRAPHQL + java.net.URLEncoder.encode(q, "UTF-8"), cekej = 15_000, nejvys = nejvys, drz = { d?.drz(it) }), Charsets.UTF_8)
 
-    /** Program stanice [zpet] dní zpátky. Ptá se po síti, nevolat z hlavního vlákna. */
-    fun den(c: Context, s: Tv.Stanice, zpet: Int, d: Tv.Dotaz? = null): List<Porad> = zdrojDne?.let { it(s, zpet) } ?: try {
+    /** Program stanice v den, do kterého patří [poledne]. Ptá se po síti, nevolat z hlavního vlákna. */
+    fun den(c: Context, s: Tv.Stanice, poledne: Long, d: Tv.Dotaz? = null): List<Porad> = zdrojDne?.let { it(s, zpet(poledne, ted())) } ?: try {
         if (kanaly.isEmpty()) kanaly = rozborKanalu(dotaz(c, "{ TVProgramChannelsList { channelAsString encoder channelSettings { channelName } } }", d, 200_000))
         val kanal = kanaly[s.id] ?: throw Tv.NejdeException("ČT program stanice ${s.jmeno} zpětně nenabízí")
-        rozborDne(dotaz(c, "{ TVProgramDailyChannelsPlanV2(channels: [${JSONObject.quote(kanal)}], date: \"${datum(zpet)}\") { program { idec title episodeTitle isPlayableNow liveOnly start end } } }", d, 2_000_000))
+        rozborDne(dotaz(c, "{ TVProgramDailyChannelsPlanV2(channels: [${JSONObject.quote(kanal)}], date: \"${datum(poledne)}\") { program { idec title episodeTitle isPlayableNow liveOnly start end } } }", d, 2_000_000))
     } catch (e: JSONException) { throw Tv.NejdeException("ČT poslala program jinak, než aplikace čeká") }
 
     private fun dne(zpet: Int, ted: Long) = Calendar.getInstance().apply { timeInMillis = ted; add(Calendar.DATE, -zpet) }
@@ -62,10 +66,10 @@ internal object Zaznamy {
     /** Poledne toho dne. Drží den i přes půlnoc: „dnes“ se během večerního filmu změní na „včera“. */
     fun poledne(zpet: Int, ted: Long): Long = dne(zpet, ted).apply { set(Calendar.HOUR_OF_DAY, 12); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0) }.timeInMillis
     /** Kolik dní zpátky [poledne] je teď. Zaokrouhluje se, protože den se změnou času nemá 24 hodin. */
-    fun zpet(poledne: Long, ted: Long): Int = Math.round((poledne(0, ted) - poledne) / 86_400_000.0).toInt().coerceIn(0, DNI)
+    fun zpet(poledne: Long, ted: Long): Int = Math.round((poledne(0, ted) - poledne) / 86_400_000.0).toInt().coerceAtLeast(0)
 
     /** Den tak, jak ho chce ČT: měsíc, den, rok. */
-    fun datum(zpet: Int, ted: Long = System.currentTimeMillis()): String = dne(zpet, ted).let { String.format(Locale.ROOT, "%02d.%02d.%04d", it.get(Calendar.MONTH) + 1, it.get(Calendar.DAY_OF_MONTH), it.get(Calendar.YEAR)) }
+    fun datum(kdy: Long): String = dne(0, kdy).let { String.format(Locale.ROOT, "%02d.%02d.%04d", it.get(Calendar.MONTH) + 1, it.get(Calendar.DAY_OF_MONTH), it.get(Calendar.YEAR)) }
 
     fun jmenoDne(zpet: Int, ted: Long): String = when (zpet) {
         0 -> "dnes"

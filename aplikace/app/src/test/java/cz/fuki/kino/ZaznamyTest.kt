@@ -73,11 +73,12 @@ class ZaznamyTest {
 
     @Test fun dnyAJejichJmena() = vPraze {
         val ted = praha(2, 20, 0, 1)
-        assertEquals("01.02.2026", Zaznamy.datum(0, ted)); assertEquals("přes konec roku", "12.31.2025", Zaznamy.datum(2, ted))
+        assertEquals("01.02.2026", Zaznamy.datum(ted)); assertEquals("přes konec roku", "12.31.2025", Zaznamy.datum(Zaznamy.poledne(2, ted)))
         assertEquals(listOf("dnes", "včera", "středa 31. 12."), (0..2).map { Zaznamy.jmenoDne(it, ted) })
         // Večerní film skončil po půlnoci: pořád patří ke dni, ze kterého se pustil.
         val poledne = Zaznamy.poledne(0, praha(21, 22))
         assertEquals(0, Zaznamy.zpet(poledne, praha(21, 23, 59))); assertEquals(1, Zaznamy.zpet(poledne, praha(22, 0, 10)))
+        assertEquals("a ptá se ČT na den, ze kterého se pustil", "12.21.2026", Zaznamy.datum(poledne))
         assertEquals("přes změnu času", 3, Zaznamy.zpet(Zaznamy.poledne(0, praha(24, 12, 0, 10)), praha(27, 12, 0, 10)))
     }
 
