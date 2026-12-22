@@ -56,8 +56,8 @@ class TvObrazovkaTest {
     }
     @After fun uklid() {
         otevrena?.let { a -> i.runOnMainSync { a.finish() } }
-        Tv.zdroj = null; Tv.zdrojChraneny = null; Tv.zdrojProgramu = null; TvObrazovka.hlas = null; Tv.hledacPrimy = null
-        TvObrazovka.panelMs = 3_500; TvObrazovka.odkladMs = 300; TvObrazovka.opravaMs = 60_000
+        Tv.zdroj = null; Tv.zdrojChraneny = null; Tv.zdrojProgramu = null; Zaznamy.zdroj = null; Zaznamy.zdrojDne = null; TvObrazovka.hlas = null; Tv.hledacPrimy = null
+        TvObrazovka.panelMs = 3_500; TvObrazovka.posunMs = 500; TvObrazovka.odkladMs = 300; TvObrazovka.opravaMs = 60_000
         TvObrazovka.programMs = 60_000; TvObrazovka.tikMs = 10_000; TvObrazovka.programPlatiMs = 5 * 60_000
         Domu.spusteno = 0
         cisto()
@@ -618,6 +618,101 @@ class TvObrazovkaTest {
         cekej("ČT2") { hraje(d, "CH_2") }
         klavesa(OK)
         assertEquals("ČT sport|▶ ČT2 (právě hraje)$DALSI", seznam(d))
+    }
+
+    // ---- záznamy ----
+
+    private fun snimek(jmeno: String) {
+        SystemClock.sleep(1_000)
+        val s = File(c.filesDir, "snimky").apply { mkdirs() }
+        try { i.uiAutomation.takeScreenshot()?.let { b -> File(s, "$jmeno.png").outputStream().use { b.compress(android.graphics.Bitmap.CompressFormat.PNG, 90, it) } } } catch (e: java.io.IOException) { /* nevadí */ }
+    }
+    private fun den(a: TvObrazovka) = na { a.vDni }
+    private fun zaznam(a: TvObrazovka, idec: String) = na { a.p?.isPlaying == true && a.hrajeZaznam == idec }
+    private fun porad(idec: String, nazev: String, od: Int, minut: Int) = Zaznamy.Porad(idec, nazev, za(od), za(od + minut))
+
+    @Test fun zaznamyZProgramuDne() {
+        TvObrazovka.panelMs = 60_000; TvObrazovka.posunMs = 200
+        val dotazyDne = Collections.synchronizedList(ArrayList<String>()); val chtene = Collections.synchronizedList(ArrayList<String>())
+        val vcera = -24 * 60
+        Zaznamy.zdrojDne = { s, zpet ->
+            dotazyDne += "${s.id} $zpet"
+            when (zpet) {
+                0 -> listOf(porad("111111", "Dopolední film", -180, 90), porad("", "Bez záznamu", -90, 30), porad("222222", "Zprávy v poledne", -60, 50), porad("333333", "Právě běžící pořad", -10, 60), porad("", "Večer", 50, 60))
+                1 -> (0 until 20).map { porad("${400000 + it}", "Včerejší pořad $it", vcera - 600 + it * 40, 40) }
+                else -> throw UnknownHostException("https://tajne.priklad.test/program")
+            }
+        }
+        Zaznamy.zdroj = { idec, _ -> chtene += idec; hrat() }
+        val a = otevri()
+        cekej("ČT sport hraje živě") { hraje(a, 0) }
+        klavesa(OK); klavesa(DOLU)
+        klavesa(KeyEvent.KEYCODE_DPAD_RIGHT)
+        cekej("program ČT2: ${den(a)}") { den(a) == "ČT2|dnes|${v(-180)} Dopolední film|${v(-90)} Bez záznamu ✕|▶ ${v(-60)} Zprávy v poledne|${v(-10)} Právě běžící pořad (právě běží, OK naladí živě)|${v(50)} Večer ✕" }
+        assertEquals("seznam stanic je schovaný", "", seznam(a)); assertTrue("pod programem hraje dál, co hrálo", hraje(a, 0))
+        snimek("tv-den")
+        klavesa(DOLU); klavesa(DOLU)
+        assertTrue("na pořad, který teprve bude, výběr nejde: ${den(a)}", den(a).contains("▶ ${v(-10)} "))
+        klavesa(NAHORU); klavesa(NAHORU)
+        assertTrue("pořad bez záznamu se přeskočí: ${den(a)}", den(a).contains("▶ ${v(-180)} Dopolední film"))
+        klavesa(OK)
+        cekej("záznam hraje: ${karta(a)}") { zaznam(a, "111111") }
+        assertEquals("", den(a)); assertEquals(listOf("111111"), chtene.toList()); assertEquals("hraje jen jeden", 1, na { a.vzniklo - a.uvolneno })
+        assertTrue("dole je jméno pořadu: ${panel(a)}", panel(a).startsWith("Dopolední film|Záznam  ·  ČT2, dnes v ${v(-180)}"))
+
+        // Pauza, posun a pokračování.
+        klavesa(OK)
+        cekej("stojí: ${panel(a)}") { panel(a).startsWith("Dopolední film|Pozastaveno") && na { a.p?.isPlaying == false } }
+        val kde = na { a.p!!.currentPosition }
+        klavesa(KeyEvent.KEYCODE_DPAD_RIGHT)
+        cekej("skočilo dopředu z $kde na ${na { a.p!!.currentPosition }}") { na { a.p!!.currentPosition } >= 24_000 }
+        snimek("tv-zaznam")
+        klavesa(KeyEvent.KEYCODE_DPAD_LEFT)
+        cekej("a o deset sekund zpátky") { na { a.p!!.currentPosition } in 13_000..17_000 }
+        assertTrue("po posunu pořád stojí", na { !a.p!!.playWhenReady })
+        klavesa(OK)
+        cekej("hraje dál") { zaznam(a, "111111") }
+
+        // Zpět vede do programu na stejný pořad, pod ním běží stanice živě. Pak na stanice a teprve potom pryč.
+        klavesa(ZPET)
+        cekej("program: ${den(a)}") { den(a).contains("▶ ${v(-180)} Dopolední film") }
+        cekej("živě hraje ČT2") { hraje(a, 1) && na { a.hrajeZaznam } == "" }
+        assertEquals("den se podruhé nestahuje", listOf("CH_2 0"), dotazyDne.toList())
+        klavesa(KeyEvent.KEYCODE_DPAD_RIGHT)
+        assertTrue("za dneškem už nic není", den(a).startsWith("ČT2|dnes|"))
+        klavesa(KeyEvent.KEYCODE_DPAD_LEFT)
+        cekej("včera: ${den(a)}") { den(a).startsWith("ČT2|včera|") && den(a).split("|").size == 13 && den(a).contains("▶ ") }
+        snimek("tv-vcera")
+        klavesa(KeyEvent.KEYCODE_DPAD_LEFT)
+        cekej("předevčírem se nenačetlo a adresa v tom není: ${den(a)}") { den(a).endsWith("|Projektor je bez internetu nebo server neodpovídá") }
+        klavesa(ZPET)
+        assertEquals("ČT sport|▶ ČT2 (právě hraje)$DALSI", seznam(a))
+        klavesa(ZPET); assertEquals("", seznam(a)); assertFalse(a.isFinishing)
+    }
+
+    /** Rozkoukaný pořad pokračuje, kde se skončilo. Dokoukaný vrátí do programu. Co ČT nepustí, řekne proč. */
+    @Test fun rozkoukanyDokoukanyANedostupnyZaznam() {
+        TvObrazovka.panelMs = 60_000
+        // Místo ve videu z živého vysílání se nesmí zapsat k pořadu, který se z něj teprve pouští.
+        Volby(c).tvRozkoukane = Zaznamy.text(listOf(Zaznamy.Misto("111111", 20_000, 30_000)))
+        Zaznamy.zdrojDne = { _, _ -> listOf(porad("555555", "Nejde", -300, 60), porad("111111", "Rozkoukaný", -180, 90)) }
+        Zaznamy.zdroj = { idec, _ -> if (idec == "555555") throw Tv.NejdeException("ČT píše: Pořad už není k dispozici") else hrat() }
+        val a = otevri()
+        cekej("živě") { hraje(a, 0) }
+        klavesa(OK); klavesa(KeyEvent.KEYCODE_DPAD_RIGHT)
+        cekej("rozkoukaný je označený: ${den(a)}") { den(a).endsWith("▶ ${v(-180)} Rozkoukaný (rozkoukané, 0 z 0 min)") }
+        klavesa(OK)
+        cekej("hraje") { zaznam(a, "111111") }
+        assertTrue("pokračuje, kde skončil: ${na { a.p!!.currentPosition }}", na { a.p!!.currentPosition } >= 19_000)
+        cekej("po konci je zpátky program: ${den(a)}") { den(a).contains("▶ ${v(-180)} Rozkoukaný") && na { a.hrajeZaznam } == "" }
+        assertFalse("dokoukaný už rozkoukaný není: ${den(a)}", den(a).contains("rozkoukané"))
+        klavesa(NAHORU); klavesa(OK)
+        cekej("proč nejde: ${karta(a)}") { karta(a) == "Nejde|ČT píše: Pořad už není k dispozici|▶ Zkusit znovu" }
+        klavesa(DOLU)
+        assertTrue(karta(a).endsWith("▶ Zpátky na program"))
+        klavesa(OK)
+        cekej("program: ${den(a)}") { den(a).contains("▶ ${v(-300)} Nejde") }
+        cekej("a stanice pod ním zase hraje") { hraje(a, 0) }
     }
 
     @Test fun listekTvSePridaJednouAOtevreTelevizi() {

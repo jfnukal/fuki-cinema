@@ -228,6 +228,11 @@ class Volby(c: Context) {
         get() = p.getBoolean("titulky", false)
         set(v) = p.edit().putBoolean("titulky", v).apply()
 
+    /** Kde Fuki skončil u pořadů ČT ze záznamu, nejnovější první. Viz [Zaznamy.zapamatuj]. */
+    var tvRozkoukane: String
+        get() = p.getString("tvRozkoukane", "[]").orEmpty()
+        set(v) = p.edit().putString("tvRozkoukane", v).apply()
+
     /** Označení stanice, která v TV hrála naposledy. Prázdné = ještě žádná. */
     var tvStanice: String
         get() = p.getString("tvStanice", "").orEmpty()

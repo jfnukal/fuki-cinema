@@ -1,4 +1,10 @@
 [
+  {"cislo": 11, "kdy": "22. 12. 2026", "co": [
+    "Televize umí ČT ze záznamu: v seznamu stanic dej šipku doprava a uvidíš, co na stanici už běželo.",
+    "Šipkami do stran měníš den, až 14 dní zpátky. OK pořad pustí.",
+    "V záznamu OK pozastaví, šipky do stran posouvají a Zpět vrátí do programu.",
+    "Rozkoukaný pořad příště pokračuje, kde jsi skončil. Šedé pořady ČT v archivu nemá."
+  ]},
   {"cislo": 10, "kdy": "22. 12. 2026", "co": [
     "Lístek Doma má svoji ikonu, a nezmizí ani po přejmenování lístku.",
     "Seznam aplikací si uspořádáš: které jsou první, v jakém pořadí a které vidět nechceš.",
