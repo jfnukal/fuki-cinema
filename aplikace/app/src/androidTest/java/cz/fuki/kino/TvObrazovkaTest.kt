@@ -283,7 +283,7 @@ class TvObrazovkaTest {
 
     // ---- program ----
 
-    private val ted = System.currentTimeMillis()
+    private var ted = System.currentTimeMillis()
     private fun za(minut: Int) = ted + minut * 60_000L
     private fun v(minut: Int) = java.text.SimpleDateFormat("H:mm", java.util.Locale.ROOT).format(java.util.Date(za(minut)))
     private val SPORT = Tv.STANICE[0]
@@ -629,9 +629,12 @@ class TvObrazovkaTest {
     }
     private fun den(a: TvObrazovka) = na { a.vDni }
     private fun zaznam(a: TvObrazovka, idec: String) = na { a.p?.isPlaying == true && a.hrajeZaznam == idec }
+    /** Zkoušky programu zpětně běží vždycky v poledne. Podle skutečných hodin by se kolem půlnoci z „dnes“ stalo „včera“. */
+    private fun vPoledne() { ted = Zaznamy.poledne(0, System.currentTimeMillis()); Zaznamy.nyni = { ted } }
     private fun porad(idec: String, nazev: String, od: Int, minut: Int) = Zaznamy.Porad(idec, nazev, za(od), za(od + minut))
 
     @Test fun zaznamyZProgramuDne() {
+        vPoledne()
         TvObrazovka.panelMs = 60_000; TvObrazovka.posunMs = 200
         val dotazyDne = Collections.synchronizedList(ArrayList<String>()); val chtene = Collections.synchronizedList(ArrayList<String>())
         val vcera = -24 * 60
@@ -692,6 +695,7 @@ class TvObrazovkaTest {
 
     /** Rozkoukaný pořad pokračuje, kde se skončilo. Dokoukaný vrátí do programu. Co ČT nepustí, řekne proč. */
     @Test fun rozkoukanyDokoukanyANedostupnyZaznam() {
+        vPoledne()
         TvObrazovka.panelMs = 60_000
         // Místo ve videu z živého vysílání se nesmí zapsat k pořadu, který se z něj teprve pouští.
         Volby(c).tvRozkoukane = Zaznamy.text(listOf(Zaznamy.Misto("111111", 20_000, 30_000)))
@@ -717,6 +721,7 @@ class TvObrazovkaTest {
 
     /** Codex 22. 12.: pořad bez záznamu skončí, zatímco na něm stojí výběr. OK nesmí pustit živě to, co běží po něm. */
     @Test fun poradSkonciPodVyberem() {
+        vPoledne()
         var kolikrat = 0; var idec = ""
         Zaznamy.zdrojDne = { _, _ -> kolikrat++; listOf(porad(idec, "Končící", -30, 40), porad("", "Následující", 10, 60)) }
         Zaznamy.zdroj = { _, _ -> hrat() }
