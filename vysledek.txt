@@ -1,0 +1,8 @@
+
+cz.fuki.kino.TvObrazovkaTest:...................
+
+Time: 139.646
+
+OK (19 tests)
+
+

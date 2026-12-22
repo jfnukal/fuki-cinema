@@ -1,0 +1,47 @@
+-rw-rw-rw- root     root      2562573 2026-12-22 13:20 Dest.mp4
+-rw-rw-rw- root     root        10324 2026-12-22 13:19 Kinosal.mp4
+-rw-rw-rw- root     root      1662117 2026-12-22 13:19 More.mp4
+-rw-rw-rw- root     root        13402 2026-12-22 13:20 Tunel.mp4
+-rw-rw-rw- root     root         8374 2026-12-22 13:20 Vesmir.mp4
+-rw-rw-rw- root     root        16918 2026-12-22 13:20 Zima.mp4
+files/videa: No such file or directory
+I/ACodec  ( 2701): codec does not support config priority (err -2147483648)
+W/FukiKino( 2701): přehrávač vysílání: ExoPlayerImplInternal ERROR_CODE_IO_FILE_NOT_FOUND < FileDataSourceException < FileNotFoundException < ErrnoException
+I/OMXClient( 2701): Using client-side OMX mux.
+I/MediaCodec( 2701): [OMX.google.h264.decoder] setting surface generation to 2765882
+W/OMXNodeInstance( 1265): [97:google.h264.decoder] component does not support metadata mode; using fallback
+E/ACodec  ( 2701): [OMX.google.h264.decoder] storeMetaDataInBuffers failed w/ err -1010
+E/OMXNodeInstance( 1265): setConfig(97:google.h264.decoder, ConfigPriority(0x6f800002)) ERROR: Undefined(0x80001001)
+I/ACodec  ( 2701): codec does not support config priority (err -2147483648)
+I/OMXClient( 2701): Using client-side OMX mux.
+E/OMXNodeInstance( 1265): setConfig(98:google.aac.decoder, ConfigPriority(0x6f800002)) ERROR: Undefined(0x80001001)
+I/ACodec  ( 2701): codec does not support config priority (err -2147483648)
+W/FukiKino( 2701): přehrávač vysílání: FrameworkMediaDrm 
+I/OMXClient( 2701): Using client-side OMX mux.
+I/MediaCodec( 2701): [OMX.google.h264.decoder] setting surface generation to 2765883
+W/OMXNodeInstance( 1265): [99:google.h264.decoder] component does not support metadata mode; using fallback
+E/ACodec  ( 2701): [OMX.google.h264.decoder] storeMetaDataInBuffers failed w/ err -1010
+E/OMXNodeInstance( 1265): setConfig(99:google.h264.decoder, ConfigPriority(0x6f800002)) ERROR: Undefined(0x80001001)
+I/ACodec  ( 2701): codec does not support config priority (err -2147483648)
+I/OMXClient( 2701): Using client-side OMX mux.
+E/OMXNodeInstance( 1265): setConfig(9a:google.aac.decoder, ConfigPriority(0x6f800002)) ERROR: Undefined(0x80001001)
+I/ACodec  ( 2701): codec does not support config priority (err -2147483648)
+W/FukiKino( 2701): přehrávač vysílání: FrameworkMediaDrm 
+I/OMXClient( 2701): Using client-side OMX mux.
+I/MediaCodec( 2701): [OMX.google.h264.decoder] setting surface generation to 2765884
+W/OMXNodeInstance( 1265): [9b:google.h264.decoder] component does not support metadata mode; using fallback
+E/ACodec  ( 2701): [OMX.google.h264.decoder] storeMetaDataInBuffers failed w/ err -1010
+E/OMXNodeInstance( 1265): setConfig(9b:google.h264.decoder, ConfigPriority(0x6f800002)) ERROR: Undefined(0x80001001)
+I/ACodec  ( 2701): codec does not support config priority (err -2147483648)
+I/OMXClient( 2701): Using client-side OMX mux.
+E/OMXNodeInstance( 1265): setConfig(9c:google.aac.decoder, ConfigPriority(0x6f800002)) ERROR: Undefined(0x80001001)
+I/ACodec  ( 2701): codec does not support config priority (err -2147483648)
+I/OMXClient( 2701): Using client-side OMX mux.
+I/MediaCodec( 2701): [OMX.google.h264.decoder] setting surface generation to 2765885
+W/OMXNodeInstance( 1265): [9d:google.h264.decoder] component does not support metadata mode; using fallback
+E/ACodec  ( 2701): [OMX.google.h264.decoder] storeMetaDataInBuffers failed w/ err -1010
+E/OMXNodeInstance( 1265): setConfig(9d:google.h264.decoder, ConfigPriority(0x6f800002)) ERROR: Undefined(0x80001001)
+I/ACodec  ( 2701): codec does not support config priority (err -2147483648)
+I/OMXClient( 2701): Using client-side OMX mux.
+E/OMXNodeInstance( 1265): setConfig(9e:google.aac.decoder, ConfigPriority(0x6f800002)) ERROR: Undefined(0x80001001)
+I/ACodec  ( 2701): codec does not support config priority (err -2147483648)
