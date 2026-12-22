@@ -127,7 +127,7 @@ object Doma {
         }
     }
 
-    val LISTEK = Listek("doma", "", "Doma")
+    val LISTEK = Listek("doma", "", "Doma", "doma")
 }
 
 /**

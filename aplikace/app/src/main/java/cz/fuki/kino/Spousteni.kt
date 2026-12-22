@@ -47,14 +47,17 @@ object Spousteni {
     /** Kam v nastavení vede podržené OK na lístku a kolikátý lístek to byl. Čte to [Obrazovka]. */
     const val KAM = "kam"
     const val KTERY = "ktery"
+    /** Označení aplikace, na které v seznamu Aplikace člověk podržel OK. */
+    const val BALICEK = "balicek"
 
     /**
      * Podržené OK na lístku na ploše otevře nastavení právě toho lístku, ale jen kde je co nastavit (Fuki 20. 12.):
-     * lístek pro HDMI má vstup, Televize svoje stanice, Plex řady filmů. Null = nic takového, podržení je obyčejné OK.
+     * lístek pro HDMI má vstup, Televize svoje stanice, Plex řady filmů, Aplikace výběr, co v ní bude. Null = nic takového, podržení je obyčejné OK.
      */
     fun poPodrzeni(l: Listek): String? = when {
         l.druh == "hdmi" -> "listek"
         l.druh == "tv" -> "tv"
+        l.druh == "vse" -> "aplikace"
         l.druh == "app" && l.cil == PLEX -> "plex"
         else -> null
     }

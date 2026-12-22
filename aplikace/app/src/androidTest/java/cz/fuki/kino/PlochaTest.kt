@@ -913,6 +913,81 @@ class PlochaTest {
         klavesa(ZPET); SystemClock.sleep(500); assertTrue("Zpět z první stránky zavře", o.isFinishing || o.isDestroyed)
     }
 
+    /** Fuki 22. 12.: „Aplikace bych si rád zvolil, které chci vidět primárně, které vůbec.“ */
+    @Test fun aplikaceHlavniASkryte() {
+        val v = Volby(c); v.aplikaceHlavni = emptyList(); v.aplikaceSkryte = emptySet()
+        val vse = Spousteni.aplikace(c)
+        assertTrue("na zkoušku je potřeba víc aplikací: ${vse.map { it.jmeno }}", vse.size >= 4)
+        val (a, b) = vse; val posledni = vse.last()
+        val nastaveni = i.addMonitor(Obrazovka::class.java.name, null, false)
+        i.setInTouchMode(false)
+        fun podrz() {
+            val t = SystemClock.uptimeMillis()
+            i.sendKeySync(KeyEvent(t, t, KeyEvent.ACTION_DOWN, OK, 0))
+            SystemClock.sleep(android.view.ViewConfiguration.getLongPressTimeout() + 500L)
+            i.sendKeySync(KeyEvent(t, SystemClock.uptimeMillis(), KeyEvent.ACTION_UP, OK, 0)); i.waitForIdleSync()
+        }
+        try {
+            val s = spust(VsechnyAplikace::class.java)
+            fun videt() = na { listkyV(s.window.decorView) }.map { it.listek.cil }
+            fun napsano(o: android.app.Activity) = na { texty(o.window.decorView) }
+            assertEquals("bez výběru je seznam jako dřív", vse.map { it.balicek }, videt())
+            assertFalse("Ostatní" in napsano(s)); assertEquals(a.jmeno, vyber(s))
+
+            podrz()
+            val o = nastaveni.waitForActivityWithTimeout(8_000) ?: throw AssertionError("podržené OK nastavení neotevřelo")
+            i.waitForIdleSync(); SystemClock.sleep(500)
+            assertEquals("Ukázat: mezi ostatními", vyber(o)); assertTrue(a.jmeno in napsano(o))
+            klavesa(OK); assertEquals("první OK nic neschová, dá ji dopředu", "Ukázat: mezi hlavními", vyber(o)); assertEquals(listOf(a.balicek), v.aplikaceHlavni)
+            assertTrue("přibylo pořadí: ${napsano(o)}", napsano(o).any { it == "Pořadí mezi hlavními" })
+            klavesa(OK); assertEquals("Ukázat: nikde, je skrytá", vyber(o)); assertEquals(setOf(a.balicek), v.aplikaceSkryte); assertEquals(emptyList<String>(), v.aplikaceHlavni)
+            klavesa(ZPET); cekej("zpátky v seznamu") { na { s.hasWindowFocus() } }; i.waitForIdleSync()
+            assertEquals("skrytá zmizela", vse.drop(1).map { it.balicek }, videt())
+            assertEquals("ovladač zůstal na stejném místě", b.jmeno, vyber(s))
+            assertTrue("${napsano(s)}", napsano(s).any { it.endsWith("skryté 1") })
+            na { s.finish() }
+
+            // Hlavní nahoře v ručním pořadí, z nastavení jde pořadí měnit.
+            v.aplikaceHlavni = listOf(b.balicek, posledni.balicek)
+            val n = spust(Obrazovka::class.java)
+            naRadek(n, "Plocha"); klavesa(OK); naRadek(n, "Seznam aplikací: 2 hlavní, 1 skrytá"); klavesa(OK)
+            assertEquals("${a.jmeno}: nikde, je skrytá", vyber(n))
+            klavesa(DOLU); assertEquals("${b.jmeno}: mezi hlavními", vyber(n)); klavesa(OK)
+            naRadek(n, "Pořadí mezi hlavními: 1. z 2"); klavesa(VPRAVO); assertEquals("Pořadí mezi hlavními: 2. z 2", vyber(n))
+            klavesa(VPRAVO); assertTrue("${napsano(n)}", napsano(n).any { it.endsWith("už je poslední z hlavních") })
+            snimek("73-aplikace-nastaveni")
+            na { n.finish() }
+            val h = spust(VsechnyAplikace::class.java)
+            assertEquals(listOf(posledni.balicek, b.balicek), na { listkyV(h.window.decorView) }.take(2).map { it.listek.cil })
+            assertEquals("a nic nechybí ani není dvakrát", vse.drop(1).map { it.balicek }.toSet(), na { listkyV(h.window.decorView) }.map { it.listek.cil }.let { assertEquals(it.size, it.toSet().size); it.toSet() })
+            assertTrue("Ostatní" in napsano(h)); assertEquals(posledni.jmeno, vyber(h))
+            klavesa(DOLU); assertFalse("ovladač přejde k ostatním: ${vyber(h)}", vyber(h) in listOf(posledni.jmeno, b.jmeno))
+            snimek("74-aplikace-hlavni")
+            na { h.finish() }
+
+            // Všechno skryté: obrazovka nespadne a řekne, kde to vrátit.
+            v.aplikaceHlavni = emptyList(); v.aplikaceSkryte = vse.map { it.balicek }.toSet()
+            val nic = spust(VsechnyAplikace::class.java)
+            assertTrue("${napsano(nic)}", napsano(nic).any { it.startsWith("Všechny aplikace jsou skryté") })
+            na { nic.finish() }
+        } finally { v.aplikaceHlavni = emptyList(); v.aplikaceSkryte = emptySet(); i.removeMonitor(nastaveni) }
+    }
+
+    /** Fuki 22. 12.: „chybí jakákoliv ikonka u Doma“. Ikonu má i přejmenovaný lístek, který jinak ztrácel celý obrázek. */
+    @Test fun listekDomaMaIkonu() {
+        fun oranzove(l: Listek, ikona: android.graphics.drawable.Drawable? = null) = na {
+            val b = Bitmap.createBitmap(1280, 720, Bitmap.Config.ARGB_8888)
+            ListekView(c, l, ikona).apply { layout(0, 0, 1280, 720) }.draw(android.graphics.Canvas(b))
+            val px = IntArray(220 * 220).also { b.getPixels(it, 0, 220, 76, 250, 220, 220) }
+            px.count { android.graphics.Color.red(it) > 200 && android.graphics.Color.blue(it) < 130 }
+        }
+        for (l in listOf(Doma.LISTEK, Doma.LISTEK.copy(jmeno = "Panel"), Tv.LISTEK.copy(jmeno = "Telka"), Listek("hdmi", "2", "Přehrávač", "hdmi2")))
+            assertTrue("${l.jmeno}: ${oranzove(l)}", oranzove(l) > 1_500)
+        assertEquals("bez obrázku ikona není", 0, oranzove(Listek("doma", "", "Doma", "")))
+        // Přejmenovaná aplikace má dál svoji vlastní ikonu, ne tu z obrázku.
+        assertEquals(0, oranzove(Listek("app", "cz.x", "Kina", "plex"), android.graphics.drawable.ColorDrawable(android.graphics.Color.BLUE)))
+    }
+
     /**
      * Fuki 20. 12. (issue #49): podržené OK na lístku na ploše otevře nastavení právě toho lístku, ale jen kde je co
      * nastavit. Xbox nenašel, kde se mu mění vstup HDMI. Zpět odtud vede rovnou na plochu, ne přes celé nastavení.
@@ -958,14 +1033,26 @@ class PlochaTest {
             assertEquals("1", na { listkyV(p.window.decorView).first { it.listek.jmeno == "Xbox" }.listek.cil })
             assertEquals("krátké OK se tím nespustilo", 0, vsechny.hits)
 
-            // Lístek, kde není co nastavit: podržení je obyčejné OK.
+            // Aplikace: výběr, co v nich bude (Fuki 22. 12.). Do té doby bylo podržení obyčejné OK.
             klavesa(VLEVO)
             cekej("Aplikace: ${vybrane(p)}") { vybrane(p) == "Aplikace" }
             podrz()
-            val a = vsechny.waitForActivityWithTimeout(8_000) ?: throw AssertionError("podržené OK na Aplikacích nic neotevřelo")
-            assertEquals("nastavení se podruhé neotevřelo", 1, nastaveni.hits)
-            na { a.finish() }
+            cekej("nastavení se otevřelo podruhé") { nastaveni.hits == 2 }
+            assertEquals("seznam aplikací se tím neotevřel", 0, vsechny.hits)
+            val s = nastaveni.lastActivity; i.waitForIdleSync()
+            cekej("je na seznamu aplikací") { na { texty(s.window.decorView) }.any { it == "Seznam aplikací" } }
+            klavesa(ZPET); cekej("Zpět vede rovnou na plochu") { s.isFinishing || s.isDestroyed }
+            na { p.finish() }
 
+            // Lístek, kde není co nastavit: podržení je obyčejné OK. U Nastavení to otevře jeho hlavní stránku.
+            v.listky = listOf(Listek("nastaveni", "", "Nastavení", "nastaveni"), xbox)
+            val p2 = otevri()
+            cekej("Nastavení: ${vybrane(p2)}") { vybrane(p2) == "Nastavení" }
+            podrz()
+            cekej("obyčejné OK") { nastaveni.hits == 3 }
+            val h = nastaveni.lastActivity; i.waitForIdleSync()
+            cekej("hlavní stránka: ${vyber(h)}") { vyber(h) == "Otevřít plochu Kino" }
+            na { h.finish(); p2.finish() }
         } finally { i.removeMonitor(nastaveni); i.removeMonitor(vsechny) }
     }
 
