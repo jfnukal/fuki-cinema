@@ -38,6 +38,8 @@ import java.util.Locale
  * - Šipky nahoru a dolů přepínají stanice. Stanici, která teď nevysílá, přeskočí.
  * - OK vysune vlevo seznam stanic přes obraz, vysílání pod ním běží dál. OK v seznamu přepne, Zpět ho schová.
  * - Zpět při sledování vrátí na plochu.
+ * - Šipka doprava v seznamu stanic ukáže, co na stanici už běželo ([Zaznamy]). Šipky do stran tam mění den, OK pustí
+ *   pořad z archivu ČT. V záznamu OK pozastaví, šipky do stran posouvají a Zpět vrátí do programu, odkud se přišlo.
  * - Jméno stanice se dole ukáže jen na chvíli po naladění. Při zápase na plátně nic nezůstává.
  *
  * Hraje vždycky jen jeden přehrávač a běží nejvýš jeden dotaz na ČT. Při přepnutí platí jen poslední volba.
@@ -72,6 +74,14 @@ class TvObrazovka : Activity() {
         private const val VEDLEJSI = 0xFFC7BDA8.toInt()
         private const val POPISEK = 0xFF7D8794.toInt()
         private val MOZNOSTI = listOf("Zkusit znovu", "Jiná stanice")
+        private const val NIC = "V tomhle dni tu není nic, co by šlo pustit"
+        private const val ZPATKY = "Zpátky na program"
+        private const val NAPOVEDA_STANIC = "OK přepnout      ► co už běželo      Zpět schovat"
+        private const val NAPOVEDA_DNE = "OK pustit      ◄ ► jiný den      Zpět na stanice"
+        /** Kolik pořadů jednoho dne se vejde na plátno. */
+        private const val RADKU_DNE = 11
+        /** Po posledním stisku šipky se chvíli čeká, ať se při držení neposouvá na každý mezikrok. */
+        internal var posunMs = 500L
     }
 
     private val hodiny = Handler(Looper.getMainLooper())
@@ -85,6 +95,7 @@ class TvObrazovka : Activity() {
     private lateinit var drahaPrubehu: View
     private lateinit var cas: TextView
     private lateinit var seznam: View
+    private lateinit var napoveda: TextView
     private lateinit var radkySeznamu: LinearLayout
     private lateinit var posuv: android.widget.ScrollView
     private lateinit var karta: View
@@ -149,6 +160,26 @@ class TvObrazovka : Activity() {
     /** Označení stanice vybrané v seznamu. */
     private var vybrana = ""
     private var volba = 0
+    /**
+     * Program jednoho dne jedné stanice. [porady] null = ještě se načítá. Den drží [poledne], ne „kolik dní zpátky“:
+     * seznam otevřený přes půlnoc by jinak patřil najednou jinému datu. [chci] = začátek pořadu, na kterém má stát výběr.
+     */
+    private class Den(val s: Tv.Stanice, val poledne: Long, var chci: Long) { val zpet get() = Zaznamy.zpet(poledne, Zaznamy.ted()); var porady: List<Zaznamy.Porad>? = null; var chyba = ""; var vybrany = -1 }
+    /** Místo seznamu stanic je otevřený program zpětně. */
+    private var den: Den? = null
+    private var dotazDne: Tv.Dotaz? = null
+    /** Už načtené dny: kdy a co. Dnešek stárne rychle, starší dny skoro ne. */
+    private val dny = HashMap<String, Pair<Long, List<Zaznamy.Porad>>>()
+    private val nacteniDne = Runnable { nactiDen() }
+
+    /** Pořad z archivu, který hraje místo živé stanice. [odkud] = kde začít nebo kde se skončilo. */
+    private class Zaznam(val porad: Zaznamy.Porad, val poledne: Long, var odkud: Long) { val zpet get() = Zaznamy.zpet(poledne, Zaznamy.ted()) }
+    private var zaznam: Zaznam? = null
+    /** Kam se šipkami dojelo, než se tam přehrávač opravdu přesune. */
+    private var posunNa: Long? = null
+    private val posun = Runnable { posunNa?.let { p?.seekTo(it) }; posunNa = null; pripomen() }
+    private val vterina = Runnable { kresli() }
+
     /** Co je v seznamu nakreslené, ať se nepřekresluje zbytečně. */
     private var nakresleno = ""
 
@@ -161,10 +192,13 @@ class TvObrazovka : Activity() {
     /** Druhý řádek pruhu: co bude potom, nebo proč je na stanici jen cedule. */
     internal val potomNaPanelu get() = if (panel.visibility == View.VISIBLE && potom.visibility == View.VISIBLE) potom.text.toString() else ""
     internal val prubehNaPanelu get() = if (panel.visibility == View.VISIBLE && drahaPrubehu.visibility == View.VISIBLE) prubeh.scaleX else -1f
-    internal val vSeznamu get() = if (seznam.visibility == View.VISIBLE) polozky().joinToString("|") { (if (it.vybrana) "▶ " else "") + it.nadpis + (if (it.stav.isEmpty()) "" else " (${it.stav})") } else ""
+    /** Otevřený program zpětně: stanice, den a pořady, které jsou vidět. V závorce, proč nejde pustit, nebo co o něm stojí. */
+    internal val vDni get() = den?.takeIf { seznam.visibility == View.VISIBLE }?.let { d -> "${d.s.jmeno}|${Zaznamy.jmenoDne(d.zpet, Zaznamy.ted())}|" + (d.porady?.let { if (it.isEmpty() || d.vybrany < 0) NIC else radkyDne(d).joinToString("|") { x -> (if (x.vybrana) "▶ " else "") + "${x.stav} ${x.nadpis}" + (if (x.prvni.isEmpty()) "" else " (${x.prvni})") + (if (x.tlumena) " ✕" else "") } } ?: d.chyba.ifEmpty { "načítá se" }) } ?: ""
+    internal val hrajeZaznam get() = zaznam?.porad?.idec.orEmpty()
+    internal val vSeznamu get() = if (seznam.visibility == View.VISIBLE && den == null) polozky().joinToString("|") { (if (it.vybrana) "▶ " else "") + it.nadpis + (if (it.stav.isEmpty()) "" else " (${it.stav})") } else ""
     /** Totéž i s programem, jeden řádek na stanici. */
     internal val programVSeznamu get() = if (seznam.visibility == View.VISIBLE) polozky().joinToString("\n") { listOf(it.oddil, it.nadpis, it.prvni, it.druhy).joinToString(" / ") } else ""
-    internal val naKarte get() = if (karta.visibility == View.VISIBLE) "${kartaJmeno.text}|${duvod.text}|▶ ${MOZNOSTI[volba]}" else ""
+    internal val naKarte get() = if (karta.visibility == View.VISIBLE) "${kartaJmeno.text}|${duvod.text}|▶ ${moznosti[volba].text}" else ""
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
@@ -179,7 +213,7 @@ class TvObrazovka : Activity() {
         platno = SurfaceView(this)
 
         // Pruh dole: jméno stanice a hodiny. Po naladění sám zmizí.
-        jmeno = v.text(64, SVETLA, true)
+        jmeno = v.text(64, SVETLA, true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
         podJmenem = v.text(32, VEDLEJSI).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
         potom = v.text(26, POPISEK).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
         prubeh = View(this).apply { setBackgroundColor(Vzhled.JANTAR); pivotX = 0f }
@@ -207,7 +241,8 @@ class TvObrazovka : Activity() {
             setBackgroundColor(0xEB090C11.toInt())
             setPadding(v.px(60), v.px(50), v.px(60), v.px(40))
             addView(posuv, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
-            addView(v.text(24, POPISEK, co = "OK přepnout      Zpět schovat"), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = v.px(20) })
+            napoveda = v.text(24, POPISEK, co = NAPOVEDA_STANIC)
+            addView(napoveda, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = v.px(20) })
             visibility = View.GONE
         }
 
@@ -239,17 +274,19 @@ class TvObrazovka : Activity() {
      * než tahle obrazovka úplně zmizí. Kdyby se čekalo až na zmizení, potkaly by se na chvíli dva přehrávače.
      */
     override fun onResume() {
-        super.onResume(); videt = true; relace++; seznamOtevreny = false
+        super.onResume(); videt = true; relace++; seznamOtevreny = false; den = null
         // Fuki mohl mezitím aplikaci prima+ nainstalovat, nebo se z ní právě vrátil.
         prima = if (navic.isEmpty()) null else Tv.primaAplikace(this); primaNejde = ""
         ochrana = Volby(this).tvChranene; ochranaNikdy = null
-        pust(naladena, hned = true); tik.run()
+        // Po návratu z plochy záznam pokračuje, kde skončil.
+        if (zaznam != null) zacni(hned = true) else pust(naladena, hned = true)
+        tik.run()
     }
 
     /** I tlačítko Domů: po odchodu nesmí hrát zvuk, nic se stahovat ani zůstat viset dotaz na ČT. */
     override fun onPause() {
         videt = false; cislo++; ceka = false; relace++
-        dotaz?.zrus()
+        dotaz?.zrus(); dotazDne?.zrus(); dotazDne = null
         hodiny.removeCallbacksAndMessages(null)
         zavri()
         super.onPause()
@@ -260,8 +297,23 @@ class TvObrazovka : Activity() {
         val krok = when (k) { KeyEvent.KEYCODE_DPAD_UP -> -1; KeyEvent.KEYCODE_DPAD_DOWN -> 1; else -> 0 }
         // Přidržené OK je pořád jeden stisk. Jinak by seznam otevřel a hned v něm něco potvrdil. Šipky se opakují dál.
         if (ok && e.repeatCount > 0) return true
+        val strana = when (k) { KeyEvent.KEYCODE_DPAD_LEFT -> -1; KeyEvent.KEYCODE_DPAD_RIGHT -> 1; else -> 0 }
+        val d = den
         when {
+            seznamOtevreny && d != null -> when {
+                krok != 0 -> { d.porady?.let { d.vybrany = Zaznamy.dalsi(it, d.vybrany, krok, Zaznamy.ted()) }; kresli() }
+                // Doleva do minulosti, doprava k dnešku.
+                strana != 0 -> (d.zpet - strana).let { if (it in 0..Zaznamy.DNI) otevriDen(d.s, Zaznamy.poledne(it, Zaznamy.ted()), odklad = odkladMs) }
+                ok -> d.porady?.getOrNull(d.vybrany)?.let { x -> when (Zaznamy.stav(x, Zaznamy.ted())) {
+                    Zaznamy.Stav.ARCHIV -> pustZaznam(d.s, x, d.poledne)
+                    Zaznamy.Stav.BEZI -> { den = null; seznamOtevreny = false; if (d.s.id != naladena.id || nejde != null) pust(d.s, hned = true) else pripomen() }
+                    // Pořad skončil, zatímco na něm stál výběr. Živě už běží jiný, takže se jen zeptá ČT, jestli už má záznam.
+                    Zaznamy.Stav.NENI, Zaznamy.Stav.BUDE -> { d.chci = x.od; if (dotazDne == null) nactiDen() }
+                } } ?: if (d.chyba.isNotEmpty()) otevriDen(d.s, d.poledne) else Unit
+                else -> return super.onKeyDown(k, e)
+            }
             seznamOtevreny -> when {
+                strana > 0 -> stanice.firstOrNull { it.id == vybrana }?.takeIf { s -> Tv.VSECHNY.any { it.id == s.id } }?.let { otevriDen(it, Zaznamy.poledne(0, Zaznamy.ted())) } ?: Unit
                 krok != 0 -> { vybrana = Tv.vedle(stanice, vybrana, krok).id; kresli() }
                 // OK na stanici, která už hraje, seznam jen schová. Vysílání se kvůli tomu nepřerušuje.
                 ok -> { val s = stanice.firstOrNull { it.id == vybrana } ?: naladena
@@ -270,7 +322,13 @@ class TvObrazovka : Activity() {
             }
             nejde != null -> when {
                 krok != 0 -> { volba = (volba + krok + MOZNOSTI.size) % MOZNOSTI.size; kresli() }
-                ok -> if (volba == 0) pust(naladena, hned = true) else otevriSeznam()
+                ok -> if (volba == 0) zacni(hned = true) else if (zaznam != null) konecZaznamu() else otevriSeznam()
+                else -> return super.onKeyDown(k, e)
+            }
+            zaznam != null -> when {
+                ok || k == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { p?.let { it.playWhenReady = !it.playWhenReady }; pripomen() }
+                strana != 0 -> posun(strana > 0, e.repeatCount)
+                krok != 0 -> pripomen()
                 else -> return super.onKeyDown(k, e)
             }
             // Při sledování se přeskakují stanice, které teď nevysílají. Když není kam přepnout, vysílání se nepřerušuje.
@@ -287,9 +345,91 @@ class TvObrazovka : Activity() {
     /** Stanice teď nevysílá a ví se to jistě: program je celý a čerstvý. */
     private fun mlci(s: Tv.Stanice) = programMam != 0L && SystemClock.elapsedRealtime() - programMam < programPlatiMs && Tv.nevysila(program, s)
 
-    /** Zpět schová nejdřív seznam, teprve potom se vrací na plochu. */
+    /** Zpět jde vždycky o krok: ze záznamu do programu dne, z něj na stanice, seznam se schová, a teprve pak na plochu. */
     override fun onBackPressed() {
-        if (seznamOtevreny) { seznamOtevreny = false; kresli() } else @Suppress("DEPRECATION") super.onBackPressed()
+        if (den != null) { dotazDne?.zrus(); dotazDne = null; hodiny.removeCallbacks(nacteniDne); vybrana = den!!.s.id; den = null; kresli() }
+        else if (zaznam != null) konecZaznamu()
+        else if (seznamOtevreny) { seznamOtevreny = false; kresli() } else @Suppress("DEPRECATION") super.onBackPressed()
+    }
+
+    // ---- program zpětně a záznamy ----
+
+    /** [chci] = začátek pořadu, na kterém má stát výběr, když v tom dni je. [odklad] = kolem dne se třeba jen projde. */
+    private fun otevriDen(s: Tv.Stanice, poledne: Long, chci: Long = 0, odklad: Long = 0) {
+        val d = Den(s, poledne, chci)
+        den = d
+        dotazDne?.zrus(); dotazDne = null
+        hodiny.removeCallbacks(nacteniDne)
+        val mam = dny["${s.id} ${Zaznamy.datum(poledne)}"]?.takeIf { SystemClock.elapsedRealtime() - it.first < (if (d.zpet == 0) 5 else 60) * 60_000L }
+        if (mam != null) napln(d, mam.second) else hodiny.postDelayed(nacteniDne, odklad)
+        kresli()
+    }
+
+    private fun napln(d: Den, p: List<Zaznamy.Porad>) {
+        d.porady = p
+        d.vybrany = p.indexOfFirst { it.od == d.chci }.let { if (it >= 0) it else Zaznamy.prvniVyber(p, d.zpet, Zaznamy.ted()) }
+    }
+
+    /**
+     * Odpověď na den, ze kterého se mezitím odešlo, se zahodí. Když už je den vidět a jen se obnovuje, výběr zůstane,
+     * kde je, a při chybě zůstane i starý program.
+     */
+    private fun nactiDen() {
+        val d = den ?: return
+        val klic = "${d.s.id} ${Zaznamy.datum(d.poledne)}"
+        val c = applicationContext
+        val q = Tv.Dotaz()
+        dotazDne = q
+        q.spust {
+            val v: Any = try { Zaznamy.den(c, d.s, d.poledne, q) } catch (e: Exception) { e }
+            runOnUiThread {
+                if (dotazDne !== q) return@runOnUiThread
+                dotazDne = null
+                @Suppress("UNCHECKED_CAST")
+                if (v is Exception) d.chyba = Tv.proc(v).replaceFirstChar { it.uppercase() } else (v as List<Zaznamy.Porad>).let {
+                    dny[klic] = SystemClock.elapsedRealtime() to it
+                    d.porady?.getOrNull(d.vybrany)?.let { x -> d.chci = x.od }
+                    napln(d, it)
+                }
+                if (den === d) kresli()
+            }
+        }
+    }
+
+    private fun pustZaznam(s: Tv.Stanice, x: Zaznamy.Porad, poledne: Long) {
+        // Napřed zavřít, co hraje: jinak by se místo v živém vysílání zapsalo jako místo v tomhle pořadu.
+        zavri(); hraje = false
+        naladena = s; den = null; seznamOtevreny = false; opraveno = 0L
+        zaznam = Zaznam(x, poledne, Zaznamy.mista(Volby(this).tvRozkoukane).firstOrNull { it.idec == x.idec }?.misto ?: 0L)
+        zacni(hned = true)
+    }
+
+    /** Zpátky do programu, odkud se pořad pustil. Pod ním běží živě stanice, na které byl. */
+    private fun konecZaznamu() {
+        val z = zaznam ?: return
+        val s = naladena
+        pust(s, hned = true)
+        seznamOtevreny = true
+        otevriDen(s, z.poledne, z.porad.od)
+    }
+
+    /** Volat, dokud přehrávač ještě je. Co nezačalo hrát, místo nezmění. */
+    private fun ulozMisto() {
+        val z = zaznam ?: return
+        val exo = p ?: return
+        if (!hraje) return
+        z.odkud = posunNa ?: exo.currentPosition
+        val volby = Volby(this)
+        volby.tvRozkoukane = Zaznamy.text(Zaznamy.zapamatuj(Zaznamy.mista(volby.tvRozkoukane), z.porad.idec, z.odkud, exo.duration.coerceAtLeast(0)))
+    }
+
+    private fun posun(vpred: Boolean, opakovani: Int) {
+        val exo = p?.takeIf { hraje } ?: return
+        val delka = exo.duration.takeIf { it > 0 } ?: return
+        posunNa = ((posunNa ?: exo.currentPosition) + Zaznamy.skok(vpred, opakovani)).coerceIn(0, maxOf(0, delka - 5_000))
+        hodiny.removeCallbacks(posun)
+        hodiny.postDelayed(posun, posunMs)
+        pripomen()
     }
 
     private fun otevriSeznam() { vybrana = naladena.id; seznamOtevreny = true; primaNejde = ""; kresli() }
@@ -309,8 +449,17 @@ class TvObrazovka : Activity() {
         kresli()
     }
 
+    /** Živá stanice. */
     private fun pust(s: Tv.Stanice, hned: Boolean = false) {
+        ulozMisto()
+        zaznam = null
         naladena = s
+        zacni(hned)
+    }
+
+    /** Naladí, co je vybrané: živou stanici [naladena], nebo pořad [zaznam] z jejího archivu. */
+    private fun zacni(hned: Boolean) {
+        val s = naladena
         // Přenos, který mezitím skončil, v seznamu zůstává, dokud je naladěný. Ten, ze kterého se odešlo, zmizí.
         stanice = Tv.nabidka(program.values.toList(), s, navic)
         cislo++
@@ -340,19 +489,23 @@ class TvObrazovka : Activity() {
         val d = Tv.Dotaz()
         dotaz = d
         val chci = chciOchranu(s)
+        val z = zaznam
+        fun najdi(chranene: Boolean) = if (z != null) Zaznamy.vysilani(c, z.porad.idec, chranene, d) else if (chranene) Tv.chranene(c, s, d) else Tv.vysilani(c, s, d)
         d.spust {
             // Chráněná adresa nejde zjistit: ve stejném dotazu se hned zeptá na obyčejnou. Dva dotazy vedle sebe neběží.
             var bezOchrany: String? = null
-            var v: Any = try { if (chci) Tv.chranene(c, s, d) else Tv.vysilani(c, s, d) } catch (e: Exception) { e }
+            var v: Any = try { najdi(chci) } catch (e: Exception) { e }
             // Bez internetu by druhý dotaz jen prodloužil čekání na stejnou chybu.
-            if (chci && v is Exception && !d.zruseny && !Tv.bezSite(v)) { bezOchrany = Tv.proc(v); v = try { Tv.vysilani(c, s, d) } catch (e: Exception) { e } }
+            if (chci && v is Exception && !d.zruseny && !Tv.bezSite(v) && v !is Zaznamy.JesteBeziException) { bezOchrany = Tv.proc(v); v = try { najdi(false) } catch (e: Exception) { e } }
             runOnUiThread {
                 if (dotaz === d) dotaz = null
                 if (ceka) { ceka = false; hodiny.removeCallbacks(nacteni); if (videt) nacti() }
                 // Stanice, která teď nevysílá, odpoví ČT všelijak. Důvod z programu je srozumitelnější než její chyba.
                 else if (moje == cislo) {
                     if (bezOchrany != null) ochranaNejde = bezOchrany
-                    if (v is Tv.Vysilani) hraj(v, moje, chci && bezOchrany == null) else chyba(if (mlci(s)) "${s.jmeno} teď podle programu nevysílá" else Tv.proc(v as Exception))
+                    if (v is Tv.Vysilani) hraj(v, moje, chci && bezOchrany == null)
+                    else if (v is Zaznamy.JesteBeziException) pust(s, hned = true)
+                    else chyba(if (z == null && mlci(s)) "${s.jmeno} teď podle programu nevysílá" else Tv.proc(v as Exception))
                 }
             }
         }
@@ -379,7 +532,7 @@ class TvObrazovka : Activity() {
         exo.addListener(object : Player.Listener {
             override fun onRenderedFirstFrame() { if (moje == cislo) naladeno() }
             override fun onIsPlayingChanged(ano: Boolean) { if (ano && moje == cislo) naladeno() }
-            override fun onPlaybackStateChanged(s: Int) { if (s == Player.STATE_ENDED && moje == cislo) poChybe("přenos skončil") }
+            override fun onPlaybackStateChanged(s: Int) { if (s == Player.STATE_ENDED && moje == cislo) { if (zaznam != null) konecZaznamu() else poChybe("přenos skončil") } }
             override fun onPlayerError(e: PlaybackException) { if (moje == cislo) { if (chranene) poChybeChraneneho(e, v, jak) else poChybe(Tv.proc(e)) } }
         })
         if (chranene) {
@@ -396,6 +549,7 @@ class TvObrazovka : Activity() {
         }.build())
         exo.setVideoSurfaceView(platno)
         exo.playWhenReady = true
+        zaznam?.odkud?.let { if (it > 0) exo.seekTo(it) }
         exo.prepare()
         p = exo
     }
@@ -406,6 +560,7 @@ class TvObrazovka : Activity() {
      * je napsané proč. Výpadek sítě za ochranu nemůže: poprvé se jen zeptá ČT znovu, pořád chráněně.
      */
     private fun poChybeChraneneho(e: PlaybackException, v: Tv.Vysilani, jak: Tv.Zpusob) {
+        ulozMisto()
         val proc = Tv.procChranene(e)
         // Věta je bez adres, viz [Tv.procChranene].
         android.util.Log.w("FukiKino", "TV chráněně nejde: $proc")
@@ -428,7 +583,7 @@ class TvObrazovka : Activity() {
         hraje = true
         // Naposledy sledovaná je ta, která opravdu hrála, ne ta, kolem které se jen prošlo. Přenos ČT sport Plus se
         // nepamatuje: zítra už pod tím označením poběží něco jiného nebo nic.
-        if (!naladena.plus) Volby(this).tvStanice = naladena.id
+        if (!naladena.plus && zaznam == null) Volby(this).tvStanice = naladena.id
         pripomen()
     }
 
@@ -450,7 +605,7 @@ class TvObrazovka : Activity() {
 
     private fun chyba(proc: String) { zavri(); hraje = false; nejde = proc.replaceFirstChar { it.uppercase() }; volba = 0; kresli() }
 
-    private fun zavri() { p?.let { it.release(); uvolneno++; hlas?.invoke("tv-") }; p = null; sLicenci = false }
+    private fun zavri() { ulozMisto(); posunNa = null; hodiny.removeCallbacks(posun); p?.let { it.release(); uvolneno++; hlas?.invoke("tv-") }; p = null; sLicenci = false }
 
     private fun ramecek(vybrane: Boolean) = GradientDrawable().apply {
         cornerRadius = vzhled.px(20).toFloat()
@@ -534,14 +689,72 @@ class TvObrazovka : Activity() {
         vybranyRadek?.let { r -> posuv.post { posuv.smoothScrollTo(0, (r.top - posuv.height / 3).coerceAtLeast(0)) } }
     }
 
+    /** Řádky programu dne, které jsou vidět. [Polozka.stav] je čas začátku. */
+    private fun radkyDne(d: Den): List<Polozka> {
+        val ted = Zaznamy.ted()
+        val p = d.porady.orEmpty()
+        val mista = Zaznamy.mista(Volby(this).tvRozkoukane)
+        return Zaznamy.okno(p.size, d.vybrany, RADKU_DNE).map { i ->
+            val stav = Zaznamy.stav(p[i], ted)
+            Polozka("$i", "", p[i].nazev, when {
+                stav == Zaznamy.Stav.BEZI -> "právě běží, OK naladí živě"
+                stav == Zaznamy.Stav.ARCHIV -> mista.firstOrNull { it.idec == p[i].idec }?.let(Zaznamy::popisMista).orEmpty()
+                // Na takový pořad šipky nedojdou. Výběr na něm zůstane, jen když mezitím skončil.
+                i == d.vybrany -> if (stav == Zaznamy.Stav.NENI) "skončil, ČT záznam zatím nemá, OK zkusí znovu" else "ještě nezačal"
+                else -> "" },
+                "", Zaznamy.hodina(p[i].od), i == d.vybrany, tlumena = !Zaznamy.jdePustit(p[i], ted))
+        }
+    }
+
+    private fun kresliDen(d: Den) {
+        val v = vzhled
+        val r = if (d.vybrany < 0) emptyList() else radkyDne(d)
+        val kdy = (if (d.zpet < Zaznamy.DNI) "◄   " else "") + Zaznamy.jmenoDne(d.zpet, Zaznamy.ted()) + if (d.zpet > 0) "   ►" else ""
+        val zprava = when { d.porady != null -> if (r.isEmpty()) NIC else ""; d.chyba.isNotEmpty() -> "${d.chyba}. OK zkusí znovu."; else -> "Načítám program…" }
+        val otisk = "den ${d.s.id} $kdy $zprava\n" + r.joinToString("\n") { listOf(it.nadpis, it.prvni, it.stav, it.vybrana, it.tlumena).joinToString("|") }
+        if (otisk == nakresleno) return
+        nakresleno = otisk
+        radkySeznamu.removeAllViews()
+        radkySeznamu.addView(v.text(38, SVETLA, true, d.s.jmeno))
+        radkySeznamu.addView(v.text(30, Vzhled.JANTAR, co = kdy), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = v.px(4); bottomMargin = v.px(18) })
+        if (zprava.isNotEmpty()) radkySeznamu.addView(v.text(30, VEDLEJSI, co = zprava))
+        for (x in r) radkySeznamu.addView(LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(v.px(20), v.px(10), v.px(20), v.px(12))
+            background = if (x.vybrana) ramecek(true) else null
+            val barva = if (x.tlumena) POPISEK else SVETLA
+            addView(v.text(28, if (x.tlumena) POPISEK else VEDLEJSI, co = x.stav), LinearLayout.LayoutParams(v.px(92), WRAP_CONTENT))
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(v.text(30, barva, !x.tlumena, x.nadpis).apply { maxLines = if (x.vybrana) 2 else 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+                if (x.prvni.isNotEmpty()) addView(v.text(22, Vzhled.JANTAR, co = x.prvni).apply { maxLines = 1 })
+            }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = v.px(4) })
+        posuv.scrollTo(0, 0)
+    }
+
+    /** Pruh dole u záznamu: co hraje, kde se je a jak se to ovládá. */
+    private fun kresliPruhZaznamu(z: Zaznam) {
+        val exo = p
+        val delka = exo?.duration?.takeIf { it > 0 } ?: 0L
+        val misto = posunNa ?: exo?.currentPosition ?: 0L
+        jmeno.text = z.porad.nazev
+        podJmenem.text = if (!hraje) "Načítám záznam…" else "${if (exo?.playWhenReady == false) "Pozastaveno" else "Záznam"}  ·  ${naladena.jmeno}, ${Zaznamy.jmenoDne(z.zpet, Zaznamy.ted())} v ${Zaznamy.hodina(z.porad.od)}"
+        potom.text = Zaznamy.cas(misto) + (if (delka > 0) " z ${Zaznamy.cas(delka)}" else "") + "      OK ${if (exo?.playWhenReady == false) "pokračovat" else "pauza"}      ◄ ► posun      Zpět na program"
+        potom.visibility = if (hraje) View.VISIBLE else View.GONE
+        drahaPrubehu.visibility = if (hraje && delka > 0) View.VISIBLE else View.GONE
+        prubeh.scaleX = if (delka > 0) (misto.toFloat() / delka).coerceIn(0f, 1f) else 0f
+    }
+
     private fun kresli() {
         val s = naladena
+        val z = zaznam
         val chyba = nejde
         val ted = System.currentTimeMillis()
         val r = program[s.id]
         val (prvni, druhy) = Tv.popis(r, ted)
         // Na stanici je jen cedule: pruh zůstane a řekne proč. Jinak po naladění sám zmizí.
-        val jenCedule = hraje && Tv.aktualni(r, ted)?.ted?.hratelny == false
+        val jenCedule = z == null && hraje && Tv.aktualni(r, ted)?.ted?.hratelny == false
         jmeno.text = s.jmeno
         cas.text = SimpleDateFormat("H:mm", Locale.ROOT).format(Date(ted))
         podJmenem.text = when { !hraje -> "Ladím…"; prvni.isNotEmpty() -> prvni; else -> "OK stanice      ▲ ▼ přepnout" }
@@ -550,14 +763,22 @@ class TvObrazovka : Activity() {
         val kolik = Tv.prubeh(r, ted)
         drahaPrubehu.visibility = if (hraje && kolik != null) View.VISIBLE else View.GONE
         prubeh.scaleX = kolik ?: 0f
+        if (z != null) kresliPruhZaznamu(z)
+        val stoji = z != null && p?.playWhenReady == false
         // Pruh je vidět, dokud se ladí, a pak ještě chvíli. Přes seznam ani přes chybu se nekreslí.
-        panel.visibility = if (chyba == null && !seznamOtevreny && (!hraje || jenCedule || SystemClock.elapsedRealtime() < panelDo)) View.VISIBLE else View.GONE
+        panel.visibility = if (chyba == null && !seznamOtevreny && (!hraje || jenCedule || stoji || SystemClock.elapsedRealtime() < panelDo)) View.VISIBLE else View.GONE
+        // Čas záznamu běží po vteřinách, jen dokud je pruh vidět.
+        hodiny.removeCallbacks(vterina)
+        if (z != null && hraje && videt && panel.visibility == View.VISIBLE) hodiny.postDelayed(vterina, 1_000)
 
         seznam.visibility = if (seznamOtevreny) View.VISIBLE else View.GONE
-        if (seznamOtevreny) kresliSeznam() else nakresleno = ""
+        val d = den
+        napoveda.text = if (d != null) NAPOVEDA_DNE else NAPOVEDA_STANIC
+        if (!seznamOtevreny) nakresleno = "" else if (d != null) kresliDen(d) else kresliSeznam()
 
         karta.visibility = if (chyba != null && !seznamOtevreny) View.VISIBLE else View.GONE
-        kartaJmeno.text = s.jmeno
+        kartaJmeno.text = z?.porad?.nazev ?: s.jmeno
+        moznosti[1].text = if (z != null) ZPATKY else MOZNOSTI[1]
         duvod.text = chyba.orEmpty()
         for (i in moznosti.indices) moznosti[i].background = ramecek(i == volba)
     }
