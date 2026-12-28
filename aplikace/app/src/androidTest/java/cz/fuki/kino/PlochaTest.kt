@@ -24,6 +24,8 @@ import android.view.ViewGroup
 import android.widget.TextView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.*
@@ -55,7 +57,7 @@ class PlochaTest {
     private lateinit var domov: Domov
 
     @Before fun cisto() {
-        for (p in listOf("volby", "pojistka", "kino", "pozapnuti", "znamky")) c.getSharedPreferences(p, Context.MODE_PRIVATE).edit().clear().commit()
+        for (p in listOf("volby", "pojistka", "kino", "pozapnuti", "znamky", "hlavni")) c.getSharedPreferences(p, Context.MODE_PRIVATE).edit().clear().commit()
         Plocha.drziMs = 8_000; PoZapnuti.odStartu = { SystemClock.elapsedRealtime() }; PoZapnuti.beh = PoZapnuti::znackaBehu; Domu.spusteno = 0
         File(c.filesDir, "kalendar.ics").delete()
         // Ostatní zkoušky nesmějí záležet na tom, jestli je prosinec a jestli se projektor právě zapnul.
@@ -80,7 +82,7 @@ class PlochaTest {
         Znamky.zdroj = { emptyList() }
         // Naše další aplikace v emulátoru nejsou. Zkouška, která je potřebuje, si je dosadí.
         Nase.instalace = { null }; Nase.zdroj = null
-        Spousteni.posledni = null; Panel.dobaMs = 30_000
+        Spousteni.posledni = null; Panel.dobaMs = 30_000; Domu.nechat = false; HlavniPlocha.navraty = HlavniPlocha.Navraty()
         domov = Domov(i.context)
     }
     companion object {
@@ -473,11 +475,171 @@ class PlochaTest {
     }
 
     @Test fun poTrechPadechSeOtevreNastaveni() {
-        assertFalse(Pojistka.spadlaOpakovane(c)); assertFalse(Pojistka.spadlaOpakovane(c))
+        repeat(2) { assertFalse(Pojistka.spadlaOpakovane(c)); Pojistka.pad(c, "IllegalStateException v Plocha.kt:1") }
         assertTrue(Pojistka.spadlaOpakovane(c))
         assertFalse("a pak se plocha zkusí znovu", Pojistka.spadlaOpakovane(c))
         Pojistka.vporadku(c)
         repeat(2) { assertFalse(Pojistka.spadlaOpakovane(c)) }
+    }
+
+    /** Po startu projektoru může Kino ukončit systém. To není pád, zkouší se to déle. Bez konce ale ne. */
+    @Test fun zabitaPlochaMaVicPokusu() {
+        repeat(5) { assertFalse(Pojistka.spadlaOpakovane(c)) }
+        assertTrue(Pojistka.spadlaOpakovane(c)); assertTrue(Pojistka.proc(c), Pojistka.proc(c).startsWith("Pětkrát"))
+        Pojistka.vporadku(c); Pojistka.spadlaOpakovane(c); Pojistka.pad(c, "IOException v Plex.kt:7"); assertEquals("Naposledy spadla: IOException v Plex.kt:7", Pojistka.proc(c))
+    }
+
+    /** Kontrola Codexu k #67: pád televize není pád plochy. Do deníku patří, pokusy ploše neubírá. */
+    @Test fun padTelevizePlosePokusyNebere() {
+        assertFalse(Pojistka.spadlaOpakovane(c)); Pojistka.vporadku(c)
+        Pojistka.pad(c, "IllegalStateException v TvObrazovka.kt:1")
+        repeat(5) { assertFalse(Pojistka.spadlaOpakovane(c)) }
+        assertTrue(Pojistka.spadlaOpakovane(c)); assertTrue(Pojistka.proc(c), Pojistka.proc(c).startsWith("Pětkrát"))
+        Pojistka.pad(c, "IOException v Obrazovka.kt:1"); assertTrue("místo plochy už je nastavení", Pojistka.proc(c).startsWith("Pětkrát"))
+    }
+
+    /**
+     * Fuki 28. 12.: „problém s githubem“. Hledání nové verze se po připojení zopakuje, ať původní dotaz skončí před ním,
+     * nebo až po něm (kontrola Codexu k #67), a i když síť ohlásí připojení dřív, než přes ni něco projde.
+     */
+    @Test fun hledaniVerzeSePoPripojeniZopakuje() {
+        val dotazu = java.util.concurrent.atomic.AtomicInteger(); val sit = java.util.concurrent.atomic.AtomicBoolean(); val pust = java.util.concurrent.CountDownLatch(1)
+        Aktualizace.zdroj = {
+            dotazu.incrementAndGet(); val mam = sit.get()
+            pust.await(30, TimeUnit.SECONDS)
+            if (!mam) throw java.io.IOException("obal", java.net.UnknownHostException("Unable to resolve host \"api.github.com\""))
+            null
+        }
+        val o = spust(Obrazovka::class.java)
+        fun hlaska() = na { texty(o.window.decorView) }.any { "projektor teď není na internetu" in it }
+        cekej("první dotaz") { dotazu.get() == 1 }
+        na { o.internet.zmena(false); o.internet.zmena(true) }; sit.set(true)
+        SystemClock.sleep(2_600); assertEquals("dotaz ještě běží, druhý se zahodil", 1, dotazu.get())
+        pust.countDown()
+        cekej("chyba je vidět") { hlaska() }
+        cekej("zeptalo se znovu") { dotazu.get() == 2 }; cekej("a chyba zmizela") { !hlaska() }
+
+        // Dotaz skončil dřív, než se projektor připojil.
+        sit.set(false); na { o.internet.zmena(false); o.internet.zmena(true) }
+        cekej("zase bez internetu") { hlaska() }
+        sit.set(true); na { o.internet.zmena(false); o.internet.zmena(true) }
+        cekej("připojil se") { !hlaska() }
+
+        // Připojit Wi-Fi šel Fuki do nastavení projektoru. Změnu sítě tahle obrazovka mezitím neviděla.
+        sit.set(false); na { o.internet.zmena(false); o.internet.zmena(true) }
+        cekej("a zase ne") { hlaska() }
+        val jinam = spust(TeplotyObrazovka::class.java); cekej("nastavení je pryč z plátna") { Vpredu.obrazovka == TeplotyObrazovka::class.java }
+        SystemClock.sleep(1_000); val pred = dotazu.get(); SystemClock.sleep(5_500); assertEquals("mimo plátno se neptá", pred, dotazu.get())
+        sit.set(true); na { jinam.finish() }
+        cekej("po návratu chyba nezůstala") { dotazu.get() > pred && !hlaska() }
+        na { o.finish() }
+    }
+
+    /** Kontrola Codexu k #66: ruční zkouška nesmí za nefunkční cestu tiše poslat jinou, jinak by Fuki odinstaloval Projectivy. */
+    @Test fun zkouskaHdmiJdeJenVybranouCestou() {
+        val v = Volby(c); val zkouselo = ArrayList<Int>()
+        // Přehrávač Xiaomi, který umí jen druhé číslování (HDMI 3 = 27).
+        val projektor = object : android.content.ContextWrapper(c) {
+            override fun startActivity(z: Intent) { val n = z.getIntExtra("input", 0); zkouselo += n; if (n != 27) throw android.content.ActivityNotFoundException() }
+        }
+        try {
+            v.hdmiCesta = "xiaomi"; Spousteni.posledni = Listek("app", "com.plexapp.android", "Plex")
+            val chyba = Spousteni.zkusHdmi(projektor, 3)
+            assertTrue("$chyba", chyba.orEmpty().contains("přehrávač Xiaomi")); assertEquals(listOf(25), zkouselo); assertEquals("nikam se neodešlo", 0L, Domu.spusteno); assertFalse(HlavniPlocha.venku(c))
+            zkouselo.clear(); assertNull("lístek zálohu mít má", Spousteni.hdmi(projektor, 3)); assertEquals(listOf(25, 27), zkouselo)
+            zkouselo.clear(); v.hdmiCesta = "xiaomi25"
+            assertNull(Spousteni.zkusHdmi(projektor, 3)); assertEquals(listOf(27), zkouselo)
+            // Štítek a panel poznají vstup, i když se předtím hrál Plex.
+            assertEquals("hdmi", Panel.kdeJsem(Spousteni.posledni, Domu.spusteno, null)?.druh); assertEquals("3", Spousteni.posledni?.cil)
+            assertTrue(Zaznam.precti(c).toString(), Zaznam.precti(c).last().endsWith("zkouška HDMI 3, přehrávač Xiaomi, druhé číslování: otevřelo se"))
+            v.hdmiCesta = "projectivy"; assertTrue(Spousteni.zkusHdmi(projektor, 3).orEmpty().contains("v projektoru není"))
+        } finally { v.hdmiCesta = ""; Domu.spusteno = 0; HlavniPlocha.venku(c, false) }
+    }
+
+    /** Kontrola Codexu k #66: nová verze se doinstaluje, když už Fuki hraje. Plocha se přes hru neotevře. */
+    @Test fun novaVerzeNeprekryjeHru() {
+        val plocha = i.addMonitor(Plocha::class.java.name, null, true)
+        fun nova(): Int { val pred = plocha.hits; na { PoInstalaci().onReceive(c, Intent(Intent.ACTION_MY_PACKAGE_REPLACED)) }; return plocha.hits - pred }
+        try {
+            assertEquals("Kino není hlavní plochou", 0, nova())
+            HlavniPlocha.nastav(c, true); assertEquals("instaloval z Kina", 1, nova())
+            assertNull(Spousteni.system(c, Intent(android.provider.Settings.ACTION_SETTINGS)))
+            // Nový proces: v paměti nezbylo nic.
+            Domu.spusteno = 0; assertEquals("pustil si něco jiného", 0, nova())
+            val o = spust(Obrazovka::class.java); cekej("vrátil se do Kina") { !HlavniPlocha.venku(c) }; na { o.finish() }
+            assertEquals(1, nova())
+        } finally { i.removeMonitor(plocha); HlavniPlocha.nastav(c, false); PoZapnuti.nastav(c, false); Domu.spusteno = 0 }
+    }
+
+    /** Kontrola Codexu k #66: návrat po startu a návrat přes službu Domů mají dohromady tři pokusy za půl minuty, ne každý tři. */
+    @Test fun obaNavratyMajiJednuPojistku() {
+        val plocha = i.addMonitor(Plocha::class.java.name, null, true)
+        val sluzba = na { Domu() }
+        android.content.ContextWrapper::class.java.getDeclaredMethod("attachBaseContext", Context::class.java).apply { isAccessible = true }.invoke(sluzba, c)
+        var odStartu = 20_000L
+        fun presSluzbu() = na {
+            @Suppress("DEPRECATION") sluzba.onAccessibilityEvent(android.view.accessibility.AccessibilityEvent.obtain(android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED).apply {
+                packageName = Kino.PROJECTIVY; className = "com.spocky.projengmenu.ui.home.MainActivity" })
+        }
+        fun poStartu(mezitim: () -> Unit = {}) { na { HlavniPlocha.prekryto(c) { odStartu } }; mezitim(); SystemClock.sleep(1_400); i.waitForIdleSync() }
+        try {
+            // Samočinné otevření po zapnutí má vlastní zkoušku, tady by se do návratů pletlo.
+            PoZapnuti.odStartu = { 60 * 60_000 }
+            HlavniPlocha.nastav(c, true); na { Vpredu.obrazovka = null }; Domu.stisk = 0
+            presSluzbu(); assertEquals(1, plocha.hits); poStartu(); assertEquals(2, plocha.hits); presSluzbu(); assertEquals(3, plocha.hits)
+            poStartu(); assertEquals("dohromady už dost", 3, plocha.hits); presSluzbu(); assertEquals(3, plocha.hits)
+
+            HlavniPlocha.navraty = HlavniPlocha.Navraty()
+            poStartu { odStartu = 121_000 }; assertEquals("mezitím uplynuly dvě minuty", 3, plocha.hits); odStartu = 20_000
+            poStartu { HlavniPlocha.nastav(c, false) }; assertEquals("mezitím ji Fuki vypnul", 3, plocha.hits)
+        } finally { i.removeMonitor(plocha); HlavniPlocha.nastav(c, false); PoZapnuti.nastav(c, false); HlavniPlocha.navraty = HlavniPlocha.Navraty() }
+    }
+
+    /** Fuki 28. 12.: „Neskončilo to na plochu, ale do nastavení.“ Ikona Fuki Kino vede do nastavení, dokud Kino není hlavní plochou. */
+    @Test fun ikonaKinaVedeNaPlochuKdyzJeHlavni() {
+        videa()
+        val ikona = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER).setClass(c, Obrazovka::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val plocha = i.addMonitor(Plocha::class.java.name, null, false)
+        try {
+            assertFalse("dokud Kino není hlavní plochou", HlavniPlocha.radsiPlochu(c, ikona, false, 5_000))
+            HlavniPlocha.nastav(c, true)
+            assertTrue("ikona kdykoli", HlavniPlocha.radsiPlochu(c, ikona, false, 3_600_000))
+            val holy = Intent(c, Obrazovka::class.java)
+            assertTrue("po startu projektoru i bez ikony", HlavniPlocha.radsiPlochu(c, holy, false, 20_000)); assertFalse("později ji někdo chtěl", HlavniPlocha.radsiPlochu(c, holy, false, 3_600_000))
+            assertFalse("z Kina se do nastavení dá dostat pořád", HlavniPlocha.radsiPlochu(c, holy, true, 20_000)); assertFalse(HlavniPlocha.radsiPlochu(c, ikona, true, 20_000))
+            // Odesílá zkušební aplikace, ne Kino: jako kdyby ikonu otevřel projektor.
+            i.context.startActivity(ikona)
+            val p = i.waitForMonitorWithTimeout(plocha, 15_000); assertNotNull("otevřela se plocha", p)
+            cekej("a zůstala vepředu") { Vpredu.obrazovka == Plocha::class.java }
+            assertTrue(Zaznam.precti(c).toString(), Zaznam.precti(c).any { "nastavení, otevírá" in it })
+            na { p!!.finish() }
+        } finally { i.removeMonitor(plocha); HlavniPlocha.nastav(c, false); PoZapnuti.nastav(c, false) }
+    }
+
+    /** Android při startu projektoru plochu znovu vytvoří, když se změní nastavení systému. Nová nesmí zavřít sama sebe. */
+    @Test fun znovuVytvorenaPlochaZustane() {
+        videa()
+        val p = otevri()
+        na { p.recreate() }
+        cekej("stará je pryč") { p.isDestroyed }
+        var q: Plocha? = null
+        cekej("vytvořila se znovu") {
+            na { q = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).filterIsInstance<Plocha>().firstOrNull { it !== p } }
+            q != null
+        }
+        SystemClock.sleep(3_000)
+        assertFalse("nová se nezavřela", q!!.isFinishing || q!!.isDestroyed); assertEquals(Plocha::class.java, Vpredu.obrazovka)
+        na { q!!.finish() }
+    }
+
+    /** Kino naběhne dřív než Wi-Fi. Jak se projektor připojí, řekne si o data hned. */
+    @Test fun poPripojeniKInternetuSeNacteHned() {
+        var kolik = 0
+        val n = Internet(c) { kolik++ }
+        n.zmena(true); assertEquals("byl i předtím", 0, kolik)
+        n.zmena(false); assertEquals(0, kolik); n.zmena(true); assertEquals(1, kolik); n.zmena(true); assertEquals("jednou", 1, kolik)
+        assertEquals("Nepovedlo se: projektor teď není na internetu", Kino.nepovedlo(java.io.IOException("x", java.net.UnknownHostException("api.github.com"))))
+        assertEquals("Nepovedlo se: jiná", Kino.nepovedlo(java.io.IOException("jiná")))
     }
 
     @Test fun scenyPodleKarty() {

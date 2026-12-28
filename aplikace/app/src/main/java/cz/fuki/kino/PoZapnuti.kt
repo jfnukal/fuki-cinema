@@ -152,6 +152,7 @@ object PoZapnuti {
 class PoStartu : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
         if (i.action != Intent.ACTION_BOOT_COMPLETED && i.action != "android.intent.action.QUICKBOOT_POWERON") return
-        PoZapnuti.poStartu(c.applicationContext)
+        val otevrelo = PoZapnuti.poStartu(c.applicationContext)
+        Zaznam.pis(c, "Android hlásí konec startu, " + if (otevrelo) "otevírám plochu" else "plocha se neotevírá")
     }
 }

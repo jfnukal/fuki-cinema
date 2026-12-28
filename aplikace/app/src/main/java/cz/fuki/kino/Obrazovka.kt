@@ -160,13 +160,31 @@ class Obrazovka : Activity() {
     private val obnova = object : Runnable { override fun run() { merTeploty(); napisStav(); obnovHodnoty(); stav.postDelayed(this, 2_000) } }
 
     override fun onResume() { super.onResume(); kresli(); obnova.run() }
-    override fun onPause() { stav.removeCallbacks(obnova); super.onPause() }
+    override fun onPause() { if (::stav.isInitialized) stav.removeCallbacks(obnova); super.onPause() }
 
-    override fun onStart() { super.onStart(); zastaveno = false }
+    /**
+     * Po zapnutí projektoru Wi-Fi ještě neběží. Jak naběhne, novou verzi si nastavení najde samo. Když hledání skončí
+     * bez internetu, zopakuje se: síť bývá hlášená dřív, než přes ni něco projde, a předchozí dotaz mohl skončit až po
+     * jejím naběhnutí.
+     */
+    internal val internet by lazy { Internet(this) { hledejZnovuZa(2_000) } }
+    private var bezSite = false
+    private var pokusu = POKUSU
+    private val hledejZnovu = Runnable { if (!isDestroyed && !zastaveno) hledejPriOtevreni() }
+    private fun hledejZnovuZa(ms: Long) { pokusu = POKUSU; stav.removeCallbacks(hledejZnovu); stav.postDelayed(hledejZnovu, ms) }
+
+    override fun onStart() {
+        super.onStart()
+        zastaveno = false
+        internet.hlidej()
+        // Kdo si odskočil připojit Wi-Fi, tomu po návratu nezůstane stará chyba.
+        if (bezSite) hledejZnovuZa(0)
+    }
 
     /** Návrat na plochu: Projectivy potřebuje chvilku, než začne upozornění poslouchat. */
     override fun onStop() {
         super.onStop()
+        internet.konec()
         // Rozečtený snímek doběhne, další se nezačnou. Po návratu si o ně obrazovka řekne znovu ([onResume] ji staví celou).
         zastaveno = true
         fronta.clear()
@@ -176,6 +194,7 @@ class Obrazovka : Activity() {
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
+        if (b == null && HlavniPlocha.radsiPlochu(this, intent, zKina = referrer?.host == packageName)) { startActivity(HlavniPlocha.otevrit(this)); return finish() }
         v = Vzhled(this)
         volby = Volby(this)
         nadpis = v.text(72, tucne = true)
@@ -205,8 +224,14 @@ class Obrazovka : Activity() {
         // Uložené snímky videí, která už v projektoru nejsou, by tu zůstávaly navždy.
         Thread { try { Vzhled.uklidNahledu(java.io.File(cacheDir, "nahledy"), Kino.prehled(applicationContext).mapNotNull { it.video.path }.map { java.io.File(it) }) } catch (e: Exception) { /* nevadí, zkusí se příště */ } }.start()
         Kino.naplanuj(applicationContext)
-        prace("Hledám novou verzi…") { hledejNovou() }
+        // Sem místo plochy poslala pojistka: ať je vidět proč, a ne jen že.
+        posledniPad = intent.getStringExtra(Pojistka.PROC)
+        hledejPriOtevreni()
     }
+
+    private fun hledejPriOtevreni() = prace("Hledám novou verzi…", hledani = true) { hledejNovou() }
+    /** Proč se místo plochy otevřelo nastavení. Null = otevřel ho člověk. */
+    private var posledniPad: String? = null
 
     // ---- stránky ----
 
@@ -216,6 +241,7 @@ class Obrazovka : Activity() {
      */
     private fun hlavni() = Stranka("Nastavení", "Vyber, čeho se změna týká. U lístku pro HDMI, Televize a Plexu stačí na ploše podržet OK.") { listOfNotNull(
         Radek("Otevřít plochu Kino", dal = true, klic = "kino") { startActivity(HlavniPlocha.otevrit(this)) },
+        posledniPad?.let { Radek("Plocha se nerozběhla", podpis = "$it. Podrobnosti jsou v Projektor → Hlavní plocha → Co projektor hlásí, vyfoť je Claudovi.", tlumene = true) },
         instalace(),
         *nase(jenNove = true),
         Radek("Plocha", { pocet(Spousteni.listky(this).size, "lístek", "lístky", "lístků") }, "Lístky a vstupy HDMI, vzhled, pozadí a videa, počasí", dal = true, klic = "plocha") { otevri(plocha()) },
@@ -301,7 +327,7 @@ class Obrazovka : Activity() {
             if (ano && !Domu.povolena(this)) Radek("Služba Kina neběží", { "zapnout" }, "V Usnadnění zapni „${getString(R.string.domu)}“", dal = true, klic = "sluzba") { rekni(Domu.otevriNastaveni(this) ?: "Zapni „${getString(R.string.domu)}“") } else null,
             if (ano && HlavniPlocha.projectivyHlida(this)) Radek("Projectivy pořád hlídá Domů", { "vypnout" }, "V Usnadnění vypni Projectivy a nech zapnuté „${getString(R.string.domu)}“", dal = true, klic = "projectivy") { rekni(Domu.otevriNastaveni(this) ?: "Vypni tam Projectivy") } else null,
             vstupPres(),
-            Radek("Zkusit vstup HDMI ${vstup()}", podpis = "Přepne tam způsobem z řádku nad tím. Zpátky tlačítkem Domů.", klic = "zkusit") { Spousteni.hdmi(this, vstup())?.let { rekni(it) } },
+            Radek("Zkusit vstup HDMI ${vstup()}", podpis = "Přepne tam jen způsobem z řádku nad tím, žádný jiný nezaskočí. Zpátky tlačítkem Domů.", klic = "zkusit") { Spousteni.zkusHdmi(this, vstup())?.let { rekni(it) } },
             Radek("Co projektor hlásí", podpis = "Kdo se o hlavní plochu hlásí. Kdyby něco nesedělo, vyfoť to Claudovi.", dal = true, klic = "plochy") { otevriPlochy() })
     }
 
@@ -316,7 +342,9 @@ class Obrazovka : Activity() {
 
     private fun otevriPlochy() {
         var ted: List<String>? = null
-        val s = Stranka("Co projektor hlásí", "Hlavní plochy a vstupy, jak je vidí Android.") { listOf(Radek("Hlavní plocha", podpis = ted?.joinToString("\n") ?: "Čtu…")) }
+        val denik = Zaznam.precti(this).takeLast(16)
+        val s = Stranka("Co projektor hlásí", "Hlavní plochy a vstupy, jak je vidí Android.") { listOf(Radek("Hlavní plocha", podpis = ted?.joinToString("\n") ?: "Čtu…"),
+            Radek("Deník", podpis = denik.ifEmpty { listOf("zatím nic") }.joinToString("\n"))) }
         otevri(s)
         vedle { val t = HlavniPlocha.hlaseni(applicationContext); runOnUiThread { ted = t; if (!isDestroyed && tady === s) kresli() } }
     }
@@ -377,7 +405,7 @@ class Obrazovka : Activity() {
     private fun aktualizace() = Stranka("Aktualizace a telefon", "Odkazy, město a vlastní jména lístků nastavíš nejlíp telefonem.") { listOfNotNull(
         instalace(),
         *nase(jenNove = false),
-        Radek("Zkontrolovat nová videa a verzi", klic = "kontrola") { prace("Kontroluji GitHub…") { Kino.zkontroluj(applicationContext); hledejNovou() } },
+        Radek("Zkontrolovat nová videa a verzi", klic = "kontrola") { prace("Kontroluji GitHub…", hledani = true) { Kino.zkontroluj(applicationContext); hledejNovou() } },
         Radek("Nastavit z telefonu", { "QR kód" }, dal = true, klic = "telefon") { naTelefon() },
         Radek("Novinky", podpis = "Co přibylo v posledních verzích", dal = true, klic = "novinky") { otevri(novinky()) },
         Radek("Paměť aplikace", { pamet() }, "Kolik si Kino právě bere z paměti projektoru", klic = "pamet"))
@@ -977,13 +1005,22 @@ class Obrazovka : Activity() {
         }
     }.toTypedArray()
 
-    private fun prace(popis: String, co: () -> Unit) {
+    /** [hledani] = když to skončí jen proto, že projektor není na internetu, zkusí se to za chvilku znovu. */
+    private fun prace(popis: String, hledani: Boolean = false, co: () -> Unit) {
         if (pracuje) return
         pracuje = true
         rekni(popis)
         Thread {
-            val chyba = try { co(); "" } catch (e: Exception) { "Nepovedlo se: ${e.message ?: e.javaClass.simpleName}" }
-            runOnUiThread { pracuje = false; if (!isDestroyed && (chyba.isNotEmpty() || zprava.text.toString() == popis)) rekni(chyba) }
+            var bez = false
+            val chyba = try { co(); "" } catch (e: Exception) { bez = Kino.bezSite(e); Kino.nepovedlo(e) }
+            runOnUiThread {
+                pracuje = false
+                if (isDestroyed) return@runOnUiThread
+                if (chyba.isNotEmpty() || zprava.text.toString() == popis) rekni(chyba)
+                if (!hledani) return@runOnUiThread
+                bezSite = bez
+                if (bez && pokusu > 0) { pokusu--; stav.removeCallbacks(hledejZnovu); stav.postDelayed(hledejZnovu, 5_000) }
+            }
         }.start()
     }
 
@@ -1001,6 +1038,8 @@ class Obrazovka : Activity() {
         /** Na téhle stránce je teplota laseru vidět taky, proto se na ní měří. */
         private const val PROJEKTOR = "Projektor"
         const val DOMU_NEBEZI = "Funguje, jen když tlačítko Domů otevírá Kino (první řádek)"
+        /** Kolikrát se hledání nové verze samo zopakuje, když projektor není na internetu. Každé připojení začíná znovu. */
+        const val POKUSU = 3
         /** Stránky, které ukazují verzi a nabídku nové. */
         val S_VERZI = setOf("Nastavení", "Aktualizace a telefon")
         /** Kolik snímků z videí si nastavení drží v paměti. Jeden má necelý megabajt, ostatní se berou ze souboru. */
