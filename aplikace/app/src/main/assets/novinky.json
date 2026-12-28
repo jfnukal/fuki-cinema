@@ -1,6 +1,7 @@
 [
   {"cislo": 13, "kdy": "28. 12. 2026", "co": [
-    "Průzkum projektoru v Teplotách už nemusíš fotit. Naskenuješ QR kód, v telefonu dáš Zkopírovat a pošleš to Claudovi."
+    "Průzkum projektoru v Teplotách už nemusíš fotit.",
+    "Naskenuješ QR kód, v telefonu dáš Zkopírovat a pošleš to Claudovi."
   ]},
   {"cislo": 12, "kdy": "28. 12. 2026", "co": [
     "Nastavení → Projektor → Teploty projektoru: uvidíš teplotu procesoru, pokud ji projektor aplikaci ukáže.",
