@@ -267,7 +267,11 @@ object Kino {
 
 /** Android ho zavolá po instalaci nové verze. */
 class PoInstalaci : BroadcastReceiver() {
-    override fun onReceive(c: Context, i: Intent) = Kino.naplanuj(c.applicationContext)
+    override fun onReceive(c: Context, i: Intent) {
+        Kino.naplanuj(c.applicationContext)
+        // Hlavní plochu Android při výměně verze zavřel a sám ji otevře až po stisku Domů. Do té doby by bylo černo.
+        if (HlavniPlocha.zapnuta(c)) c.startActivity(HlavniPlocha.otevrit(c))
+    }
 }
 
 class Kontrola : JobService() {
