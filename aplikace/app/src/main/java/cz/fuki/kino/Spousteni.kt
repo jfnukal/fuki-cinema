@@ -85,8 +85,16 @@ object Spousteni {
         val pm = c.packageManager
         val z = pm.getLeanbackLaunchIntentForPackage(balicek) ?: pm.getLaunchIntentForPackage(balicek)
             ?: return "Aplikace v projektoru není"
-        return otevri(c, z).also { if (it == null && balicek != Kino.PROJECTIVY) odchod() }
+        return otevri(c, z).also {
+            if (it != null) return@also
+            // Jinou plochu si člověk otevřel schválně, takže ho z ní služba [Domu] nevyhodí.
+            if (balicek == Kino.PROJECTIVY || balicek == HlavniPlocha.XIAOMI) Domu.nechat = true
+            if (balicek != Kino.PROJECTIVY) odchod()
+        }
     }
+
+    /** Nastavení projektoru a podobné obrazovky systému. Počítají se jako něco puštěného z plochy. */
+    fun system(c: Context, z: Intent): String? = otevri(c, z).also { if (it == null) odchod() }
 
     /** Odtud se Domů vrací na plochu Kino. Kdo si otevřel Projectivy, toho tam služba [Domu] nechá. */
     private fun odchod() { Domu.spusteno = android.os.SystemClock.uptimeMillis() }
@@ -97,22 +105,27 @@ object Spousteni {
         return (if (otevri(c, z) == null) { odchod(); null } else aplikaci(c, PLEX)).also { if (it == null) posledni = Listek("app", PLEX, "Plex", "plex") }
     }
 
+    /** Jeden ze způsobů, jak přepnout na vstup. [klic] se ukládá do [Volby.hdmiCesta]. */
+    class Cesta(val klic: String, val jmeno: String, val zamer: Intent)
+
     /**
-     * Vstup HDMI. Jednotný způsob na Androidu 6 není, proto se zkouší postupně:
-     * zkratka Projectivy, televizní rozhraní Androidu, přehrávač Xiaomi.
+     * Vstup HDMI. Jednotný způsob na Androidu 6 není, proto se zkouší postupně: ten, který si Fuki vybral, pak zkratka
+     * Projectivy, televizní rozhraní Androidu a přehrávač Xiaomi.
      */
     fun hdmi(c: Context, cislo: Int): String? {
-        for (z in cestyHdmi(c, cislo)) if (otevri(c, z) == null) { odchod(); return null }
+        val vybrana = Volby(c).hdmiCesta
+        for (z in cestyHdmi(c, cislo).sortedByDescending { it.klic == vybrana }) if (otevri(c, z.zamer) == null) { odchod(); return null }
         return "Vstup HDMI $cislo se nepovedlo otevřít"
     }
 
-    internal fun cestyHdmi(c: Context, cislo: Int): List<Intent> {
-        val v = ArrayList<Intent>()
+    /** Co v projektoru opravdu je. Přehrávač Xiaomi je poslední vždycky, i když se nenajde: chybu řekne až otevření. */
+    internal fun cestyHdmi(c: Context, cislo: Int): List<Cesta> {
+        val v = ArrayList<Cesta>()
         val zkratka = ComponentName(Kino.PROJECTIVY, "com.spocky.projengmenu.ui.guidedActions.activities.input.SourceHDMI${cislo}Activity")
         try {
             // Vypnutou zkratku Android nevrátí, pak se jde dál.
             c.packageManager.getActivityInfo(zkratka, 0)
-            v += Intent(Intent.ACTION_MAIN).setComponent(zkratka)
+            v += Cesta("projectivy", "Projectivy", Intent(Intent.ACTION_MAIN).setComponent(zkratka))
         } catch (e: PackageManager.NameNotFoundException) { /* Projectivy tu není nebo ji má vypnutou */ }
         val vstupy = try {
             (c.getSystemService(Context.TV_INPUT_SERVICE) as? TvInputManager)?.tvInputList.orEmpty()
@@ -120,8 +133,11 @@ object Spousteni {
         } catch (e: RuntimeException) { emptyList() }
         // Číslo vstupu bývá v jeho názvu. Pořadí se použije, jen když v názvech není.
         val podleNazvu = vstupy.firstOrNull { Regex("hdmi\\D?$cislo(\\D|$)", RegexOption.IGNORE_CASE).containsMatchIn("${it.loadLabel(c)} ${it.id}") }
-        (podleNazvu ?: vstupy.getOrNull(cislo - 1))?.let { v += Intent(Intent.ACTION_VIEW, TvContract.buildChannelUriForPassthroughInput(it.id)) }
-        v += Intent("com.xiaomi.mitv.tvplayer.EXTSRC_PLAY").putExtra("input", 22 + cislo)
+        (podleNazvu ?: vstupy.getOrNull(cislo - 1))?.let { Intent(Intent.ACTION_VIEW, TvContract.buildChannelUriForPassthroughInput(it.id)) }
+            ?.takeIf { it.resolveActivity(c.packageManager) != null }?.let { v += Cesta("android", "Android", it) }
+        // Přehrávač Xiaomi čísluje vstupy 23, 24, 25, některé kusy 25, 26, 27. Bez CLEAR_TOP jen vytáhne starý vstup a nové číslo zahodí.
+        for ((klic, jmeno, od) in listOf(Triple("xiaomi", "přehrávač Xiaomi", 22), Triple("xiaomi25", "přehrávač Xiaomi, druhé číslování", 24)))
+            v += Cesta(klic, jmeno, Intent("com.xiaomi.mitv.tvplayer.EXTSRC_PLAY").putExtra("input", od + cislo).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP))
         return v
     }
 

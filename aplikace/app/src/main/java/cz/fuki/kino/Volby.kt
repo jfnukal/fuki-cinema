@@ -201,6 +201,11 @@ class Volby(c: Context) {
         get() = p.getBoolean("rohJas", false)
         set(v) = p.edit().putBoolean("rohJas", v).apply()
 
+    /** Kterou cestou se přepíná na HDMI, viz [Spousteni.cestyHdmi]. Prázdné = zkouší se popořadě. */
+    var hdmiCesta: String
+        get() = p.getString("hdmiCesta", "").orEmpty()
+        set(v) = p.edit().putString("hdmiCesta", v).apply()
+
     /** Plocha Kino se sama otevře po zapnutí projektoru, viz [PoZapnuti]. Zapíná se přes [PoZapnuti.nastav]. */
     var poZapnuti: Boolean
         get() = p.getBoolean("poZapnuti", false)

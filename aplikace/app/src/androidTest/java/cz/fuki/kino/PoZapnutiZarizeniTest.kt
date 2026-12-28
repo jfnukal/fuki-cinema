@@ -28,7 +28,7 @@ class PoZapnutiZarizeniTest {
         for (p in listOf("volby", "pozapnuti")) c.getSharedPreferences(p, Context.MODE_PRIVATE).edit().clear().commit()
         PoZapnuti.odStartu = { 60_000 }
         zapnuti = 0; PoZapnuti.beh = { "beh$zapnuti" }
-        Domu.spusteno = 0
+        Domu.spusteno = 0; Vpredu.obrazovka = null
         plocha = i.addMonitor(Plocha::class.java.name, null, true)
     }
     @After fun uklid() {
@@ -202,6 +202,33 @@ class PoZapnutiZarizeniTest {
         assertEquals(0, plocha.hits); assertFalse("a nepočítá se to ani jako pokus", pamet().getBoolean("ceka", false))
         Domu.spusteno = 0
         assertTrue("z plochy nebo z Projectivy se otevře", PoZapnuti.poProbuzeni(c, 60_000))
+    }
+
+    /** Kino jako hlavní plocha naběhne dřív, než zpráva o startu dorazí. Podruhé se přes sebe neotevře. */
+    @Test fun kdyzUzKinoBeziPoStartuSeNeotevira() {
+        PoZapnuti.nastav(c, true)
+        Vpredu.obrazovka = Plocha::class.java
+        start()
+        assertEquals(0, plocha.hits); assertFalse("a nepočítá se to jako pokus", pamet().getBoolean("ceka", false))
+        Vpredu.obrazovka = null
+    }
+
+    /** Zapnutí hlavní plochy si vezme i zálohu po startu a Domů, nouzový návrat vypne všechno. */
+    @Test fun hlavniPlochaSeZapneIVypne() {
+        try {
+            assertFalse("výchozí je vypnuto", HlavniPlocha.zapnuta(c)); assertTrue(HlavniPlocha.kandidati(c).none { it.balicek == c.packageName })
+            val puvodni = HlavniPlocha.stav(c); assertEquals("jediná plocha emulátoru", HlavniPlocha.Kdo.JINA, puvodni.kdo)
+            Volby(c).domu = false
+            HlavniPlocha.nastav(c, true)
+            assertTrue(HlavniPlocha.zapnuta(c)); assertTrue(Volby(c).domu); assertTrue(Volby(c).poZapnuti)
+            val my = HlavniPlocha.kandidati(c).single { it.balicek == c.packageName }
+            assertEquals("cz.fuki.kino.Hlavni", my.trida); assertEquals(Plocha::class.java.name, my.cil); assertEquals(0, my.prednost)
+            assertEquals("dvě plochy se stejnou předností", HlavniPlocha.Kdo.ZEPTA_SE, HlavniPlocha.stav(c).kdo)
+            assertEquals("dokud Android nerozhodl, otevírá se Kino jmenovitě", Plocha::class.java.name, HlavniPlocha.otevrit(c).component?.className)
+            assertTrue(HlavniPlocha.hlaseni(c).toString(), HlavniPlocha.hlaseni(c).any { it == "cz.fuki.kino/Hlavni přednost 0" })
+            Kino.nouze(c)
+            assertFalse(HlavniPlocha.zapnuta(c)); assertFalse(Volby(c).domu); assertEquals(puvodni.jmeno, HlavniPlocha.stav(c).jmeno)
+        } finally { HlavniPlocha.nastav(c, false) }
     }
 
     /** Podle téhle značky se pozná restart. Emulátor Androidu 6 ji vydá; jestli i projektor, ukáže až projektor. */

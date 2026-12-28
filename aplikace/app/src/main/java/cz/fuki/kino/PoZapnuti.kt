@@ -12,7 +12,8 @@ import java.io.IOException
 import kotlin.math.abs
 
 /**
- * Plocha Kino sama po zapnutí projektoru. Hlavní plochou Androidu zůstává Projectivy: kdyby se Kino nerozběhlo, je kam se vrátit.
+ * Plocha Kino sama po zapnutí projektoru, když hlavní plochou Androidu je jiná (Projectivy, Xiaomi). Když je jí Kino
+ * ([HlavniPlocha]), otevírá ho Android a tohle je jen záloha.
  *
  * Cesty jsou tři, každé zapnutí otevře plochu nejvýš jednou a plocha potvrzuje právě ten pokus, kterým byla otevřena:
  * 1. Android po startu rozešle zprávu ([PoStartu]). Nepotřebuje službu usnadnění.
@@ -71,6 +72,8 @@ object PoZapnuti {
         }
         // Zpráva o startu umí přijít pozdě. Kdo si mezitím z plochy něco pustil, tomu se plocha přes to nevrátí.
         if (Domu.spusteno != 0L) return false
+        // Kino jako hlavní plocha naběhlo dřív, než zpráva o startu dorazila.
+        if (Vpredu.obrazovka != null) return false
         return otevri(c)
     }
 
@@ -104,7 +107,7 @@ object PoZapnuti {
             (p.getLong("cislo", 0) + 1).also { p.edit().putBoolean("ceka", true).putInt("nezdaru", n).putLong("cislo", it).putString("pokusBeh", b).putLong("pokusKdy", ted).putLong("pokusStart", start)
                 .putString("beh", b).putLong("start", start).putLong("po", ted).commit() }
         }
-        c.startActivity(Intent(c, Plocha::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(POKUS, cislo))
+        c.startActivity(HlavniPlocha.otevrit(c).putExtra(POKUS, cislo))
         return true
     }
 

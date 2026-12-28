@@ -215,7 +215,7 @@ class Obrazovka : Activity() {
      * Plocha je první: Nastavení je i to, co se otevře z Projectivy jako aplikace Fuki Kino, a jedno OK pak vede na plochu.
      */
     private fun hlavni() = Stranka("Nastavení", "Vyber, čeho se změna týká. U lístku pro HDMI, Televize a Plexu stačí na ploše podržet OK.") { listOfNotNull(
-        Radek("Otevřít plochu Kino", dal = true, klic = "kino") { startActivity(Intent(this, Plocha::class.java)) },
+        Radek("Otevřít plochu Kino", dal = true, klic = "kino") { startActivity(HlavniPlocha.otevrit(this)) },
         instalace(),
         *nase(jenNove = true),
         Radek("Plocha", { pocet(Spousteni.listky(this).size, "lístek", "lístky", "lístků") }, "Lístky a vstupy HDMI, vzhled, pozadí a videa, počasí", dal = true, klic = "plocha") { otevri(plocha()) },
@@ -256,7 +256,8 @@ class Obrazovka : Activity() {
         Radek("Zkouška TV", { "ČT sport a ČT2" }, "Jestli projektor přehraje živé vysílání", dal = true) { startActivity(Intent(this, ZkouskaTv::class.java)) })
     }
 
-    private fun projektor() = Stranka(PROJEKTOR, "Jak se Kino chová k ovladači a k projektoru, když se na nic nesahá.") { listOf(
+    private fun projektor() = Stranka(PROJEKTOR, "Jak se Kino chová k ovladači a k projektoru, když se na nic nesahá.") { listOfNotNull(
+        Radek("Hlavní plocha", { HlavniPlocha.stav(this).jmeno }, "Co naběhne po zapnutí projektoru", dal = true, klic = "hlavni") { otevri(hlavni()) },
         Radek("Tlačítko Domů", { if (!Domu.povolena(this)) "nastavit na Kino" else if (volby.domu) "‹  otevře Kino  ›" else "‹  otevře Projectivy  ›" }, "Na ovladači", zmen = if (Domu.povolena(this)) { _ -> domu() } else null) { domu() },
         prepinac("Druhé Domů vrátí zpět", if (domuBezi()) "Na ploše Kino tě Domů vrátí tam, odkud jsi přišel: do hry, na televizi nebo do aplikace" else DOMU_NEBEZI, { volby.domuZpet }) { volby.domuZpet = it },
         prepinac("Panel přes hru", if (domuBezi()) "Podrž Domů: lístky, hodiny, vzkazy a nákup se ukážou přes obraz a hra běží dál. Šipky a OK přepnou jinam, Zpět zavře." else DOMU_NEBEZI, { volby.panel }) { volby.panel = it },
@@ -264,7 +265,7 @@ class Obrazovka : Activity() {
             val d = Domu.ziva
             if (d == null) rekni("Nejdřív v Usnadnění zapni „${getString(R.string.domu)}“") else { d.panel.schovej(); d.panel.ukaz() }
         },
-        Radek("Po zapnutí projektoru", { if (volby.poZapnuti) "‹  otevře Kino  ›" else "‹  nechá Projectivy  ›" },
+        if (HlavniPlocha.zapnuta(this)) null else Radek("Po zapnutí projektoru", { if (volby.poZapnuti) "‹  otevře Kino  ›" else "‹  nechá Projectivy  ›" },
             if (PoZapnuti.vypnulaPojistka(this)) "Vypnulo se samo: plocha se po zapnutí dvakrát nerozběhla" else "Po startu i po probuzení ze spánku", zmen = { PoZapnuti.nastav(this, !volby.poZapnuti) }) { PoZapnuti.nastav(this, !volby.poZapnuti) },
         vyber("Klidová obrazovka", KLID, { "po $it min" }, { volby.klid }) { volby.klid = it },
         vyber("Zhasnout obraz", ZHASNOUT, { "po $it min" }, { volby.zhasnout }, "Černo a tlumené hodiny, video se zastaví") { volby.zhasnout = it },
@@ -277,10 +278,52 @@ class Obrazovka : Activity() {
             if (d == null) rekni("Nejdřív v Usnadnění zapni „${getString(R.string.domu)}“")
             else { d.ukazTitulek(Titulky.Titulek(0, "Zkušební titulek z Kina.\nKdyž ho vidíš přes hru, půjde to.", 30_000)); rekni("Titulek svítí půl minuty, přepni na Xbox") }
         },
-        Radek("Nouzový návrat k Projectivy", dal = true) { otevri(potvrd("Nouzový návrat", "Tlačítko Domů přestane otevírat Kino, po zapnutí zůstane Projectivy a hned se otevře. Nic se nesmaže. Zpátky to zapneš v Nastavení → Projektor.", "Vrátit Projectivy") {
+        Radek("Nastavení projektoru", podpis = "Obraz, síť, Usnadnění a servisní menu, bez cesty přes Projectivy", dal = true, klic = "menu") { otevri(menuProjektoru()) },
+        Radek("Nouzový návrat k Projectivy", dal = true) { otevri(potvrd("Nouzový návrat", "Kino přestane být hlavní plochou, tlačítko Domů přestane otevírat Kino, po zapnutí zůstane Projectivy a hned se otevře. Nic se nesmaže. Zpátky to zapneš v Nastavení → Projektor.", "Vrátit Projectivy") {
             Kino.nouze(this)
             Spousteni.aplikaci(this, Kino.PROJECTIVY)?.let { rekni("Projectivy: $it") }
         }) })
+    }
+
+    // ---- hlavní plocha ----
+
+    private fun hlavni() = Stranka("Hlavní plocha", "Co projektor ukáže hned po zapnutí. Projectivy ani plocha Xiaomi se tím nemažou, jen se samy neukážou.") {
+        val ano = HlavniPlocha.zapnuta(this)
+        val s = HlavniPlocha.stav(this)
+        listOfNotNull(
+            prepinac("Kino jako hlavní plocha", when {
+                !ano -> "Projektor naběhne rovnou do Kina a Domů ho otevře vždycky"
+                s.kdo == HlavniPlocha.Kdo.KINO -> "Hotovo, Android otevírá Kino"
+                s.kdo == HlavniPlocha.Kdo.ZEPTA_SE -> "Ještě ho jednou vyber v okně Androidu, řádek níž"
+                else -> "Přednost má v Androidu ${s.jmeno}. Kino se přes ni po zapnutí otevře samo."
+            }, { ano }) { HlavniPlocha.nastav(this, it); kresli() },
+            if (ano && s.kdo == HlavniPlocha.Kdo.ZEPTA_SE) Radek("Vybrat Kino natrvalo", { "okno Androidu" }, "Označ v něm Kino a zmáčkni pravé tlačítko (Vždy). Levé platí jen jednou.", dal = true, klic = "vybrat") { startActivity(HlavniPlocha.vybrat()) } else null,
+            if (ano && !Domu.povolena(this)) Radek("Služba Kina neběží", { "zapnout" }, "V Usnadnění zapni „${getString(R.string.domu)}“", dal = true, klic = "sluzba") { rekni(Domu.otevriNastaveni(this) ?: "Zapni „${getString(R.string.domu)}“") } else null,
+            if (ano && HlavniPlocha.projectivyHlida(this)) Radek("Projectivy pořád hlídá Domů", { "vypnout" }, "V Usnadnění vypni Projectivy a nech zapnuté „${getString(R.string.domu)}“", dal = true, klic = "projectivy") { rekni(Domu.otevriNastaveni(this) ?: "Vypni tam Projectivy") } else null,
+            vstupPres(),
+            Radek("Zkusit vstup HDMI ${vstup()}", podpis = "Přepne tam způsobem z řádku nad tím. Zpátky tlačítkem Domů.", klic = "zkusit") { Spousteni.hdmi(this, vstup())?.let { rekni(it) } },
+            Radek("Co projektor hlásí", podpis = "Kdo se o hlavní plochu hlásí. Kdyby něco nesedělo, vyfoť to Claudovi.", dal = true, klic = "plochy") { otevriPlochy() })
+    }
+
+    /** Vstup, na který vede první lístek pro HDMI, u Fukiho Xbox. */
+    private fun vstup() = Spousteni.listky(this).firstOrNull { it.druh == "hdmi" }?.cil?.toIntOrNull() ?: 1
+
+    /** Bez Projectivy musí na HDMI vést jiná cesta. Která na projektoru funguje, ukáže jen zkouška. */
+    private fun vstupPres(): Radek {
+        val cesty = Spousteni.cestyHdmi(this, vstup())
+        return vyber("Na HDMI přepíná", listOf("" to "samo (${cesty.first().jmeno})") + cesty.map { it.klic to it.jmeno }, { it }, { volby.hdmiCesta }, "Aby to šlo i bez Projectivy, vyber jinou a zkus ji") { volby.hdmiCesta = it }
+    }
+
+    private fun otevriPlochy() {
+        var ted: List<String>? = null
+        val s = Stranka("Co projektor hlásí", "Hlavní plochy a vstupy, jak je vidí Android.") { listOf(Radek("Hlavní plocha", podpis = ted?.joinToString("\n") ?: "Čtu…")) }
+        otevri(s)
+        vedle { val t = HlavniPlocha.hlaseni(applicationContext); runOnUiThread { ted = t; if (!isDestroyed && tady === s) kresli() } }
+    }
+
+    private fun menuProjektoru() = Stranka("Nastavení projektoru", "Obrazovky samotného projektoru. Zpátky do Kina vede Domů.") {
+        MenuProjektoru.nacti(this).map { m -> Radek(m.jmeno, podpis = m.podpis, dal = true) { if (m.zprava) sendBroadcast(m.zamer) else Spousteni.system(this, m.zamer)?.let { rekni("${m.jmeno}: $it") } } }
+            .ifEmpty { listOf(Radek("Projektor nic nenabízí", tlumene = true)) }
     }
 
     // ---- ladění ----
@@ -492,7 +535,7 @@ class Obrazovka : Activity() {
     }
 
     private fun video(x: Kino.Polozka) = Stranka(x.jmeno, if (x.zGitHubu) "Video z GitHubu. Teď: ${x.stav}." else "Vlastní video ze složky v projektoru. Teď: ${x.stav}.") { listOfNotNull(
-        Radek("Přehrát na ploše", podpis = "Otevře plochu a pustí ho hned, i když je vypnuté", video = x.video) { Plocha.ukazat = x.video; startActivity(Intent(this, Plocha::class.java)) },
+        Radek("Přehrát na ploše", podpis = "Otevře plochu a pustí ho hned, i když je vypnuté", video = x.video) { Plocha.ukazat = x.video; startActivity(HlavniPlocha.otevrit(this)) },
         Radek(if (x.vypnute) "Zapnout" else "Vypnout", podpis = if (x.vypnute) "Bude se zase střídat s ostatními" else "Na ploše nebude hrát, v projektoru zůstane", video = x.video) {
             Kino.vypni(applicationContext, x.klic, !x.vypnute); zpet(); rekni("${x.jmeno}: ${if (x.vypnute) "zapnuto" else "vypnuto"}")
         },

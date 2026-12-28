@@ -30,7 +30,7 @@
             </intent-filter>
         </activity>
 
-        <!-- Vlastní plocha. Hlavní plochou projektoru zůstává Projectivy, tahle se otevírá jako aplikace. -->
+        <!-- Vlastní plocha. Dokud ji Fuki v nastavení neudělá hlavní (.Hlavni níž), otevírá se jako aplikace. -->
         <activity
             android:name=".Plocha"
             android:banner="@drawable/kino"
@@ -38,6 +38,7 @@
             android:exported="true"
             android:label="@string/plocha"
             android:launchMode="singleTask"
+            android:stateNotNeeded="true"
             android:theme="@style/Cela">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -45,6 +46,20 @@
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- Kino jako hlavní plocha Androidu. Vypnuté, zapíná se v Nastavení → Projektor → Hlavní plocha (HlavniPlocha.kt). -->
+        <activity-alias
+            android:name=".Hlavni"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@drawable/ikona"
+            android:label="@string/plocha"
+            android:targetActivity=".Plocha">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity-alias>
         <activity android:name=".VsechnyAplikace" android:exported="false" android:theme="@style/Cela" />
         <activity android:name=".PresTelefon" android:exported="false" android:theme="@style/Cela" />
         <activity android:name=".PresPlex" android:exported="false" android:theme="@style/Cela" />
