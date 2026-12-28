@@ -34,7 +34,7 @@
         <activity
             android:name=".Plocha"
             android:banner="@drawable/kino"
-            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|mcc|mnc|locale|layoutDirection|uiMode|touchscreen"
             android:exported="true"
             android:label="@string/plocha"
             android:launchMode="singleTask"

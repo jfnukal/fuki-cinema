@@ -180,7 +180,7 @@ class Obrazovka : Activity() {
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
-        if (b == null && HlavniPlocha.radsiPlochu(this, intent)) { startActivity(HlavniPlocha.otevrit(this)); return finish() }
+        if (b == null && HlavniPlocha.radsiPlochu(this, intent, zKina = referrer?.host == packageName)) { startActivity(HlavniPlocha.otevrit(this)); return finish() }
         v = Vzhled(this)
         volby = Volby(this)
         nadpis = v.text(72, tucne = true)

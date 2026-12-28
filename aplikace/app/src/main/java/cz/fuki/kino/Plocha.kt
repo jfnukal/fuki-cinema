@@ -121,7 +121,9 @@ class Plocha : Activity() {
         super.onCreate(b)
         pokus = intent?.getLongExtra(PoZapnuti.POKUS, 0) ?: 0
         // Kdo Kino právě udělal hlavní plochou, má pod ním ještě tu, kterou si předtím otevřel jako aplikaci.
-        ziva?.get()?.takeIf { it !== this && !it.isFinishing }?.finish()
+        // Zničenou ne: tu nahradila tahle po změně nastavení systému (při startu projektoru běžně) a pro Android jsou obě
+        // jedna a táž, takže by zavřela sama sebe.
+        ziva?.get()?.takeIf { it !== this && !it.isFinishing && !it.isDestroyed }?.finish()
         ziva = java.lang.ref.WeakReference(this)
         if (Pojistka.spadlaOpakovane(this)) {
             val proc = Pojistka.proc(this)
@@ -303,7 +305,7 @@ class Plocha : Activity() {
     override fun onStop() {
         super.onStop()
         internet.konec()
-        if (!isFinishing) HlavniPlocha.prekryto(this)
+        if (!isFinishing && !isChangingConfigurations) HlavniPlocha.prekryto(this)
         zastavena = true
         vpreduOd = 0
         zavriVyber()

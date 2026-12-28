@@ -78,11 +78,11 @@ object HlavniPlocha {
 
     /**
      * Ikona „Fuki Kino“ odjakživa vede do nastavení. Když je ale Kino hlavní plochou a otevře ji projektor po startu,
-     * Projectivy nebo tlačítko Otevřít po instalaci, čeká se plocha. Zevnitř Kina se nastavení otevírá bez kategorie,
-     * takže se do něj dá dostat pořád, i přes [Pojistka].
+     * Projectivy nebo tlačítko Otevřít po instalaci, čeká se plocha. Těsně po startu i když ji někdo otevřel jinak než
+     * přes ikonu. Zevnitř Kina ([zKina]) se do nastavení dá dostat pořád, i přes [Pojistka].
      */
-    fun radsiPlochu(c: Context, z: Intent?): Boolean = zapnuta(c) && z?.action == Intent.ACTION_MAIN &&
-        (z.hasCategory(Intent.CATEGORY_LAUNCHER) || z.hasCategory(Intent.CATEGORY_LEANBACK_LAUNCHER))
+    internal fun radsiPlochu(c: Context, z: Intent?, zKina: Boolean, odStartu: Long = SystemClock.elapsedRealtime()): Boolean = !zKina && zapnuta(c) &&
+        (odStartu < START_MS || z?.action == Intent.ACTION_MAIN && (z.hasCategory(Intent.CATEGORY_LAUNCHER) || z.hasCategory(Intent.CATEGORY_LEANBACK_LAUNCHER)))
 
     /** Okno Androidu, ve kterém jde Kino vybrat natrvalo. */
     fun vybrat(): Intent = domu().addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

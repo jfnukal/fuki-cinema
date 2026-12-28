@@ -494,15 +494,34 @@ class PlochaTest {
         val ikona = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER).setClass(c, Obrazovka::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val plocha = i.addMonitor(Plocha::class.java.name, null, false)
         try {
-            assertFalse(HlavniPlocha.radsiPlochu(c, ikona))
+            assertFalse("dokud Kino není hlavní plochou", HlavniPlocha.radsiPlochu(c, ikona, false, 5_000))
             HlavniPlocha.nastav(c, true)
-            c.startActivity(ikona)
+            assertTrue("ikona kdykoli", HlavniPlocha.radsiPlochu(c, ikona, false, 3_600_000))
+            val holy = Intent(c, Obrazovka::class.java)
+            assertTrue("po startu projektoru i bez ikony", HlavniPlocha.radsiPlochu(c, holy, false, 20_000)); assertFalse("později ji někdo chtěl", HlavniPlocha.radsiPlochu(c, holy, false, 3_600_000))
+            assertFalse("z Kina se do nastavení dá dostat pořád", HlavniPlocha.radsiPlochu(c, holy, true, 20_000)); assertFalse(HlavniPlocha.radsiPlochu(c, ikona, true, 20_000))
+            // Odesílá shell, ne Kino: jako kdyby ikonu otevřel projektor.
+            i.uiAutomation.executeShellCommand("am start -a android.intent.action.MAIN -c android.intent.category.LEANBACK_LAUNCHER -n cz.fuki.kino/.Obrazovka").close()
             val p = i.waitForMonitorWithTimeout(plocha, 15_000); assertNotNull("otevřela se plocha", p)
             cekej("a zůstala vepředu") { Vpredu.obrazovka == Plocha::class.java }
-            assertFalse("z Kina se do nastavení dá dostat pořád", HlavniPlocha.radsiPlochu(c, Intent(c, Obrazovka::class.java)))
             assertTrue(Zaznam.precti(c).toString(), Zaznam.precti(c).any { "nastavení, otevírá" in it })
             na { p!!.finish() }
         } finally { i.removeMonitor(plocha); HlavniPlocha.nastav(c, false); PoZapnuti.nastav(c, false) }
+    }
+
+    /** Android při startu projektoru plochu znovu vytvoří, když se změní nastavení systému. Nová nesmí zavřít sama sebe. */
+    @Test fun znovuVytvorenaPlochaZustane() {
+        videa()
+        val p = otevri()
+        val dalsi = i.addMonitor(Plocha::class.java.name, null, false)
+        try {
+            na { p.recreate() }
+            val q = i.waitForMonitorWithTimeout(dalsi, 15_000) as? Plocha; assertNotNull("vytvořila se znovu", q)
+            cekej("stará je pryč") { p.isDestroyed }
+            SystemClock.sleep(3_000)
+            assertFalse("nová se nezavřela", q!!.isFinishing || q.isDestroyed); assertEquals(Plocha::class.java, Vpredu.obrazovka)
+            na { q.finish() }
+        } finally { i.removeMonitor(dalsi) }
     }
 
     /** Kino naběhne dřív než Wi-Fi. Jak se projektor připojí, řekne si o data hned. */
