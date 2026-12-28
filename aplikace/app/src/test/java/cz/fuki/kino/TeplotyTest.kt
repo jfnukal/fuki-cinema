@@ -26,17 +26,4 @@ class TeplotyTest {
         soubor("class/hwmon/hwmon0/name", "tmp75"); soubor("class/hwmon/hwmon0/temp1_input", "38000"); soubor("class/hwmon/hwmon0/temp2_input", "41000")
         assertEquals(listOf("Procesor 62 °C", "tmp75 1 38 °C", "tmp75 2 41 °C"), Teploty.nacti().map { "${it.jmeno} ${it.hodnota}" })
     }
-
-    /** Otevře se jen soubor o měření. O ostatních stačí vědět, že tam jsou: čtení některých ovladačů něco dělá. */
-    @Test fun pruzkumCteJenMereni() {
-        Teploty.sys = slozka.root
-        soubor("class/projector/laser/laser_temp", "58\n"); soubor("class/projector/laser/power_on", "tohle se nesmí objevit"); soubor("class/projector/laser/uevent", "")
-        soubor("class/graphics/fb0/temp", "nesouvisí"); soubor("bus/i2c/devices/1-001b/name", "dlpc3439\n")
-        assertEquals(listOf("projector/laser: laser_temp=58, power_on", "i2c: 1-001b dlpc3439"), Teploty.ovladace())
-    }
-
-    @Test fun zeSystemuJenTeploty() {
-        val vse = listOf("persist.sys.laser.temp" to "57", "sys.fan.speed" to "3", "ro.serialno" to "TAJNE", "wifi.interface" to "wlan0", "global/device_name" to "TAJNE", "ro.product.template" to "x", "sys.fantasy" to "x", "ntc" to "9".repeat(90))
-        assertEquals(listOf("persist.sys.laser.temp = 57", "sys.fan.speed = 3", "ntc = " + "9".repeat(40)), Teploty.jenTeplotni(vse))
-    }
 }

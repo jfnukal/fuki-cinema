@@ -311,25 +311,12 @@ class Obrazovka : Activity() {
         otevri(Stranka(TEPLOTY, "Teplotu procesoru dává Android. Laser a barevné kolo zatím ukazuje jen servisní menu, průzkum zjistí, jestli je umí přečíst i Kino.") {
             teploty.map { u -> Radek(u.jmeno, { teploty.firstOrNull { it.klic == u.klic }?.hodnota.orEmpty() }, klic = u.klic) }
                 .ifEmpty { listOf(Radek(if (zmereno) "Žádnou teplotu projektor aplikaci neukázal" else "Měřím…")) } +
-                Radek("Průzkum projektoru", podpis = "Vypíše, co se dá číst. Vyfoť to a pošli Claudovi. Jen čte, nic nemění.", dal = true, klic = "pruzkum") { otevriPruzkum() }
+                Radek("Průzkum projektoru", { "QR kód" }, "Najde, odkud servisní menu teploty bere. Jen čte, nic nemění.", dal = true, klic = "pruzkum") {
+                    Pruzkum.spust(this)
+                    startActivity(Intent(this, PresTelefon::class.java).putExtra(PresTelefon.PRUZKUM, true))
+                }
         })
         merTeploty()
-    }
-
-    private fun otevriPruzkum() {
-        val casti = ArrayList<Teploty.Cast>()
-        var hotovo = false
-        val s = Stranka("Průzkum projektoru", "Vyfoť všechno, i to, co je níž. Posouvá se šipkami.") {
-            casti.flatMap { c -> if (c.radky.isEmpty()) listOf(Radek(c.nadpis, podpis = "nic")) else c.radky.chunked(PO_KOLIKA).mapIndexed { i, r -> Radek(if (i == 0) c.nadpis else "${c.nadpis} ${i + 1}", podpis = r.joinToString("\n")) } } +
-                if (hotovo) emptyList() else listOf(Radek("Hledám…"))
-        }
-        otevri(s)
-        fun ukaz() { if (!isDestroyed && tady === s) kresli() }
-        val c = applicationContext
-        vedle {
-            try { Teploty.pruzkum(c) { cast -> runOnUiThread { casti += cast; ukaz() } } }
-            finally { runOnUiThread { hotovo = true; ukaz() } }
-        }
     }
 
     private fun aktualizace() = Stranka("Aktualizace a telefon", "Odkazy, město a vlastní jména lístků nastavíš nejlíp telefonem.") { listOfNotNull(
@@ -956,8 +943,6 @@ class Obrazovka : Activity() {
 
     private companion object {
         private const val TEPLOTY = "Teploty projektoru"
-        /** Řádků průzkumu v jednom rámečku: vyšší by se nevešel na plátno a nešel by celý vyfotit. */
-        private const val PO_KOLIKA = 8
         const val DOMU_NEBEZI = "Funguje, jen když tlačítko Domů otevírá Kino (první řádek)"
         /** Stránky, které ukazují verzi a nabídku nové. */
         val S_VERZI = setOf("Nastavení", "Aktualizace a telefon")
