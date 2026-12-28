@@ -24,6 +24,8 @@ import android.view.ViewGroup
 import android.widget.TextView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.*
@@ -513,15 +515,16 @@ class PlochaTest {
     @Test fun znovuVytvorenaPlochaZustane() {
         videa()
         val p = otevri()
-        val dalsi = i.addMonitor(Plocha::class.java.name, null, false)
-        try {
-            na { p.recreate() }
-            val q = i.waitForMonitorWithTimeout(dalsi, 15_000) as? Plocha; assertNotNull("vytvořila se znovu", q)
-            cekej("stará je pryč") { p.isDestroyed }
-            SystemClock.sleep(3_000)
-            assertFalse("nová se nezavřela: končí ${q!!.isFinishing}, zničená ${q.isDestroyed}, táž ${q === p}, vepředu ${Vpredu.obrazovka}", q.isFinishing || q.isDestroyed); assertEquals(Plocha::class.java, Vpredu.obrazovka)
-            na { q.finish() }
-        } finally { i.removeMonitor(dalsi) }
+        na { p.recreate() }
+        cekej("stará je pryč") { p.isDestroyed }
+        var q: Plocha? = null
+        cekej("vytvořila se znovu") {
+            na { q = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).filterIsInstance<Plocha>().firstOrNull { it !== p } }
+            q != null
+        }
+        SystemClock.sleep(3_000)
+        assertFalse("nová se nezavřela", q!!.isFinishing || q!!.isDestroyed); assertEquals(Plocha::class.java, Vpredu.obrazovka)
+        na { q!!.finish() }
     }
 
     /** Kino naběhne dřív než Wi-Fi. Jak se projektor připojí, řekne si o data hned. */
