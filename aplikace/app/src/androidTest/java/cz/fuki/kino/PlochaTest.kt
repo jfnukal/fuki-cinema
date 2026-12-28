@@ -500,8 +500,8 @@ class PlochaTest {
             val holy = Intent(c, Obrazovka::class.java)
             assertTrue("po startu projektoru i bez ikony", HlavniPlocha.radsiPlochu(c, holy, false, 20_000)); assertFalse("později ji někdo chtěl", HlavniPlocha.radsiPlochu(c, holy, false, 3_600_000))
             assertFalse("z Kina se do nastavení dá dostat pořád", HlavniPlocha.radsiPlochu(c, holy, true, 20_000)); assertFalse(HlavniPlocha.radsiPlochu(c, ikona, true, 20_000))
-            // Odesílá shell, ne Kino: jako kdyby ikonu otevřel projektor.
-            i.uiAutomation.executeShellCommand("am start -a android.intent.action.MAIN -c android.intent.category.LEANBACK_LAUNCHER -n cz.fuki.kino/.Obrazovka").close()
+            // Odesílá zkušební aplikace, ne Kino: jako kdyby ikonu otevřel projektor.
+            i.context.startActivity(ikona)
             val p = i.waitForMonitorWithTimeout(plocha, 15_000); assertNotNull("otevřela se plocha", p)
             cekej("a zůstala vepředu") { Vpredu.obrazovka == Plocha::class.java }
             assertTrue(Zaznam.precti(c).toString(), Zaznam.precti(c).any { "nastavení, otevírá" in it })
@@ -519,7 +519,7 @@ class PlochaTest {
             val q = i.waitForMonitorWithTimeout(dalsi, 15_000) as? Plocha; assertNotNull("vytvořila se znovu", q)
             cekej("stará je pryč") { p.isDestroyed }
             SystemClock.sleep(3_000)
-            assertFalse("nová se nezavřela", q!!.isFinishing || q.isDestroyed); assertEquals(Plocha::class.java, Vpredu.obrazovka)
+            assertFalse("nová se nezavřela: končí ${q!!.isFinishing}, zničená ${q.isDestroyed}, táž ${q === p}, vepředu ${Vpredu.obrazovka}", q.isFinishing || q.isDestroyed); assertEquals(Plocha::class.java, Vpredu.obrazovka)
             na { q.finish() }
         } finally { i.removeMonitor(dalsi) }
     }
