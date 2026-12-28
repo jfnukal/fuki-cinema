@@ -66,7 +66,10 @@ class Sifra(klic: ByteArray) {
  * Uložený odkaz na kalendář, teploměr ani klíč k Plexu stránka nikdy nevrací.
  * [pruzkum] = stránka jen ukáže, co našel [Pruzkum]. Na nastavení se přes ni ptát ani sahat nedá.
  */
-class Telefon(private val c: Context, private val pocasi: Pocasi, private val pruzkum: Boolean = false, private val ulozeno: () -> Unit) {
+class Telefon(private val c: Context, private val pocasi: Pocasi, private val pruzkum: Boolean, private val ulozeno: () -> Unit) {
+    /** Zvlášť, ne jako nepovinný parametr: s ním Android 6 v dlouhé zkoušce nastaveniZTelefonu ztratil pole z listOf. */
+    constructor(c: Context, pocasi: Pocasi, ulozeno: () -> Unit) : this(c, pocasi, false, ulozeno)
+
     private val volby = Volby(c)
     private val klic = Sifra.nahoda(16)
     private val sifra = Sifra(klic)
