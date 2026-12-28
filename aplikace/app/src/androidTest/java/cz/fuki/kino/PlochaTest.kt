@@ -935,7 +935,8 @@ class PlochaTest {
             // Čidlo, které přestane odpovídat, o řádek nepřijde a ovladač zůstane, kde byl.
             naRadek(o, "Laser 2"); File(sys, "$ovladac/projector-3-temp/temp").delete()
             cekej("řekne, že neměří: ${vyber(o)}") { vyber(o) == "Laser 2: neměří" }
-            assertTrue("ostatní řádky zůstaly: ${napsano()}", napsano().containsAll(listOf("Laser 1", "81 °C", "Laser 2", "neměří", "Barevné kolo", "67 °C")))
+            // Seznam je schválně až uvnitř cekej, viz AGENTS.md: přímo v těle dlouhé zkoušky z něj emulátor Androidu 6 umí udělat null.
+            cekej("ostatní řádky zůstaly: ${napsano()}") { napsano().containsAll(listOf("Laser 1", "81 °C", "Laser 2", "neměří", "Barevné kolo", "67 °C")) }
             soubor("$ovladac/projector-3-temp/temp", "76"); cekej("a zase měří: ${vyber(o)}") { vyber(o) == "Laser 2: 76 °C" }
             // Staré číslo se neukazuje: hodiny, podle kterých je každé měření dávno.
             val skok = java.util.concurrent.atomic.AtomicLong(SystemClock.elapsedRealtime())
