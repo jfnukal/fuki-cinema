@@ -73,7 +73,7 @@ object PoZapnuti {
         // Zpráva o startu umí přijít pozdě. Kdo si mezitím z plochy něco pustil, tomu se plocha přes to nevrátí.
         if (Domu.spusteno != 0L) return false
         // Kino jako hlavní plocha naběhlo dřív, než zpráva o startu dorazila.
-        if (Vpredu.obrazovka != null) return false
+        if (HlavniPlocha.zapnuta(c) && Vpredu.obrazovka != null) return false
         return otevri(c)
     }
 

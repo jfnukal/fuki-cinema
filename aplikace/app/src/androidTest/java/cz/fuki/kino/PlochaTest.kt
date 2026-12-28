@@ -425,7 +425,7 @@ class PlochaTest {
         val m = c.getSystemService(Context.ACCESSIBILITY_SERVICE) as android.view.accessibility.AccessibilityManager
         val s = m.installedAccessibilityServiceList.single { it.resolveInfo.serviceInfo.packageName == c.packageName }
         assertEquals(android.accessibilityservice.AccessibilityServiceInfo.CAPABILITY_CAN_REQUEST_FILTER_KEY_EVENTS, s.capabilities)
-        assertEquals(listOf(Kino.PROJECTIVY), s.packageNames.toList())
+        assertEquals("sleduje jen cizí plochy, nic jiného", listOf(Kino.PROJECTIVY, HlavniPlocha.XIAOMI), s.packageNames.toList())
         assertFalse("sama se zapnout nesmí", Domu.povolena(c))
     }
 

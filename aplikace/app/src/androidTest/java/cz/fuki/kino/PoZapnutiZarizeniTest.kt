@@ -206,11 +206,15 @@ class PoZapnutiZarizeniTest {
 
     /** Kino jako hlavní plocha naběhne dřív, než zpráva o startu dorazí. Podruhé se přes sebe neotevře. */
     @Test fun kdyzUzKinoBeziPoStartuSeNeotevira() {
-        PoZapnuti.nastav(c, true)
-        Vpredu.obrazovka = Plocha::class.java
-        start()
-        assertEquals(0, plocha.hits); assertFalse("a nepočítá se to jako pokus", pamet().getBoolean("ceka", false))
-        Vpredu.obrazovka = null
+        try {
+            HlavniPlocha.nastav(c, true)
+            Vpredu.obrazovka = Plocha::class.java
+            start()
+            assertEquals(0, plocha.hits); assertFalse("a nepočítá se to jako pokus", pamet().getBoolean("ceka", false))
+            // Kdyby po dalším zapnutí vyhrála jiná plocha, záloha Kino otevře.
+            Vpredu.obrazovka = null; dalsiZapnuti(); start()
+            assertEquals(1, plocha.hits)
+        } finally { Vpredu.obrazovka = null; HlavniPlocha.nastav(c, false) }
     }
 
     /** Zapnutí hlavní plochy si vezme i zálohu po startu a Domů, nouzový návrat vypne všechno. */
