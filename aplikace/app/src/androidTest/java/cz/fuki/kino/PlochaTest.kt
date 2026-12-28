@@ -913,6 +913,31 @@ class PlochaTest {
         klavesa(ZPET); SystemClock.sleep(500); assertTrue("Zpět z první stránky zavře", o.isFinishing || o.isDestroyed)
     }
 
+    /** Fuki 28. 12.: teploty v nastavení Kina místo servisního menu. */
+    @Test fun teplotyProjektoru() {
+        val sys = File(c.filesDir, "sys-zkouska").apply { deleteRecursively() }
+        fun soubor(cesta: String, co: String) = File(sys, cesta).apply { parentFile!!.mkdirs(); writeText(co) }
+        soubor("class/thermal/thermal_zone0/type", "soc_thermal\n"); soubor("class/thermal/thermal_zone0/temp", "61000\n")
+        soubor("class/projector/laser/laser_temp", "58\n")
+        Teploty.sys = sys
+        try {
+            val o = spust(Obrazovka::class.java)
+            fun napsano() = na { texty(o.window.decorView) }
+            naRadek(o, "Projektor"); klavesa(OK); naRadek(o, "Teploty projektoru")
+            cekej("procesor je vidět už tady: ${vyber(o)}") { vyber(o) == "Teploty projektoru: 61 °C" }
+            klavesa(OK)
+            cekej("teplota: ${napsano()}") { "Procesor" in napsano() && "61 °C" in napsano() }
+            soubor("class/thermal/thermal_zone0/temp", "64000")
+            cekej("měří se pořád: ${napsano()}") { "64 °C" in napsano() }
+            snimek("29-teploty")
+            naRadek(o, "Průzkum projektoru"); klavesa(OK)
+            cekej("průzkum doběhl: ${napsano()}") { "Programy výrobce" in napsano() && "Hledám…" !in napsano() }
+            assertTrue(napsano().toString(), napsano().any { "projector/laser: laser_temp=58" in it })
+            snimek("29-pruzkum")
+            klavesa(ZPET); assertTrue(vyber(o), vyber(o).startsWith("Průzkum projektoru"))
+        } finally { Teploty.sys = File("/sys"); sys.deleteRecursively() }
+    }
+
     /** Fuki 22. 12.: „Aplikace bych si rád zvolil, které chci vidět primárně, které vůbec.“ */
     @Test fun aplikaceHlavniASkryte() {
         val v = Volby(c); v.aplikaceHlavni = emptyList(); v.aplikaceSkryte = emptySet()
