@@ -21,9 +21,10 @@ class PresTelefon : Activity() {
         super.onResume()
         val v = Vzhled(this)
         val stav = v.text(34, Vzhled.DATUM)
-        val t = Telefon(applicationContext, Pocasi(Kino.sit(this))) { runOnUiThread { stav.text = "Uloženo. Můžeš upravovat dál, nebo dát Zpět." } }
+        val pruzkum = intent.getBooleanExtra(PRUZKUM, false)
+        val t = Telefon(applicationContext, Pocasi(Kino.sit(this)), pruzkum) { runOnUiThread { stav.text = "Uloženo. Můžeš upravovat dál, nebo dát Zpět." } }
         telefon = t
-        val text = sloupec(v, "Nastavení z telefonu", if (t.adresa != null) "Namiř foťák telefonu na kód. Telefon musí být na stejné wifi jako projektor."
+        val text = sloupec(v, if (pruzkum) "Průzkum projektoru" else "Nastavení z telefonu", if (t.adresa != null) "Namiř foťák telefonu na kód. Telefon musí být na stejné wifi jako projektor." + if (pruzkum) " V telefonu dej Zkopírovat a vlož to do chatu s Claudem." else ""
             else "Projektor není v domácí síti. Připoj ho k wifi a otevři tuhle obrazovku znovu.")
         text.addView(stav, pod(v, 40))
         setContentView(radek(v, text, t.adresa?.let { a -> ImageView(this).apply { setImageBitmap(Telefon.qr(a, v.px(520))); contentDescription = "QR kód" } }))
@@ -31,6 +32,9 @@ class PresTelefon : Activity() {
 
     /** I tlačítko Domů a spuštění jiné aplikace. Na [onDestroy] se Android vůbec nemusí dostat. */
     override fun onPause() { telefon?.konec(); telefon = null; super.onPause() }
+
+    /** [PRUZKUM] = místo nastavení ukáže telefon jen výsledek [Pruzkum], nic měnit nejde. */
+    companion object { const val PRUZKUM = "pruzkum" }
 }
 
 /** Přihlášení k Plexu kódem. Heslo se zadává jen na telefonu na stránce Plexu. */
