@@ -162,10 +162,24 @@ class Obrazovka : Activity() {
     override fun onResume() { super.onResume(); kresli(); obnova.run() }
     override fun onPause() { if (::stav.isInitialized) stav.removeCallbacks(obnova); super.onPause() }
 
-    /** Po zapnutí projektoru Wi-Fi ještě neběží. Jak naběhne, novou verzi si nastavení najde samo. */
-    private val internet by lazy { Internet(this) { stav.postDelayed({ if (!isDestroyed) hledejPriOtevreni() }, 2_000) } }
+    /**
+     * Po zapnutí projektoru Wi-Fi ještě neběží. Jak naběhne, novou verzi si nastavení najde samo. Když hledání skončí
+     * bez internetu, zopakuje se: síť bývá hlášená dřív, než přes ni něco projde, a předchozí dotaz mohl skončit až po
+     * jejím naběhnutí.
+     */
+    internal val internet by lazy { Internet(this) { hledejZnovuZa(2_000) } }
+    private var bezSite = false
+    private var pokusu = POKUSU
+    private val hledejZnovu = Runnable { if (!isDestroyed && !zastaveno) hledejPriOtevreni() }
+    private fun hledejZnovuZa(ms: Long) { pokusu = POKUSU; stav.removeCallbacks(hledejZnovu); stav.postDelayed(hledejZnovu, ms) }
 
-    override fun onStart() { super.onStart(); zastaveno = false; internet.hlidej() }
+    override fun onStart() {
+        super.onStart()
+        zastaveno = false
+        internet.hlidej()
+        // Kdo si odskočil připojit Wi-Fi, tomu po návratu nezůstane stará chyba.
+        if (bezSite) hledejZnovuZa(0)
+    }
 
     /** Návrat na plochu: Projectivy potřebuje chvilku, než začne upozornění poslouchat. */
     override fun onStop() {
@@ -215,7 +229,7 @@ class Obrazovka : Activity() {
         hledejPriOtevreni()
     }
 
-    private fun hledejPriOtevreni() = prace("Hledám novou verzi…") { hledejNovou() }
+    private fun hledejPriOtevreni() = prace("Hledám novou verzi…", hledani = true) { hledejNovou() }
     /** Proč se místo plochy otevřelo nastavení. Null = otevřel ho člověk. */
     private var posledniPad: String? = null
 
@@ -313,7 +327,7 @@ class Obrazovka : Activity() {
             if (ano && !Domu.povolena(this)) Radek("Služba Kina neběží", { "zapnout" }, "V Usnadnění zapni „${getString(R.string.domu)}“", dal = true, klic = "sluzba") { rekni(Domu.otevriNastaveni(this) ?: "Zapni „${getString(R.string.domu)}“") } else null,
             if (ano && HlavniPlocha.projectivyHlida(this)) Radek("Projectivy pořád hlídá Domů", { "vypnout" }, "V Usnadnění vypni Projectivy a nech zapnuté „${getString(R.string.domu)}“", dal = true, klic = "projectivy") { rekni(Domu.otevriNastaveni(this) ?: "Vypni tam Projectivy") } else null,
             vstupPres(),
-            Radek("Zkusit vstup HDMI ${vstup()}", podpis = "Přepne tam způsobem z řádku nad tím. Zpátky tlačítkem Domů.", klic = "zkusit") { Spousteni.hdmi(this, vstup())?.let { rekni(it) } },
+            Radek("Zkusit vstup HDMI ${vstup()}", podpis = "Přepne tam jen způsobem z řádku nad tím, žádný jiný nezaskočí. Zpátky tlačítkem Domů.", klic = "zkusit") { Spousteni.zkusHdmi(this, vstup())?.let { rekni(it) } },
             Radek("Co projektor hlásí", podpis = "Kdo se o hlavní plochu hlásí. Kdyby něco nesedělo, vyfoť to Claudovi.", dal = true, klic = "plochy") { otevriPlochy() })
     }
 
@@ -391,7 +405,7 @@ class Obrazovka : Activity() {
     private fun aktualizace() = Stranka("Aktualizace a telefon", "Odkazy, město a vlastní jména lístků nastavíš nejlíp telefonem.") { listOfNotNull(
         instalace(),
         *nase(jenNove = false),
-        Radek("Zkontrolovat nová videa a verzi", klic = "kontrola") { prace("Kontroluji GitHub…") { Kino.zkontroluj(applicationContext); hledejNovou() } },
+        Radek("Zkontrolovat nová videa a verzi", klic = "kontrola") { prace("Kontroluji GitHub…", hledani = true) { Kino.zkontroluj(applicationContext); hledejNovou() } },
         Radek("Nastavit z telefonu", { "QR kód" }, dal = true, klic = "telefon") { naTelefon() },
         Radek("Novinky", podpis = "Co přibylo v posledních verzích", dal = true, klic = "novinky") { otevri(novinky()) },
         Radek("Paměť aplikace", { pamet() }, "Kolik si Kino právě bere z paměti projektoru", klic = "pamet"))
@@ -991,13 +1005,22 @@ class Obrazovka : Activity() {
         }
     }.toTypedArray()
 
-    private fun prace(popis: String, co: () -> Unit) {
+    /** [hledani] = když to skončí jen proto, že projektor není na internetu, zkusí se to za chvilku znovu. */
+    private fun prace(popis: String, hledani: Boolean = false, co: () -> Unit) {
         if (pracuje) return
         pracuje = true
         rekni(popis)
         Thread {
-            val chyba = try { co(); "" } catch (e: Exception) { Kino.nepovedlo(e) }
-            runOnUiThread { pracuje = false; if (!isDestroyed && (chyba.isNotEmpty() || zprava.text.toString() == popis)) rekni(chyba) }
+            var bez = false
+            val chyba = try { co(); "" } catch (e: Exception) { bez = Kino.bezSite(e); Kino.nepovedlo(e) }
+            runOnUiThread {
+                pracuje = false
+                if (isDestroyed) return@runOnUiThread
+                if (chyba.isNotEmpty() || zprava.text.toString() == popis) rekni(chyba)
+                if (!hledani) return@runOnUiThread
+                bezSite = bez
+                if (bez && pokusu > 0) { pokusu--; stav.removeCallbacks(hledejZnovu); stav.postDelayed(hledejZnovu, 5_000) }
+            }
         }.start()
     }
 
@@ -1015,6 +1038,8 @@ class Obrazovka : Activity() {
         /** Na téhle stránce je teplota laseru vidět taky, proto se na ní měří. */
         private const val PROJEKTOR = "Projektor"
         const val DOMU_NEBEZI = "Funguje, jen když tlačítko Domů otevírá Kino (první řádek)"
+        /** Kolikrát se hledání nové verze samo zopakuje, když projektor není na internetu. Každé připojení začíná znovu. */
+        const val POKUSU = 3
         /** Stránky, které ukazují verzi a nabídku nové. */
         val S_VERZI = setOf("Nastavení", "Aktualizace a telefon")
         /** Kolik snímků z videí si nastavení drží v paměti. Jeden má necelý megabajt, ostatní se berou ze souboru. */

@@ -84,6 +84,17 @@ object HlavniPlocha {
     internal fun radsiPlochu(c: Context, z: Intent?, zKina: Boolean, odStartu: Long = SystemClock.elapsedRealtime()): Boolean = !zKina && zapnuta(c) &&
         (odStartu < START_MS || z?.action == Intent.ACTION_MAIN && (z.hasCategory(Intent.CATEGORY_LAUNCHER) || z.hasCategory(Intent.CATEGORY_LEANBACK_LAUNCHER)))
 
+    // ---- je člověk jinde než v Kinu? ----
+
+    /**
+     * Fuki si z Kina něco pustil (Xbox, Plex, Projectivy) a do Kina se ještě nevrátil. Na rozdíl od [Domu.spusteno] to
+     * přežije výměnu verze, při které Android proces Kina ukončí. Čte to [PoInstalaci].
+     */
+    fun venku(c: Context): Boolean = pamet(c).getBoolean("venku", false)
+    /** Volá [Spousteni], když se z Kina odchází, a [Vpredu], když se ukáže kterákoli obrazovka Kina. */
+    internal fun venku(c: Context, ano: Boolean) { if (venku(c) != ano) pamet(c).edit().putBoolean("venku", ano).apply() }
+    private fun pamet(c: Context) = c.getSharedPreferences("hlavni", Context.MODE_PRIVATE)
+
     /** Okno Androidu, ve kterém jde Kino vybrat natrvalo. */
     fun vybrat(): Intent = domu().addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
@@ -112,19 +123,22 @@ object HlavniPlocha {
     /** Jak dlouho po startu Androidu patří obraz ještě výrobci. */
     private const val START_MS = 2 * 60_000L
     private val ui by lazy { Handler(Looper.getMainLooper()) }
-    private val poStartu = Navraty()
+    /** Jedna pojistka pro oba návraty, po startu i přes službu [Domu]. Dvě by dohromady pustily dvakrát tolik. */
+    internal var navraty = Navraty()
 
     /**
      * Plocha Kino zmizela z plátna. Projektory Xiaomi asi 20 vteřin po startu ještě jednou ukážou svou úvodní obrazovku,
      * i když je hlavní plocha jiná (poznatky k MiTV4 s Androidem 6 v projektu Aerial). Kdo si z Kina nic nepustil, tomu
      * se Kino vrátí. Později už ne: to si člověk nejspíš něco otevřel ovladačem.
      */
-    internal fun prekryto(c: Context) {
+    internal fun prekryto(c: Context, odStartu: () -> Long = SystemClock::elapsedRealtime) {
         val a = c.applicationContext
-        if (SystemClock.elapsedRealtime() > START_MS || !zapnuta(a)) return
+        // Platí to teď i za vteřinu: mezitím může Fuki hlavní plochu vypnout nebo dvě minuty uplynout.
+        fun plati() = odStartu() <= START_MS && zapnuta(a)
+        if (!plati()) return
         ui.postDelayed({
             val sviti = (a.getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive
-            if (vratitPoStartu(Vpredu.obrazovka != null, Domu.spusteno, Domu.nechat, sviti) && poStartu.smi(SystemClock.uptimeMillis())) { Zaznam.pis(a, "plochu po startu něco překrylo, vracím ji"); a.startActivity(otevrit(a)) }
+            if (plati() && vratitPoStartu(Vpredu.obrazovka != null, Domu.spusteno, Domu.nechat, sviti) && navraty.smi(SystemClock.uptimeMillis())) { Zaznam.pis(a, "plochu po startu něco překrylo, vracím ji"); a.startActivity(otevrit(a)) }
         }, 1_000)
     }
     internal fun vratitPoStartu(kinoVpredu: Boolean, spusteno: Long, nechat: Boolean, sviti: Boolean) = sviti && !kinoVpredu && spusteno == 0L && !nechat

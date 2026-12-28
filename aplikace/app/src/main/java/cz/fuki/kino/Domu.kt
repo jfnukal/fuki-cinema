@@ -77,15 +77,13 @@ class Domu : AccessibilityService() {
         naPlochu()
     }
 
-    private val navraty = HlavniPlocha.Navraty()
-
     /** Kino má být hlavní plochou, a přesto se ukázala jiná (Projectivy nebo plocha Xiaomi): Kino se otevře přes ni. */
     private fun hlavniPlocha(e: AccessibilityEvent) {
         val b = e.packageName?.toString(); val t = e.className?.toString()
         if (t != DOMOV_PROJECTIVY && !HlavniPlocha.jeCizi(b, t, HlavniPlocha.kandidati(this), packageName)) return
         if (PoZapnuti.poStartu(this)) return
         val ted = SystemClock.uptimeMillis()
-        if (!vytlacit(ted, stisk, spusteno, nechat) || !navraty.smi(ted)) return
+        if (!vytlacit(ted, stisk, spusteno, nechat) || !HlavniPlocha.navraty.smi(ted)) return
         stisk = 0; spusteno = 0
         Zaznam.pis(this, "ukázala se plocha $b, otevírám Kino přes ni")
         naPlochu()

@@ -8,7 +8,7 @@ import android.os.Bundle
 class Vpredu : Application(), Application.ActivityLifecycleCallbacks {
     override fun onCreate() { super.onCreate(); registerActivityLifecycleCallbacks(this); Zaznam.hlidejPady(this); Zaznam.pis(this, "Kino se spustilo, verze ${BuildConfig.VERSION_NAME}") }
 
-    override fun onActivityResumed(a: Activity) { obrazovka = a.javaClass }
+    override fun onActivityResumed(a: Activity) { obrazovka = a.javaClass; HlavniPlocha.venku(this, false) }
     // Další obrazovka se ukáže až po téhle pauze, ale pro jistotu se maže jen to, co opravdu odchází.
     override fun onActivityPaused(a: Activity) { if (obrazovka == a.javaClass) obrazovka = null }
     override fun onActivityCreated(a: Activity, b: Bundle?) {

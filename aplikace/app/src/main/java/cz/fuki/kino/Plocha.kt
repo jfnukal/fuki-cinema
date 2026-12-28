@@ -765,11 +765,14 @@ object Pojistka {
         val n = p(c).getInt("pokusu", 0)
         val dost = n >= if (p(c).contains("pad")) 2 else 5
         p(c).edit().putInt("pokusu", if (dost) 0 else n + 1).commit()
+        startuje = !dost
         return dost
     }
-    fun pad(c: Context, co: String) { p(c).edit().putString("pad", co).commit() }
+    /** Plocha se právě otevírá a ještě nepotvrdila, že drží. Pád čehokoli jiného v Kinu (televize) její pokusy neubírá. */
+    @Volatile private var startuje = false
+    fun pad(c: Context, co: String) { if (startuje) p(c).edit().putString("pad", co).commit() }
     fun proc(c: Context): String = p(c).getString("pad", null)?.let { "Naposledy spadla: $it" } ?: "Pětkrát po sobě ji něco zavřelo hned po otevření"
-    fun vporadku(c: Context) = p(c).edit().putInt("pokusu", 0).remove("pad").apply()
+    fun vporadku(c: Context) { startuje = false; p(c).edit().putInt("pokusu", 0).remove("pad").apply() }
 }
 
 /** Dnešní události. Výpadek se nikdy neukáže jako prázdný den. */

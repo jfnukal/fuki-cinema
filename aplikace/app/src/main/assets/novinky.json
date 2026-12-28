@@ -2,6 +2,8 @@
  {"cislo": 18, "kdy": "28. 12. 2026", "co": [
     "Když je Kino hlavní plochou, po zapnutí i po instalaci se otevře plocha, ne nastavení.",
     "Kino naběhne dřív než Wi-Fi. Počasí, Plex a kalendář se teď načtou hned po připojení, ne až za čtvrt hodiny.",
+    "Zkouška HDMI jde jen cestou, kterou máš vybranou. Když nefunguje, řekne to a nic jiného za ni nezaskočí.",
+    "Instalace nové verze už nepřekryje hru nebo film, které sis mezitím pustil.",
     "Hlavní plocha → Co projektor hlásí má nově deník: co se po zapnutí dělo a proč."
   ]},
  {"cislo": 17, "kdy": "28. 12. 2026", "co": [

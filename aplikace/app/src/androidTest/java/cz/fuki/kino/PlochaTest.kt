@@ -57,7 +57,7 @@ class PlochaTest {
     private lateinit var domov: Domov
 
     @Before fun cisto() {
-        for (p in listOf("volby", "pojistka", "kino", "pozapnuti", "znamky")) c.getSharedPreferences(p, Context.MODE_PRIVATE).edit().clear().commit()
+        for (p in listOf("volby", "pojistka", "kino", "pozapnuti", "znamky", "hlavni")) c.getSharedPreferences(p, Context.MODE_PRIVATE).edit().clear().commit()
         Plocha.drziMs = 8_000; PoZapnuti.odStartu = { SystemClock.elapsedRealtime() }; PoZapnuti.beh = PoZapnuti::znackaBehu; Domu.spusteno = 0
         File(c.filesDir, "kalendar.ics").delete()
         // Ostatní zkoušky nesmějí záležet na tom, jestli je prosinec a jestli se projektor právě zapnul.
@@ -82,7 +82,7 @@ class PlochaTest {
         Znamky.zdroj = { emptyList() }
         // Naše další aplikace v emulátoru nejsou. Zkouška, která je potřebuje, si je dosadí.
         Nase.instalace = { null }; Nase.zdroj = null
-        Spousteni.posledni = null; Panel.dobaMs = 30_000
+        Spousteni.posledni = null; Panel.dobaMs = 30_000; Domu.nechat = false; HlavniPlocha.navraty = HlavniPlocha.Navraty()
         domov = Domov(i.context)
     }
     companion object {
@@ -475,8 +475,7 @@ class PlochaTest {
     }
 
     @Test fun poTrechPadechSeOtevreNastaveni() {
-        Pojistka.pad(c, "IllegalStateException v Plocha.kt:1")
-        assertFalse(Pojistka.spadlaOpakovane(c)); assertFalse(Pojistka.spadlaOpakovane(c))
+        repeat(2) { assertFalse(Pojistka.spadlaOpakovane(c)); Pojistka.pad(c, "IllegalStateException v Plocha.kt:1") }
         assertTrue(Pojistka.spadlaOpakovane(c))
         assertFalse("a pak se plocha zkusí znovu", Pojistka.spadlaOpakovane(c))
         Pojistka.vporadku(c)
@@ -487,7 +486,113 @@ class PlochaTest {
     @Test fun zabitaPlochaMaVicPokusu() {
         repeat(5) { assertFalse(Pojistka.spadlaOpakovane(c)) }
         assertTrue(Pojistka.spadlaOpakovane(c)); assertTrue(Pojistka.proc(c), Pojistka.proc(c).startsWith("Pětkrát"))
-        Pojistka.vporadku(c); Pojistka.pad(c, "IOException v Plex.kt:7"); assertEquals("Naposledy spadla: IOException v Plex.kt:7", Pojistka.proc(c))
+        Pojistka.vporadku(c); Pojistka.spadlaOpakovane(c); Pojistka.pad(c, "IOException v Plex.kt:7"); assertEquals("Naposledy spadla: IOException v Plex.kt:7", Pojistka.proc(c))
+    }
+
+    /** Kontrola Codexu k #67: pád televize není pád plochy. Do deníku patří, pokusy ploše neubírá. */
+    @Test fun padTelevizePlosePokusyNebere() {
+        assertFalse(Pojistka.spadlaOpakovane(c)); Pojistka.vporadku(c)
+        Pojistka.pad(c, "IllegalStateException v TvObrazovka.kt:1")
+        repeat(5) { assertFalse(Pojistka.spadlaOpakovane(c)) }
+        assertTrue(Pojistka.spadlaOpakovane(c)); assertTrue(Pojistka.proc(c), Pojistka.proc(c).startsWith("Pětkrát"))
+        Pojistka.pad(c, "IOException v Obrazovka.kt:1"); assertTrue("místo plochy už je nastavení", Pojistka.proc(c).startsWith("Pětkrát"))
+    }
+
+    /**
+     * Fuki 28. 12.: „problém s githubem“. Hledání nové verze se po připojení zopakuje, ať původní dotaz skončí před ním,
+     * nebo až po něm (kontrola Codexu k #67), a i když síť ohlásí připojení dřív, než přes ni něco projde.
+     */
+    @Test fun hledaniVerzeSePoPripojeniZopakuje() {
+        val dotazu = java.util.concurrent.atomic.AtomicInteger(); val sit = java.util.concurrent.atomic.AtomicBoolean(); val pust = java.util.concurrent.CountDownLatch(1)
+        Aktualizace.zdroj = {
+            dotazu.incrementAndGet(); val mam = sit.get()
+            pust.await(30, TimeUnit.SECONDS)
+            if (!mam) throw java.io.IOException("obal", java.net.UnknownHostException("Unable to resolve host \"api.github.com\""))
+            null
+        }
+        val o = spust(Obrazovka::class.java)
+        fun hlaska() = na { texty(o.window.decorView) }.any { "projektor teď není na internetu" in it }
+        cekej("první dotaz") { dotazu.get() == 1 }
+        na { o.internet.zmena(false); o.internet.zmena(true) }; sit.set(true)
+        SystemClock.sleep(2_600); assertEquals("dotaz ještě běží, druhý se zahodil", 1, dotazu.get())
+        pust.countDown()
+        cekej("chyba je vidět") { hlaska() }
+        cekej("zeptalo se znovu") { dotazu.get() == 2 }; cekej("a chyba zmizela") { !hlaska() }
+
+        // Dotaz skončil dřív, než se projektor připojil.
+        sit.set(false); na { o.internet.zmena(false); o.internet.zmena(true) }
+        cekej("zase bez internetu") { hlaska() }
+        sit.set(true); na { o.internet.zmena(false); o.internet.zmena(true) }
+        cekej("připojil se") { !hlaska() }
+
+        // Připojit Wi-Fi šel Fuki do nastavení projektoru. Změnu sítě tahle obrazovka mezitím neviděla.
+        sit.set(false); na { o.internet.zmena(false); o.internet.zmena(true) }
+        cekej("a zase ne") { hlaska() }
+        val jinam = spust(TeplotyObrazovka::class.java); cekej("nastavení je pryč z plátna") { Vpredu.obrazovka == TeplotyObrazovka::class.java }
+        SystemClock.sleep(1_000); val pred = dotazu.get(); SystemClock.sleep(5_500); assertEquals("mimo plátno se neptá", pred, dotazu.get())
+        sit.set(true); na { jinam.finish() }
+        cekej("po návratu chyba nezůstala") { dotazu.get() > pred && !hlaska() }
+        na { o.finish() }
+    }
+
+    /** Kontrola Codexu k #66: ruční zkouška nesmí za nefunkční cestu tiše poslat jinou, jinak by Fuki odinstaloval Projectivy. */
+    @Test fun zkouskaHdmiJdeJenVybranouCestou() {
+        val v = Volby(c); val zkouselo = ArrayList<Int>()
+        // Přehrávač Xiaomi, který umí jen druhé číslování (HDMI 3 = 27).
+        val projektor = object : android.content.ContextWrapper(c) {
+            override fun startActivity(z: Intent) { val n = z.getIntExtra("input", 0); zkouselo += n; if (n != 27) throw android.content.ActivityNotFoundException() }
+        }
+        try {
+            v.hdmiCesta = "xiaomi"; Spousteni.posledni = Listek("app", "com.plexapp.android", "Plex")
+            val chyba = Spousteni.zkusHdmi(projektor, 3)
+            assertTrue("$chyba", chyba.orEmpty().contains("přehrávač Xiaomi")); assertEquals(listOf(25), zkouselo); assertEquals("nikam se neodešlo", 0L, Domu.spusteno); assertFalse(HlavniPlocha.venku(c))
+            zkouselo.clear(); assertNull("lístek zálohu mít má", Spousteni.hdmi(projektor, 3)); assertEquals(listOf(25, 27), zkouselo)
+            zkouselo.clear(); v.hdmiCesta = "xiaomi25"
+            assertNull(Spousteni.zkusHdmi(projektor, 3)); assertEquals(listOf(27), zkouselo)
+            // Štítek a panel poznají vstup, i když se předtím hrál Plex.
+            assertEquals("hdmi", Panel.kdeJsem(Spousteni.posledni, Domu.spusteno, null)?.druh); assertEquals("3", Spousteni.posledni?.cil)
+            assertTrue(Zaznam.precti(c).toString(), Zaznam.precti(c).last().endsWith("zkouška HDMI 3, přehrávač Xiaomi, druhé číslování: otevřelo se"))
+            v.hdmiCesta = "projectivy"; assertTrue(Spousteni.zkusHdmi(projektor, 3).orEmpty().contains("v projektoru není"))
+        } finally { v.hdmiCesta = ""; Domu.spusteno = 0; HlavniPlocha.venku(c, false) }
+    }
+
+    /** Kontrola Codexu k #66: nová verze se doinstaluje, když už Fuki hraje. Plocha se přes hru neotevře. */
+    @Test fun novaVerzeNeprekryjeHru() {
+        val plocha = i.addMonitor(Plocha::class.java.name, null, true)
+        fun nova(): Int { val pred = plocha.hits; na { PoInstalaci().onReceive(c, Intent(Intent.ACTION_MY_PACKAGE_REPLACED)) }; return plocha.hits - pred }
+        try {
+            assertEquals("Kino není hlavní plochou", 0, nova())
+            HlavniPlocha.nastav(c, true); assertEquals("instaloval z Kina", 1, nova())
+            assertNull(Spousteni.system(c, Intent(android.provider.Settings.ACTION_SETTINGS)))
+            // Nový proces: v paměti nezbylo nic.
+            Domu.spusteno = 0; assertEquals("pustil si něco jiného", 0, nova())
+            val o = spust(Obrazovka::class.java); cekej("vrátil se do Kina") { !HlavniPlocha.venku(c) }; na { o.finish() }
+            assertEquals(1, nova())
+        } finally { i.removeMonitor(plocha); HlavniPlocha.nastav(c, false); PoZapnuti.nastav(c, false); Domu.spusteno = 0 }
+    }
+
+    /** Kontrola Codexu k #66: návrat po startu a návrat přes službu Domů mají dohromady tři pokusy za půl minuty, ne každý tři. */
+    @Test fun obaNavratyMajiJednuPojistku() {
+        val plocha = i.addMonitor(Plocha::class.java.name, null, true)
+        val sluzba = na { Domu() }
+        android.content.ContextWrapper::class.java.getDeclaredMethod("attachBaseContext", Context::class.java).apply { isAccessible = true }.invoke(sluzba, c)
+        var odStartu = 20_000L
+        fun presSluzbu() = na {
+            @Suppress("DEPRECATION") sluzba.onAccessibilityEvent(android.view.accessibility.AccessibilityEvent.obtain(android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED).apply {
+                packageName = Kino.PROJECTIVY; className = "com.spocky.projengmenu.ui.home.MainActivity" })
+        }
+        fun poStartu(mezitim: () -> Unit = {}) { na { HlavniPlocha.prekryto(c) { odStartu } }; mezitim(); SystemClock.sleep(1_400); i.waitForIdleSync() }
+        try {
+            // Samočinné otevření po zapnutí má vlastní zkoušku, tady by se do návratů pletlo.
+            PoZapnuti.odStartu = { 60 * 60_000 }
+            HlavniPlocha.nastav(c, true); na { Vpredu.obrazovka = null }; Domu.stisk = 0
+            presSluzbu(); assertEquals(1, plocha.hits); poStartu(); assertEquals(2, plocha.hits); presSluzbu(); assertEquals(3, plocha.hits)
+            poStartu(); assertEquals("dohromady už dost", 3, plocha.hits); presSluzbu(); assertEquals(3, plocha.hits)
+
+            HlavniPlocha.navraty = HlavniPlocha.Navraty()
+            poStartu { odStartu = 121_000 }; assertEquals("mezitím uplynuly dvě minuty", 3, plocha.hits); odStartu = 20_000
+            poStartu { HlavniPlocha.nastav(c, false) }; assertEquals("mezitím ji Fuki vypnul", 3, plocha.hits)
+        } finally { i.removeMonitor(plocha); HlavniPlocha.nastav(c, false); PoZapnuti.nastav(c, false); HlavniPlocha.navraty = HlavniPlocha.Navraty() }
     }
 
     /** Fuki 28. 12.: „Neskončilo to na plochu, ale do nastavení.“ Ikona Fuki Kino vede do nastavení, dokud Kino není hlavní plochou. */

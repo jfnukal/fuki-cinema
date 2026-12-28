@@ -77,7 +77,7 @@ object Spousteni {
         "vse" -> otevri(c, Intent(c, VsechnyAplikace::class.java))
         "doma" -> otevri(c, Intent(c, DomaObrazovka::class.java))
         // Kdo se dívá na televizi, ten si z plochy něco pustil: probuzení projektoru mu ji plochou nepřekryje.
-        "tv" -> otevri(c, Intent(c, TvObrazovka::class.java)).also { if (it == null) odchod() }
+        "tv" -> otevri(c, Intent(c, TvObrazovka::class.java)).also { if (it == null) odchod(c) }
         else -> otevri(c, Intent(c, Obrazovka::class.java))
     }
 
@@ -89,20 +89,20 @@ object Spousteni {
             if (it != null) return@also
             // Jinou plochu si člověk otevřel schválně, takže ho z ní služba [Domu] nevyhodí.
             if (balicek == Kino.PROJECTIVY || balicek == HlavniPlocha.XIAOMI) Domu.nechat = true
-            if (balicek != Kino.PROJECTIVY) odchod()
+            if (balicek != Kino.PROJECTIVY) odchod(c) else HlavniPlocha.venku(c, true)
         }
     }
 
     /** Nastavení projektoru a podobné obrazovky systému. Počítají se jako něco puštěného z plochy. */
-    fun system(c: Context, z: Intent): String? = otevri(c, z).also { if (it == null) odchod() }
+    fun system(c: Context, z: Intent): String? = otevri(c, z).also { if (it == null) odchod(c) }
 
     /** Odtud se Domů vrací na plochu Kino. Kdo si otevřel Projectivy, toho tam služba [Domu] nechá. */
-    private fun odchod() { Domu.spusteno = android.os.SystemClock.uptimeMillis() }
+    private fun odchod(c: Context) { Domu.spusteno = android.os.SystemClock.uptimeMillis(); HlavniPlocha.venku(c, true) }
 
     /** Film nebo díl rovnou v aplikaci Plex. Když to neumí, otevře se aspoň Plex. */
     fun plex(c: Context, server: String, klic: String): String? {
         val z = Intent(Intent.ACTION_VIEW, Plex.odkaz(server, klic)).setPackage(PLEX)
-        return (if (otevri(c, z) == null) { odchod(); null } else aplikaci(c, PLEX)).also { if (it == null) posledni = Listek("app", PLEX, "Plex", "plex") }
+        return (if (otevri(c, z) == null) { odchod(c); null } else aplikaci(c, PLEX)).also { if (it == null) posledni = Listek("app", PLEX, "Plex", "plex") }
     }
 
     /** Jeden ze způsobů, jak přepnout na vstup. [klic] se ukládá do [Volby.hdmiCesta]. */
@@ -114,8 +114,24 @@ object Spousteni {
      */
     fun hdmi(c: Context, cislo: Int): String? {
         val vybrana = Volby(c).hdmiCesta
-        for (z in cestyHdmi(c, cislo).sortedByDescending { it.klic == vybrana }) if (otevri(c, z.zamer) == null) { odchod(); return null }
+        for (z in cestyHdmi(c, cislo).sortedByDescending { it.klic == vybrana }) if (otevri(c, z.zamer) == null) { odchod(c); return null }
         return "Vstup HDMI $cislo se nepovedlo otevřít"
+    }
+
+    /**
+     * Zkouška z nastavení: jen ta cesta, která je vybraná (u „samo“ ta první). Kdyby tu zaskočila záložní jako
+     * v [hdmi], vypadala by nefunkční cesta jako dobrá a Fuki by přišel o Projectivy, na které to celé stojí.
+     */
+    fun zkusHdmi(c: Context, cislo: Int): String? {
+        val vybrana = Volby(c).hdmiCesta
+        val z = cestyHdmi(c, cislo).firstOrNull { vybrana.isEmpty() || it.klic == vybrana } ?: return "Tahle cesta na HDMI v projektoru není, vyber jinou"
+        val chyba = otevri(c, z.zamer)
+        Zaznam.pis(c, "zkouška HDMI $cislo, ${z.jmeno}: ${if (chyba == null) "otevřelo se" else "nejde"}")
+        if (chyba != null) return "HDMI $cislo touhle cestou nejde (${z.jmeno}), vyber jinou"
+        odchod(c)
+        // Panel a štítek podle toho poznají, že na plátně je vstup, a ne aplikace, ze které se přišlo předtím.
+        posledni = listky(c).firstOrNull { it.druh == "hdmi" && it.cil == "$cislo" } ?: Listek("hdmi", "$cislo", "HDMI $cislo")
+        return null
     }
 
     /** Co v projektoru opravdu je. Přehrávač Xiaomi je poslední vždycky, i když se nenajde: chybu řekne až otevření. */
