@@ -68,7 +68,7 @@ internal object Mereni {
     fun rozbor(cislo: Int, text: String): Beh? {
         var nazev = ""; var znacka = ""
         val jmena = LinkedHashMap<String, String>(); val vzorky = ArrayList<Vzorek>()
-        var prvni = -1L; var posledni = -1L
+        var prvni: Long? = null; var posledni = Long.MIN_VALUE
         for (r in text.lineSequence()) {
             val p = r.split('|')
             when (p[0]) {
@@ -82,10 +82,10 @@ internal object Mereni {
                     if (p.last() != ".") continue
                     val h = LinkedHashMap<String, Double>()
                     for (x in p.subList(3, p.size - 1)) { val k = x.substringBefore('='); x.substringAfter('=', "").toDoubleOrNull()?.takeIf { !it.isNaN() && !it.isInfinite() && k in jmena }?.let { h[k] = it } }
-                    if (h.isEmpty() || (posledni >= 0 && odStartu <= posledni)) continue
-                    if (prvni < 0) prvni = odStartu
+                    if (h.isEmpty() || odStartu <= posledni) continue
+                    val od = prvni ?: odStartu.also { prvni = it }
                     posledni = odStartu
-                    vzorky += Vzorek(kdy, odStartu - prvni, h)
+                    vzorky += Vzorek(kdy, odStartu - od, h)
                 }
             }
         }
