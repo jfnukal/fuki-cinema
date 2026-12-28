@@ -103,7 +103,7 @@ object HlavniPlocha {
 
     /** Jak dlouho po startu Androidu patří obraz ještě výrobci. */
     private const val START_MS = 2 * 60_000L
-    private val ui = Handler(Looper.getMainLooper())
+    private val ui by lazy { Handler(Looper.getMainLooper()) }
     private val poStartu = Navraty()
 
     /**
