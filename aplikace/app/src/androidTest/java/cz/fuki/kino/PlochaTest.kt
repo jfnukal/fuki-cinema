@@ -964,6 +964,65 @@ class PlochaTest {
         } finally { i.removeMonitor(okna); Teploty.sys = File("/sys"); Teploty.hodiny = { SystemClock.elapsedRealtime() }; sys.deleteRecursively() }
     }
 
+    /** Fuki 28. 12.: „Chci mít možnost zobrazit tu teplotu na popředí… a dát ji někam do rohu. Pokud bys uměl i rozlišení.“ */
+    @Test fun teplotaVRohu() {
+        val sys = File(c.filesDir, "sys-zkouska").apply { deleteRecursively() }
+        fun soubor(cesta: String, co: String) = File(sys, cesta).apply { parentFile!!.mkdirs(); writeText(co) }
+        val ovladac = "class/projector/laser-projector"
+        soubor("$ovladac/projector-2-temp/temp", "77\n"); soubor("$ovladac/projector-3-temp/temp", "76\n")
+        soubor("$ovladac/projector-bl/brightness", "192\n"); soubor("$ovladac/projector-bl/brightness_max", "240\n")
+        soubor("class/video/frame_width", "1920\n"); soubor("class/video/frame_height", "1080\n")
+        soubor("class/hdmirx/hdmirx0/info", "Color Space: 0-RGB\nHactive: 3840\nVactive: 2160\nFrame Rate: 5994\nHDR EOTF: HDR\n")
+        Teploty.sys = sys; Signal.mimoKino = null
+        val v = Volby(c)
+        val stitek = na { Stitek(c, android.view.WindowManager.LayoutParams.TYPE_TOAST) }
+        fun napsano() = na { stitek.napsano }
+        val posledni = Spousteni.posledni; val spusteno = Domu.spusteno
+        try {
+            v.roh = 0; v.rohRozliseni = false; v.rohJas = false
+            na { stitek.nastav() }; assertNull("vypnutý není nikde", napsano())
+            val o = spust(Obrazovka::class.java)
+            v.roh = Stitek.VPRAVO_NAHORE; na { stitek.nastav() }
+            cekej("teplejší laser: ${napsano()}") { napsano() == "laser 77 °C" }
+            v.rohJas = true; v.rohRozliseni = true; na { stitek.nastav() }
+            cekej("v Kinu je rozlišení videa, ne Xboxu: ${napsano()}") { napsano() == "laser 77 °C   jas 80 %   1920 × 1080" }
+            snimek("30-stitek")
+            soubor("$ovladac/projector-3-temp/temp", "82"); cekej("měří se pořád: ${napsano()}") { napsano().orEmpty().startsWith("laser 82 °C") }
+            v.roh = Stitek.VLEVO_DOLE; na { stitek.nastav() }; cekej("i v jiném rohu: ${napsano()}") { napsano().orEmpty().startsWith("laser 82 °C") }
+            // Jako by se z plochy pustil Xbox: Kino je pryč z plátna a ptáme se přijímače HDMI.
+            Spousteni.posledni = Listek("hdmi", "1", "Xbox"); Domu.spusteno = SystemClock.uptimeMillis()
+            c.startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            cekej("na Xboxu jeho signál: ${napsano()}") { napsano() == "laser 82 °C   jas 80 %   3840 × 2160  60 Hz  HDR" }
+            cekej("hodnoty z Xboxu zůstaly k prohlédnutí") { Signal.mimoKino?.second?.contains("Hactive: 3840") == true }
+            // Na obrazovce teplot je zbytečný, po návratu zase svítí.
+            val t = spust(TeplotyObrazovka::class.java); cekej("na obrazovce teplot se schová") { napsano() == null }
+            snimek("30-teploty-jas")
+            na { t.finish() }; cekej("a vrátí se: ${napsano()}") { napsano() != null }
+            Teploty.sys = File(sys, "neni"); cekej("bez čidel tři tečky: ${napsano()}") { napsano() == "…" }
+            v.roh = 0; na { stitek.nastav() }; assertNull("vypnout jde hned", napsano())
+            na { o.finish() }
+        } finally {
+            na { stitek.konec() }; v.roh = 0; v.rohRozliseni = false; v.rohJas = false; Signal.mimoKino = null
+            Spousteni.posledni = posledni; Domu.spusteno = spusteno; Teploty.sys = File("/sys"); sys.deleteRecursively()
+        }
+    }
+
+    /** Stránka Ladění. Služba usnadnění na emulátoru neběží, první řádek proto vede k jejímu zapnutí. */
+    @Test fun ladeniVNastaveni() {
+        val v = Volby(c); v.rohRozliseni = false; v.rohJas = false
+        val o = spust(Obrazovka::class.java)
+        fun napsano() = na { texty(o.window.decorView) }
+        naRadek(o, "Projektor"); klavesa(OK); naRadek(o, "Ladění"); klavesa(OK)
+        assertEquals("Zobrazit teplotu: zapnout službu", vyber(o))
+        naRadek(o, "Přidat rozlišení: vypnuto"); klavesa(OK); assertTrue(v.rohRozliseni); assertEquals("Přidat rozlišení: zapnuto", vyber(o))
+        naRadek(o, "Přidat jas laseru: vypnuto"); klavesa(KeyEvent.KEYCODE_DPAD_RIGHT); assertTrue(v.rohJas)
+        snimek("30-ladeni")
+        naRadek(o, "Co projektor hlásí"); klavesa(OK)
+        cekej("hodnoty jsou vidět: ${napsano()}") { napsano().any { "frame_width = " in it } && "zatím nic" in napsano() }
+        klavesa(ZPET); assertTrue(vyber(o), vyber(o).startsWith("Co projektor hlásí")); klavesa(ZPET); assertTrue(vyber(o), vyber(o).startsWith("Ladění"))
+        v.rohRozliseni = false; v.rohJas = false; na { o.finish() }
+    }
+
     /** Zapomenutá obrazovka teplot nesmí držet laser rozsvícený celou noc. */
     @Test fun teplotyNakonecNechajiProjektorUsnout() {
         fun drzi(a: android.app.Activity) = na { a.window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON != 0 }

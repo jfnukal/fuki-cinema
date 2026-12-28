@@ -1,4 +1,9 @@
 [
+  {"cislo": 16, "kdy": "28. 12. 2026", "co": [
+    "Nastavení → Projektor → Ladění: teplota laseru v rohu přes hru, film i televizi. Roh si vybereš.",
+    "Vedle teploty umí ukázat i rozlišení obrazu a jas laseru, obojí se zapíná zvlášť.",
+    "Obrazovka teplot ukazuje navíc jas laseru."
+  ]},
   {"cislo": 15, "kdy": "28. 12. 2026", "co": [
     "Zapomenutá obrazovka teplot už projektor nedrží vzhůru celou noc, po třech hodinách ho nechá usnout.",
     "Čidlo, které chvilku neodpovídá, zůstane na svém místě a napíše „neměří“."

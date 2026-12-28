@@ -221,7 +221,7 @@ class Obrazovka : Activity() {
         Radek("Plocha", { pocet(Spousteni.listky(this).size, "lístek", "lístky", "lístků") }, "Lístky a vstupy HDMI, vzhled, pozadí a videa, počasí", dal = true, klic = "plocha") { otevri(plocha()) },
         Radek("Televize", { if (volby.tvPrima) "ČT a Prima" else "ČT" }, "Chráněné pořady ČT, Prima sport, zkouška vysílání", dal = true, klic = "televize") { otevri(televize()) },
         Radek("Filmy z Plexu", { if (volby.plexKlic.isEmpty()) "nepřipojeno" else pocet(volby.rady.size, "řada", "řady", "řad") }, "Řady filmů pod lístky, připojení Plexu", dal = true, klic = "plex") { otevri(filmy.stranka); nactiKnihovny() },
-        Radek("Projektor", podpis = "Tlačítko Domů, po zapnutí, klidová obrazovka, zhasnutí, návrat k Projectivy", dal = true, klic = "projektor") { otevri(projektor()) },
+        Radek("Projektor", podpis = "Tlačítko Domů, po zapnutí, zhasnutí, teploty a ladění, návrat k Projectivy", dal = true, klic = "projektor") { otevri(projektor()) },
         Radek("Aktualizace a telefon", { "verze ${BuildConfig.VERSION_NAME}" }, "Nová verze, nová videa, nastavení z telefonu", dal = true, klic = "aktualizace") { otevri(aktualizace()) })
     }
 
@@ -269,6 +269,7 @@ class Obrazovka : Activity() {
         vyber("Klidová obrazovka", KLID, { "po $it min" }, { volby.klid }) { volby.klid = it },
         vyber("Zhasnout obraz", ZHASNOUT, { "po $it min" }, { volby.zhasnout }, "Černo a tlumené hodiny, video se zastaví") { volby.zhasnout = it },
         Radek(TEPLOTY, { if (cerstve) Teploty.shrnuti(teploty) else "" }, "Laser, barevné kolo, procesor a ventilátor", dal = true, klic = "teploty") { startActivity(Intent(this, TeplotyObrazovka::class.java)) },
+        Radek("Ladění", { Stitek.ROHY.first { it.first == volby.roh }.let { if (it.first == 0) "" else "teplota ${it.second}" } }, "Teplota laseru, jas a rozlišení v rohu přes hru i film", dal = true, klic = "ladeni") { otevri(ladeni()) },
         Radek("Titulky ke hrám z telefonu", { Titulky.stav(Domu.povolena(this), volby.titulky, Domu.ziva?.titulkyPrijima) },
             "Český překlad z aplikace PlayCaption v telefonu, přes obraz z Xboxu", zmen = if (Domu.povolena(this)) { _ -> titulky() } else null, klic = "titulky") { titulky() },
         Radek("Zkusit titulek", podpis = "Na půl minuty ukáže zkušební text. Přepni mezitím na Xbox a uvidíš, jestli je přes hru.", klic = "titulek") {
@@ -280,6 +281,28 @@ class Obrazovka : Activity() {
             Kino.nouze(this)
             Spousteni.aplikaci(this, Kino.PROJECTIVY)?.let { rekni("Projectivy: $it") }
         }) })
+    }
+
+    // ---- ladění ----
+
+    private fun ladeni() = Stranka("Ladění", "Malý štítek v rohu přes cokoli, co je zrovna na plátně. Kreslí ho stejná služba jako panel přes hru.") { listOf(
+        if (Domu.povolena(this)) vyber("Zobrazit teplotu", Stitek.ROHY, { "" }, { volby.roh }, "Teplejší z obou laserů, obnovuje se po dvou vteřinách") { volby.roh = it; Domu.ziva?.stitek?.nastav() }
+        else Radek("Zobrazit teplotu", { "zapnout službu" }, "Přes obraz smí kreslit jen služba usnadnění") { volby.roh = Stitek.VPRAVO_NAHORE; rekni(Domu.otevriNastaveni(this) ?: "V Usnadnění zapni „${getString(R.string.domu)}“") },
+        prepinac("Přidat rozlišení", "Co do projektoru právě jde, třeba 3840 × 2160  60 Hz  HDR", { volby.rohRozliseni }) { volby.rohRozliseni = it; Domu.ziva?.stitek?.nastav() },
+        prepinac("Přidat jas laseru", "Jak silně projektor zrovna svítí", { volby.rohJas }) { volby.rohJas = it; Domu.ziva?.stitek?.nastav() },
+        Radek("Co projektor hlásí", podpis = "Hodnoty obrazu a jasu, jak je projektor dává. Hodí se, když něco nesedí.", dal = true, klic = "hlaseni") { otevriHlaseni() })
+    }
+
+    /** Čte se mimo hlavní vlákno. Hodnoty z HDMI jsou z chvíle, kdy byl na plátně vstup: v nastavení už vidět nejsou. */
+    private fun otevriHlaseni() {
+        var ted: List<String>? = null
+        val s = Stranka("Co projektor hlásí", "Na rozlišení z Xboxu zapni „Přidat rozlišení“, přepni na chvilku na Xbox a vrať se sem. Kdyby něco nesedělo, vyfoť to Claudovi.") {
+            val mimo = Signal.mimoKino
+            listOf(Radek("Teď v Kinu", podpis = ted?.joinToString("\n") ?: "Čtu…"),
+                Radek("Naposledy mimo Kino", { mimo?.let { java.text.SimpleDateFormat("H:mm", java.util.Locale.ROOT).format(java.util.Date(it.first)) }.orEmpty() }, mimo?.second?.joinToString("\n") ?: "zatím nic"))
+        }
+        otevri(s)
+        vedle { val t = Signal.syrove(); runOnUiThread { ted = t; if (!isDestroyed && tady === s) kresli() } }
     }
 
     // ---- teploty ----

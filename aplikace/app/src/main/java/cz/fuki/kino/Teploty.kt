@@ -23,8 +23,9 @@ internal object Teploty {
     /** Jedny ovladače píšou tisíciny stupně, druhé celé stupně. Nula a nesmysl znamenají čidlo, které neměří. */
     fun stupne(text: String): Double? = text.trim().toDoubleOrNull()?.let { if (Math.abs(it) >= 1_000) it / 1_000 else it }?.takeIf { it >= 1 && it <= 150 }
 
-    private fun cti(f: File): String? = try {
-        f.inputStream().use { s -> ByteArray(160).let { b -> s.read(b).let { n -> if (n <= 0) "" else String(b, 0, n, Charsets.UTF_8) } } }.replace(Regex("[\\s\\u0000]+"), " ").trim()
+    /** Víc než jeden řádek ([kolik] bajtů) se vrací i s konci řádků. */
+    internal fun cti(f: File, kolik: Int = 160): String? = try {
+        f.inputStream().use { s -> ByteArray(kolik).let { b -> s.read(b).let { n -> if (n <= 0) "" else String(b, 0, n, Charsets.UTF_8) } } }.replace(if (kolik > 160) Regex("\\u0000+") else Regex("[\\s\\u0000]+"), " ").trim()
     } catch (e: Exception) { null }
 
     private fun slozky(f: File): List<File> = try { f.listFiles()?.sortedBy { it.name }.orEmpty() } catch (e: SecurityException) { emptyList() }

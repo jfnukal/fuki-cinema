@@ -113,7 +113,7 @@ class Plocha : Activity() {
     private val zhasnout = Runnable { zhasni(true) }
     private lateinit var noc: TextView
     internal var zhasnuto = false
-        private set
+        private set(ano) { field = ano; tma = ano }
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
@@ -712,6 +712,8 @@ class Plocha : Activity() {
         internal const val DOMU_NEJDRIV_MS = 700L
         /** Od kdy je plocha vidět a má ovladač. 0 = není. Čte to služba [Domu]: na otevřené ploše se panel přes hru neotevírá. */
         @Volatile internal var naPopredi = 0L
+        /** Plocha je zhasnutá: na plátně je jen tma a tlumené hodiny. Štítek s teplotou ([Stitek]) se v ní schová. */
+        @Volatile internal var tma = false
         /** Video, které má plocha pustit hned po otevření. Nastaví ho nastavení těsně před tím, než plochu otevře. */
         @Volatile internal var ukazat: Uri? = null
         private val CESKY = Locale.forLanguageTag("cs-CZ")

@@ -190,6 +190,17 @@ class Volby(c: Context) {
         get() = p.getBoolean("panel", true)
         set(v) = p.edit().putBoolean("panel", v).apply()
 
+    /** Kde svítí štítek s teplotou, viz [Stitek.ROHY]. Nula = nikde. [rohRozliseni] a [rohJas] = co je v něm navíc. */
+    var roh: Int
+        get() = p.getInt("roh", 0)
+        set(v) = p.edit().putInt("roh", v.coerceIn(0, 4)).apply()
+    var rohRozliseni: Boolean
+        get() = p.getBoolean("rohRozliseni", false)
+        set(v) = p.edit().putBoolean("rohRozliseni", v).apply()
+    var rohJas: Boolean
+        get() = p.getBoolean("rohJas", false)
+        set(v) = p.edit().putBoolean("rohJas", v).apply()
+
     /** Plocha Kino se sama otevře po zapnutí projektoru, viz [PoZapnuti]. Zapíná se přes [PoZapnuti.nastav]. */
     var poZapnuti: Boolean
         get() = p.getBoolean("poZapnuti", false)
