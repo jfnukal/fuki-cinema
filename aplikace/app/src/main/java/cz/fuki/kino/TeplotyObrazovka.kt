@@ -29,7 +29,7 @@ import android.widget.TextView
  * obrazovky upravuje chlazení. Kresba ukazuje jen to, co víme: paprsek k plátnu, vpravo sání, vlevo výdech (podle jeho
  * studie) a jak moc projektor hřeje.
  *
- * Jen ke čtení, nic se tu nevybírá. Měří se, dokud je obrazovka vidět. Projektoru se nedovolí usnout nejvýš [bdiMs],
+ * Jen ke čtení, nic se tu nevybírá, OK otevře záznam ([GrafObrazovka]). Měří se, dokud je obrazovka vidět. Projektoru se nedovolí usnout nejvýš [bdiMs],
  * ať zapomenutá obrazovka nenechá laser svítit celou noc.
  */
 class TeplotyObrazovka : Activity() {
@@ -69,6 +69,7 @@ class TeplotyObrazovka : Activity() {
                 addView(v.text(72, tucne = true, co = "Teploty projektoru"))
                 addView(v.text(30, Vzhled.TLUMENA, co = "Laser, kolo a vzduch sedí se servisním menu. Měří se každé dvě vteřiny."), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = v.px(14) })
                 addView(obraz, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f).apply { topMargin = v.px(24) })
+                addView(v.text(26, Vzhled.DATUM, co = "OK ukáže graf a záznam"), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = v.px(10) })
             }, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
             addView(LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
@@ -87,6 +88,12 @@ class TeplotyObrazovka : Activity() {
         obnova.run()
     }
     override fun onPause() { hodiny.removeCallbacks(obnova); hodiny.removeCallbacks(smiUsnout); super.onPause() }
+
+    override fun onKeyDown(kod: Int, e: android.view.KeyEvent): Boolean {
+        if (kod != android.view.KeyEvent.KEYCODE_DPAD_CENTER && kod != android.view.KeyEvent.KEYCODE_ENTER) return super.onKeyDown(kod, e)
+        if (e.repeatCount == 0) GrafObrazovka.otevri(this)
+        return true
+    }
 
     private fun sloupec() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
 

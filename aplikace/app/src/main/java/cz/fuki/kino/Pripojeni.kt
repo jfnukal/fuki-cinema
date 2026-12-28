@@ -23,14 +23,20 @@ class PresTelefon : Activity() {
         val stav = v.text(34, Vzhled.DATUM)
         val t = Telefon(applicationContext, Pocasi(Kino.sit(this))) { runOnUiThread { stav.text = "Uloženo. Můžeš upravovat dál, nebo dát Zpět." } }
         telefon = t
-        val text = sloupec(v, "Nastavení z telefonu", if (t.adresa != null) "Namiř foťák telefonu na kód. Telefon musí být na stejné wifi jako projektor."
+        val mereni = intent.getBooleanExtra(MERENI, false)
+        val text = sloupec(v, if (mereni) "Teploty do telefonu" else "Nastavení z telefonu", if (t.adresa != null) "Namiř foťák telefonu na kód. Telefon musí být na stejné wifi jako projektor."
             else "Projektor není v domácí síti. Připoj ho k wifi a otevři tuhle obrazovku znovu.")
         text.addView(stav, pod(v, 40))
-        setContentView(radek(v, text, t.adresa?.let { a -> ImageView(this).apply { setImageBitmap(Telefon.qr(a, v.px(520))); contentDescription = "QR kód" } }))
+        setContentView(radek(v, text, (if (mereni) t.adresaMereni else t.adresa)?.let { a -> ImageView(this).apply { setImageBitmap(Telefon.qr(a, v.px(520))); contentDescription = "QR kód" } }))
     }
 
     /** I tlačítko Domů a spuštění jiné aplikace. Na [onDestroy] se Android vůbec nemusí dostat. */
     override fun onPause() { telefon?.konec(); telefon = null; super.onPause() }
+
+    companion object {
+        /** Kód vede na záznam teplot místo na nastavení. */
+        const val MERENI = "mereni"
+    }
 }
 
 /** Přihlášení k Plexu kódem. Heslo se zadává jen na telefonu na stránce Plexu. */

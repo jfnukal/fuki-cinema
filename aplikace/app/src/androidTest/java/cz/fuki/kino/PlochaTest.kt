@@ -59,7 +59,7 @@ class PlochaTest {
     @Before fun cisto() {
         for (p in listOf("volby", "pojistka", "kino", "pozapnuti", "znamky", "hlavni")) c.getSharedPreferences(p, Context.MODE_PRIVATE).edit().clear().commit()
         Plocha.drziMs = 8_000; PoZapnuti.odStartu = { SystemClock.elapsedRealtime() }; PoZapnuti.beh = PoZapnuti::znackaBehu; Domu.spusteno = 0
-        File(c.filesDir, "kalendar.ics").delete()
+        File(c.filesDir, "kalendar.ics").delete(); Merak.slozka(c).deleteRecursively()
         // Ostatní zkoušky nesmějí záležet na tom, jestli je prosinec a jestli se projektor právě zapnul.
         Volby(c).vanoce = false
         // Lístek TV přidává plocha sama. Ostatní zkoušky počítají s lístky, jaké byly před ním.
@@ -1003,6 +1003,7 @@ class PlochaTest {
     private val DOLU = KeyEvent.KEYCODE_DPAD_DOWN
     private val NAHORU = KeyEvent.KEYCODE_DPAD_UP
     private val VPRAVO = KeyEvent.KEYCODE_DPAD_RIGHT
+    private val VLEVO = KeyEvent.KEYCODE_DPAD_LEFT
     private val ZPET = KeyEvent.KEYCODE_BACK
 
     /** Dojde na řádek, který takhle začíná: nejdřív dolů, pak nahoru. Výběr se mění hned, není na co čekat. */
@@ -1124,6 +1125,101 @@ class PlochaTest {
             Teploty.hodiny = { SystemClock.elapsedRealtime() }
             cekej("s dobrými hodinami je číslo zpátky: ${vyber(o)}") { vyber(o) == "Teploty projektoru: laser 81 °C" }
         } finally { i.removeMonitor(okna); Teploty.sys = File("/sys"); Teploty.hodiny = { SystemClock.elapsedRealtime() }; sys.deleteRecursively() }
+    }
+
+    /** Projektor podle Fukiho: čidla ve stejných souborech, hodnoty si zkouška mění. */
+    private class Cidla(c: Context) : AutoCloseable {
+        val sys = File(c.filesDir, "sys-zkouska").apply { deleteRecursively() }
+        fun pis(cesta: String, co: String) = File(sys, cesta).apply { parentFile!!.mkdirs(); writeText(co) }
+        fun projektor(uvnitr: Int, kolo: Int, laser: Int) {
+            val o = "class/projector/laser-projector"
+            pis("$o/projector-0-temp/temp", "$uvnitr\n"); pis("$o/projector-1-temp/temp", "$kolo\n"); pis("$o/projector-2-temp/temp", "$laser\n"); pis("$o/projector-3-temp/temp", "${laser - 1}\n")
+            pis("$o/fan_level", "5 0\n"); pis("$o/projector-bl/brightness", "100\n"); pis("$o/projector-bl/brightness_max", "100\n")
+            pis("class/thermal/thermal_zone0/type", "soc_thermal\n"); pis("class/thermal/thermal_zone0/temp", "${uvnitr + 12}000\n")
+        }
+        init { projektor(48, 67, 77); Teploty.sys = sys }
+        override fun close() { Teploty.sys = File("/sys"); sys.deleteRecursively() }
+    }
+
+    /** Nápad Codexu, Fuki 29. 12.: „Odečet teplot každých 60 sekund.“ Měření běží samo, nikdo žádnou obrazovku neotevřel. */
+    @Test fun mereniBeziSamo() = Cidla(c).use {
+        val konec = SystemClock.elapsedRealtime() + 80_000
+        while (Mereni.seznam(Merak.slozka(c)).isEmpty() && SystemClock.elapsedRealtime() < konec) SystemClock.sleep(500)
+        val b = Mereni.nacti(Merak.slozka(c), 1) ?: throw AssertionError("za 80 vteřin se nic nezapsalo")
+        assertEquals(77.0, b.vzorky.first().hodnoty["projektor2"]!!, 0.0); assertTrue(Merak.bezi(b))
+        // Vypnuté zapisování je opravdu vypnuté.
+        Volby(c).mereni = false; assertNull(Merak.zmer(c))
+    }
+
+    /** Historie zapnutí, graf, názvy a tabulka do telefonu. */
+    @Test fun zaznamTeplot() {
+        val s = Merak.slozka(c); val min = 60_000L; val den = 24 * 60 * min; val ted = System.currentTimeMillis()
+        // Dvě starší zapnutí s náběhem jako na projektoru. Ve druhém projektor deset minut spal.
+        fun stare(beh: String, nazev: String, kdy: Long, minut: Int, laser: Double, spal: IntRange = IntRange.EMPTY) {
+            for (m in 0..minut) if (m !in spal) {
+                val k = 1 - Math.exp(-m / 9.0)
+                Mereni.zapis(s, kdy + m * min, 20_000 + m * min, beh, nazev, listOf(
+                    Mereni.Hodnota("projektor2", "Laser 1", 34 + (laser - 34) * k + Math.sin(m / 5.0)), Mereni.Hodnota("projektor3", "Laser 2", 33 + (laser - 35) * k + Math.cos(m / 6.0)),
+                    Mereni.Hodnota("projektor1", "Barevné kolo", 30 + (laser - 41) * k), Mereni.Hodnota("projektor0", "Uvnitř projektoru", 26 + (laser - 55) * k), Mereni.Hodnota("thermal_zone0", "Procesor", 48 + 13 * k),
+                    Mereni.Hodnota(Mereni.VENTILATOR, "Ventilátor", if (m < 12) 3.0 else 5.0), Mereni.Hodnota(Mereni.JAS, "Jas laseru", 100.0)))
+            }
+        }
+        stare("a", "bez destičky", ted - 2 * den, 134, 77.0); stare("b", "", ted - den, 75, 71.0, spal = 40..48)
+        val cidla = Cidla(c); val grafy = i.addMonitor(GrafObrazovka::class.java.name, null, false)
+        try {
+            val kdyBezi = SystemClock.elapsedRealtime()
+            assertEquals("restart = nové měření", 3, Merak.zmer(c, ted - 2 * min, kdyBezi - 2 * min)); cidla.projektor(49, 69, 79); assertEquals(3, Merak.zmer(c, ted, kdyBezi))
+
+            val o = spust(Obrazovka::class.java)
+            naRadek(o, "Projektor"); klavesa(OK); naRadek(o, "Záznam teplot"); klavesa(OK)
+            fun napsano(a: android.app.Activity) = na { texty(a.window.decorView) }
+            cekej("seznam zapnutí: ${napsano(o)}") { napsano(o).any { "Zatím 3× zapnutý, dohromady 3 h 2" in it } }
+            assertEquals("Co je teď na projektoru: bez názvu", vyber(o)); snimek("50-zaznam-seznam")
+            klavesa(KeyEvent.KEYCODE_DPAD_RIGHT); klavesa(KeyEvent.KEYCODE_DPAD_RIGHT); assertEquals("Co je teď na projektoru: s destičkou", vyber(o)); assertEquals("s destičkou", Volby(c).mereniNazev)
+            cekej("běžící měření má nový název hned") { Mereni.nacti(s, 3)!!.nazev == "s destičkou" }
+            assertEquals("stará zůstala, jak byla", "bez destičky" to "", Mereni.nacti(s, 1)!!.nazev to Mereni.nacti(s, 2)!!.nazev)
+            cekej("a je vidět v seznamu: ${napsano(o)}") { napsano(o).any { it.endsWith("   s destičkou") } }
+
+            val prvni = Mereni.nacti(s, 1)!!
+            naRadek(o, Merak.kdy(prvni)); assertTrue(vyber(o), vyber(o).endsWith("bez destičky: 2 h 14 min")); klavesa(OK)
+            val g = grafy.waitForActivityWithTimeout(8_000) ?: throw AssertionError("graf se neotevřel")
+            fun nadpis() = napsano(g).first()
+            cekej("graf nejstaršího: ${napsano(g)}") { nadpis() == "Bez destičky" && "Barevné kolo" in napsano(g) && napsano(g).any { "svítil 2 h 14 min" in it } }
+            // Řádek laseru: jméno a za ním nejmíň, průměr, nejvíc a průměr po zahřátí.
+            val laser = napsano(g).let { it.subList(it.indexOf("Laser 1") + 1, it.indexOf("Laser 1") + 5) }
+            val x = prvni.cisla("projektor2")!!; assertEquals(listOf(x.nejmin, x.prumer, x.nejvic, x.ustalene!!).map { "${Math.round(it)}" }, laser)
+            assertTrue("starší už není: ${napsano(g).last()}", "starší" !in napsano(g).last() && "novější" in napsano(g).last()); snimek("51-graf-bez-desticky")
+            klavesa(VPRAVO); cekej("další v pořadí: ${napsano(g)}") { nadpis() == "Bez názvu" }; assertTrue(napsano(g).toString(), napsano(g).any { "svítil 1 h 6 min" in it || "svítil 1 h 5 min" in it }); snimek("52-graf-pauza")
+            klavesa(OK); cekej("OK dá název: ${nadpis()}") { Mereni.nacti(s, 2)!!.nazev == "bez destičky" && nadpis() == "Bez destičky" }
+            klavesa(VPRAVO); cekej("nejnovější ještě běží: ${napsano(g)}") { nadpis() == "S destičkou" && napsano(g).any { "ještě měřím" in it } }; snimek("53-graf-bezi")
+            klavesa(VPRAVO); assertEquals("dál už nic", "S destičkou", nadpis())
+            klavesa(VLEVO); klavesa(VLEVO); cekej("zpátky na nejstarší") { "starší" !in napsano(g).last() }
+            klavesa(ZPET); cekej("zavřený") { g.isFinishing || g.isDestroyed }
+            // Nový název z grafu je po návratu vidět i v seznamu.
+            cekej("seznam se obnovil: ${napsano(o)}") { napsano(o).count { it.endsWith("   bez destičky") } == 2 }
+            na { o.finish() }
+
+            // Z obrazovky teplot vede OK na nejnovější graf.
+            val t = spust(TeplotyObrazovka::class.java); klavesa(OK)
+            val g2 = grafy.waitForActivityWithTimeout(8_000) ?: throw AssertionError("z teplot se graf neotevřel")
+            cekej("nejnovější: ${napsano(g2)}") { napsano(g2).first() == "S destičkou" }; na { g2.finish(); t.finish() }
+
+            // Telefon: stránka, seznam, tabulka a vlastní název.
+            val tel = Telefon(c, Pocasi(Kino.sit(c), domov.adresa, domov.adresa)) {}
+            try {
+                val p = Prohlizec(tel.mistni)
+                http(p.adresa + "mereni").let { (k, h) -> assertEquals(200, k); assertTrue("Stáhnout všechno" in h); assertFalse("bez klíče nic neříká", "destičk" in h) }
+                val b = p.zeptej("""{"co":"mereni"}""").getJSONArray("behy"); assertEquals(3, b.length()); assertEquals("s destičkou", b.getJSONObject(0).getString("nazev"))
+                assertEquals("3 h z větráku", p.zeptej("""{"co":"mereniNazev","cislo":3,"nazev":" 3 h  z větráku;"}""").getString("nazev")); assertEquals("3 h z větráku", Mereni.nacti(s, 3)!!.nazev)
+                val csv = p.zeptej("""{"co":"mereniCsv","cislo":0}""").getString("csv").trim().split("\r\n")
+                assertTrue(csv[0], csv[0].endsWith("Laser 1 (°C);Laser 2 (°C);Barevné kolo (°C);Uvnitř projektoru (°C);Procesor (°C);Ventilátor (stupeň);Jas laseru (%)"))
+                assertTrue("od nejstaršího: ${csv[1]}", csv[1].startsWith("1;bez destičky;")); assertEquals("řádek na minutu", listOf(135, 67), listOf("1", "2").map { n -> csv.count { it.startsWith("$n;") } })
+                assertTrue("jen jedno", p.zeptej("""{"co":"mereniCsv","cislo":2}""").getString("csv").trim().split("\r\n").drop(1).all { it.startsWith("2;") })
+                assertTrue(p.zeptej("""{"co":"mereniCsv","cislo":99}""").has("chyba")); assertTrue(p.zeptej("""{"co":"mereniNazev","cislo":99,"nazev":"x"}""").has("chyba"))
+            } finally { tel.konec() }
+            val q = i.startActivitySync(Intent(c, PresTelefon::class.java).putExtra(PresTelefon.MERENI, true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as PresTelefon
+            assertTrue(napsano(q).toString(), "Teploty do telefonu" in napsano(q)); snimek("54-telefon"); na { q.finish() }
+        } finally { i.removeMonitor(grafy); cidla.close() }
     }
 
     /** Fuki 28. 12.: „Chci mít možnost zobrazit tu teplotu na popředí… a dát ji někam do rohu. Pokud bys uměl i rozlišení.“ */
