@@ -110,7 +110,8 @@ class TeplotyObrazovka : Activity() {
                 setPadding(0, v.px(13), 0, 0)
                 addView(LinearLayout(context).apply {
                     gravity = Gravity.BOTTOM
-                    minimumHeight = v.px(72)
+                    // Řádek s číslem a řádek se slovem („neměří“, tři tečky) jsou stejně vysoké, ať obrazovka neposkakuje.
+                    minimumHeight = v.px(84)
                     addView(v.text(36, co = jmeno), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
                     addView(cislo)
                 })
