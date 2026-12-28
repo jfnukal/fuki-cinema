@@ -46,6 +46,7 @@ class TeplotyObrazovka : Activity() {
     /** Všechna čidla, která se tu kdy ozvala, a jejich jména. Čidlo, které zmlkne, tak nepřijde o řádek a obrazovka neposkočí. */
     private val znama = LinkedHashMap<String, String>()
     private var ventilator: Int? = null
+    private var jas: Signal.Jas? = null
     private var meri = false
     /** Kdy přišlo poslední měření podle [Teploty.hodiny]. Nula = ještě žádné. */
     private var zmereno = 0L
@@ -74,7 +75,7 @@ class TeplotyObrazovka : Activity() {
                 gravity = Gravity.CENTER_VERTICAL
                 addView(prazdno)
                 addView(svetlo)
-                addView(vzduch, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = v.px(44) })
+                addView(vzduch, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = v.px(36) })
             }, LinearLayout.LayoutParams(v.px(680), MATCH_PARENT).apply { leftMargin = v.px(60) })
         })
     }
@@ -96,14 +97,16 @@ class TeplotyObrazovka : Activity() {
         Thread({
             val t = try { Teploty.nacti() } catch (e: Exception) { emptyList() }
             val f = try { Teploty.ventilator() } catch (e: Exception) { null }
+            val j = try { Signal.jas() } catch (e: Exception) { null }
             runOnUiThread {
                 meri = false
                 if (isDestroyed) return@runOnUiThread
                 val kolik = znama.size
                 for (u in t) if (u.klic !in znama) znama[u.klic] = u.jmeno
                 if (f != null && VENTILATOR !in znama) znama[VENTILATOR] = "Ventilátor"
+                if (j != null && JAS !in znama) znama[JAS] = "Jas laseru"
                 val jine = zmereno == 0L || znama.size != kolik
-                teploty = t; ventilator = f; zmereno = Teploty.hodiny()
+                teploty = t; ventilator = f; jas = j; zmereno = Teploty.hodiny()
                 if (jine) postav()
                 ukaz()
             }
@@ -114,15 +117,15 @@ class TeplotyObrazovka : Activity() {
     private fun postav() {
         val nove = ArrayList<Radek>()
         fun radek(kam: LinearLayout, klic: String, jmeno: String, pruh: Boolean) {
-            val cislo = v.text(62, tucne = true)
+            val cislo = v.text(56, tucne = true)
             val sloupek = if (pruh) Sloupek(this) else null
             kam.addView(LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(0, v.px(13), 0, 0)
+                setPadding(0, v.px(10), 0, 0)
                 addView(LinearLayout(context).apply {
                     gravity = Gravity.BOTTOM
                     // Řádek s číslem a řádek se slovem („neměří“, tři tečky) jsou stejně vysoké, ať obrazovka neposkakuje.
-                    minimumHeight = v.px(84)
+                    minimumHeight = v.px(76)
                     addView(v.text(36, co = jmeno), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
                     addView(cislo)
                 })
@@ -136,8 +139,10 @@ class TeplotyObrazovka : Activity() {
             co()
             kam.visibility = if (kam.childCount > 1) View.VISIBLE else View.GONE
         }
-        val (odSvetla, ostatni) = znama.entries.filter { it.key != VENTILATOR }.partition { it.key in SVETLO }
+        val (odSvetla, ostatni) = znama.entries.filter { it.key != VENTILATOR && it.key != JAS }.partition { it.key in SVETLO }
         skupina(svetlo, "Světlo") {
+            // Jas první: čím víc laser svítí, tím víc hřeje.
+            znama[JAS]?.let { radek(svetlo, JAS, it, true) }
             for ((klic, jmeno) in odSvetla) radek(svetlo, klic, jmeno, true)
             // Čip, u kterého se dělají pruhy, projektor neměří. Ať je vidět, že tu nechybí omylem.
             if (odSvetla.isNotEmpty()) radek(svetlo, CIP, "Obrazový čip", true)
@@ -161,8 +166,9 @@ class TeplotyObrazovka : Activity() {
                 r.klic == CIP -> { slovo(r.cislo, "projektor neměří"); r.pruh?.nastav(null, Teploty.NEVIM) }
                 !cerstve -> { slovo(r.cislo, "…"); r.pruh?.nastav(0f, Teploty.NEVIM) }
                 r.klic == VENTILATOR -> ventilator.let { f -> if (f == null) slovo(r.cislo, "neměří") else cislo(r.cislo, "stupeň $f", Vzhled.BILA, 48) }
+                r.klic == JAS -> jas.let { j -> if (j == null) { slovo(r.cislo, "neměří"); r.pruh?.nastav(0f, Teploty.NEVIM) } else { cislo(r.cislo, j.slovy, Vzhled.BILA, 48); r.pruh?.nastav(j.podil ?: 0f, Vzhled.DATUM) } }
                 stupne == null -> { slovo(r.cislo, "neměří"); r.pruh?.nastav(0f, Teploty.NEVIM) }
-                else -> { cislo(r.cislo, u?.hodnota.orEmpty(), Teploty.barva(stupne), 62); r.pruh?.nastav(Teploty.podil(stupne), Teploty.barva(stupne)) }
+                else -> { cislo(r.cislo, u?.hodnota.orEmpty(), Teploty.barva(stupne), 56); r.pruh?.nastav(Teploty.podil(stupne), Teploty.barva(stupne)) }
             }
         }
         obraz.teplo = if (cerstve) teploty.mapNotNull { it.stupne }.maxOrNull() else null
@@ -183,6 +189,7 @@ class TeplotyObrazovka : Activity() {
         private val SVETLO = setOf("projektor2", "projektor3", "projektor1")
         private const val CIP = "cip"
         private const val VENTILATOR = "ventilator"
+        private const val JAS = "jas"
         /** Jak dlouho obrazovka drží projektor vzhůru. Na zkoušku chlazení to stačí. Zkoušky si čas zkracují. */
         const val BDI_MS = 3 * 60 * 60_000L
         @Volatile var bdiMs = BDI_MS

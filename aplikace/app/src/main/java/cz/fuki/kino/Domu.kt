@@ -28,6 +28,8 @@ class Domu : AccessibilityService() {
     private val tlacitko = Tlacitko()
     private val podrzeno = Runnable { proved(tlacitko.cas(SystemClock.uptimeMillis())) }
     internal val panel by lazy { Panel(this) }
+    /** Teplota v rohu. Nastavení po změně zavolá [Stitek.nastav]. */
+    internal val stitek by lazy { Stitek(this) }
 
     override fun onKeyEvent(e: KeyEvent): Boolean {
         // Panel svítí přes hru: šipky, OK a Zpět patří jemu, vstup HDMI pod ním o nich neví. Ostatní (hlasitost) jde dál.
@@ -79,8 +81,8 @@ class Domu : AccessibilityService() {
     override fun onInterrupt() = Unit
 
     private val spanek = PoZapnuti.Spanek()
-    override fun onServiceConnected() { super.onServiceConnected(); spanek.prihlas(this); ziva = this; titulky() }
-    override fun onDestroy() { ziva = null; ui.removeCallbacks(podrzeno); panel.schovej(hned = true); prijem?.zavri(); prijem = null; ukazTitulek(null); spanek.odhlas(this); super.onDestroy() }
+    override fun onServiceConnected() { super.onServiceConnected(); spanek.prihlas(this); ziva = this; titulky(); stitek.nastav() }
+    override fun onDestroy() { ziva = null; stitek.konec(); ui.removeCallbacks(podrzeno); panel.schovej(hned = true); prijem?.zavri(); prijem = null; ukazTitulek(null); spanek.odhlas(this); super.onDestroy() }
 
     // ---- titulky ke hrám z telefonu: jen služba usnadnění smí bez rootu kreslit přes obraz z HDMI ----
 
