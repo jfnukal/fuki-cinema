@@ -268,7 +268,7 @@ class Obrazovka : Activity() {
             if (PoZapnuti.vypnulaPojistka(this)) "Vypnulo se samo: plocha se po zapnutí dvakrát nerozběhla" else "Po startu i po probuzení ze spánku", zmen = { PoZapnuti.nastav(this, !volby.poZapnuti) }) { PoZapnuti.nastav(this, !volby.poZapnuti) },
         vyber("Klidová obrazovka", KLID, { "po $it min" }, { volby.klid }) { volby.klid = it },
         vyber("Zhasnout obraz", ZHASNOUT, { "po $it min" }, { volby.zhasnout }, "Černo a tlumené hodiny, video se zastaví") { volby.zhasnout = it },
-        Radek(TEPLOTY, { if (cerstve) Teploty.shrnuti(teploty) else "" }, "Laser, barevné kolo, procesor a ventilátor", dal = true, klic = "teploty") { otevriTeploty() },
+        Radek(TEPLOTY, { if (cerstve) Teploty.shrnuti(teploty) else "" }, "Laser, barevné kolo, procesor a ventilátor", dal = true, klic = "teploty") { startActivity(Intent(this, TeplotyObrazovka::class.java)) },
         Radek("Titulky ke hrám z telefonu", { Titulky.stav(Domu.povolena(this), volby.titulky, Domu.ziva?.titulkyPrijima) },
             "Český překlad z aplikace PlayCaption v telefonu, přes obraz z Xboxu", zmen = if (Domu.povolena(this)) { _ -> titulky() } else null, klic = "titulky") { titulky() },
         Radek("Zkusit titulek", podpis = "Na půl minuty ukáže zkušební text. Přepni mezitím na Xbox a uvidíš, jestli je přes hru.", klic = "titulek") {
@@ -284,40 +284,29 @@ class Obrazovka : Activity() {
 
     // ---- teploty ----
 
-    /** Poslední měření. Čte se mimo hlavní vlákno: pomalý ovladač by jinak zasekl celé nastavení. */
+    /** Poslední měření pro řádek na stránce Projektor. Čte se mimo hlavní vlákno: pomalý ovladač by jinak zasekl celé nastavení. */
     private var teploty: List<Teploty.Udaj> = emptyList()
-    private var ventilator: Int? = null
     private var meri = false
     /** Kdy přišlo poslední měření podle [Teploty.hodiny]. Nula = ještě žádné. */
     private var zmereno = 0L
     private val cerstve get() = Teploty.cerstve(Teploty.hodiny(), zmereno)
 
     private fun merTeploty() {
-        if (meri || !(tady.nadpis == TEPLOTY || tady.nadpis == PROJEKTOR)) return
+        if (meri || tady.nadpis != PROJEKTOR) return
         meri = true
         vedle {
-            val t = Teploty.nacti(); val f = Teploty.ventilator()
+            val t = Teploty.nacti()
             runOnUiThread {
                 meri = false
                 if (isDestroyed) return@runOnUiThread
-                val jine = zmereno == 0L || t.map { it.klic } != teploty.map { it.klic } || (f == null) != (ventilator == null)
-                teploty = t; ventilator = f; zmereno = Teploty.hodiny()
-                if (jine && tady.nadpis == TEPLOTY) kresli() else obnovHodnoty()
+                teploty = t; zmereno = Teploty.hodiny()
+                obnovHodnoty()
             }
         }
     }
 
     /** Vlákno, které aplikaci nebrání skončit, kdyby ho ovladač zdržel. */
     private fun vedle(co: () -> Unit) = Thread({ try { co() } catch (e: Exception) { runOnUiThread { meri = false } } }, "teploty").apply { isDaemon = true }.start()
-
-    private fun otevriTeploty() {
-        otevri(Stranka(TEPLOTY, "Stejná čísla jako v servisním menu, měří se každé dvě vteřiny. Teplotu obrazového čipu projektor neměří.") {
-            // Staré číslo se neukazuje, tři tečky znamenají „čekám na nové“.
-            teploty.map { u -> Radek(u.jmeno, { if (cerstve) teploty.firstOrNull { it.klic == u.klic }?.hodnota.orEmpty() else "…" }, klic = u.klic) }
-                .ifEmpty { listOf(Radek(if (zmereno != 0L) "Žádnou teplotu projektor aplikaci neukázal" else "Měřím…")) } +
-                listOfNotNull(ventilator?.let { Radek("Ventilátor", { if (cerstve) ventilator?.let { "stupeň $it" }.orEmpty() else "…" }, klic = "ventilator") })
-        })
-    }
 
     private fun aktualizace() = Stranka("Aktualizace a telefon", "Odkazy, město a vlastní jména lístků nastavíš nejlíp telefonem.") { listOfNotNull(
         instalace(),

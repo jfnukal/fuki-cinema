@@ -14,7 +14,7 @@ internal object Teploty {
     class Udaj(val klic: String, val jmeno: String, val stupne: Double?) { val hodnota get() = stupne?.let { "${Math.round(it)} °C" } ?: "neměří" }
 
     /** Pořadí čidel ovladače podle servisního menu: 0 okolí, 1 barevné kolo, 2 a 3 laser. Tady jde nejteplejší první. */
-    private val PROJEKTOR = listOf(2 to "Laser 1", 3 to "Laser 2", 1 to "Barevné kolo", 0 to "Okolí uvnitř projektoru")
+    private val PROJEKTOR = listOf(2 to "Laser 1", 3 to "Laser 2", 1 to "Barevné kolo", 0 to "Uvnitř projektoru")
     private val ovladac get() = File(sys, "class/projector/laser-projector")
 
     /** Zkoušky dosazují vlastní složku. */
@@ -66,6 +66,28 @@ internal object Teploty {
     /** Jedno číslo na řádek v nastavení: teplejší laser, jinak první, co jde přečíst. */
     fun shrnuti(t: List<Udaj>): String = t.filter { it.jmeno.startsWith("Laser") && it.stupne != null }.maxByOrNull { it.stupne ?: 0.0 }?.let { "laser ${it.hodnota}" }
         ?: t.firstOrNull { it.stupne != null }?.hodnota.orEmpty()
+
+    /** Šedá pro „neví se“: čidlo neměří, nebo je číslo staré. */
+    const val NEVIM = 0xFF8792A2.toInt()
+    private val STUPNICE = listOf(30.0 to 0x7FB4E6, 50.0 to 0xFFE2B8, 68.0 to 0xFFB057, 84.0 to 0xFF7A3D, 100.0 to 0xFF4D3A)
+
+    /**
+     * Barva podle tepla: studená do modra, teplá jantarová, horká do červena. Je to jen měřítko pro oko. Kde je hranice
+     * toho, co projektoru ještě nevadí, nevíme, a barva to neříká. Null = [NEVIM].
+     */
+    fun barva(stupne: Double?): Int {
+        if (stupne == null || stupne.isNaN()) return NEVIM
+        val i = STUPNICE.indexOfLast { it.first <= stupne }
+        if (i < 0) return STUPNICE.first().second or (0xFF shl 24)
+        if (i == STUPNICE.lastIndex) return STUPNICE.last().second or (0xFF shl 24)
+        val (a, od) = STUPNICE[i]; val (b, po) = STUPNICE[i + 1]
+        val k = (stupne - a) / (b - a)
+        fun slozka(posun: Int) = Math.round(((od shr posun) and 0xFF) + (((po shr posun) and 0xFF) - ((od shr posun) and 0xFF)) * k).toInt()
+        return (0xFF shl 24) or (slozka(16) shl 16) or (slozka(8) shl 8) or slozka(0)
+    }
+
+    /** Kam na proužku od 20 do 100 °C teplota patří. */
+    fun podil(stupne: Double): Float = ((stupne - 20) / 80).coerceIn(0.0, 1.0).toFloat()
 
     /** Zkoušky posouvají čas. */
     @Volatile internal var hodiny: () -> Long = { android.os.SystemClock.elapsedRealtime() }

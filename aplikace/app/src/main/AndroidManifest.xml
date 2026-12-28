@@ -49,6 +49,7 @@
         <activity android:name=".PresTelefon" android:exported="false" android:theme="@style/Cela" />
         <activity android:name=".PresPlex" android:exported="false" android:theme="@style/Cela" />
         <activity android:name=".DomaObrazovka" android:exported="false" android:theme="@style/Cela" />
+        <activity android:name=".TeplotyObrazovka" android:exported="false" android:theme="@style/Cela" />
         <activity
             android:name=".TvObrazovka"
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize|density"

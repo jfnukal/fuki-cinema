@@ -1,6 +1,7 @@
 [
   {"cislo": 14, "kdy": "28. 12. 2026", "co": [
-    "Nastavení → Projektor → Teploty projektoru teď ukazuje i laser, barevné kolo, okolí a stupeň ventilátoru.",
+    "Nastavení → Projektor → Teploty projektoru: nová obrazovka s projektorem a teplotami.",
+    "Ukazuje oba lasery, barevné kolo, vzduch uvnitř, procesor a stupeň ventilátoru. Barva čísla roste s teplem.",
     "Jsou to stejná čísla jako v čínském servisním menu, do něj už kvůli teplotám chodit nemusíš.",
     "Průzkum přes QR kód už není potřeba, z nastavení proto zmizel."
   ]},
