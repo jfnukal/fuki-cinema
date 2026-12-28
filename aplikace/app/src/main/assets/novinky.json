@@ -1,4 +1,9 @@
 [
+  {"cislo": 14, "kdy": "28. 12. 2026", "co": [
+    "Nastavení → Projektor → Teploty projektoru teď ukazuje i laser, barevné kolo, okolí a stupeň ventilátoru.",
+    "Jsou to stejná čísla jako v čínském servisním menu, do něj už kvůli teplotám chodit nemusíš.",
+    "Průzkum projektoru splnil svůj úkol a zmizel."
+  ]},
   {"cislo": 13, "kdy": "28. 12. 2026", "co": [
     "Průzkum projektoru v Teplotách už nemusíš fotit.",
     "Naskenuješ QR kód, v telefonu dáš Zkopírovat a pošleš to Claudovi."
