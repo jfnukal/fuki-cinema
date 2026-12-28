@@ -37,6 +37,7 @@ class TeplotyTest {
         soubor("class/thermal/thermal_zone1/type", "projector_thermal"); soubor("class/thermal/thermal_zone1/temp", "-274859379500")
         assertEquals(listOf("Laser 1 77 °C", "Laser 2 78 °C", "Barevné kolo 67 °C", "Uvnitř projektoru 48 °C", "Procesor 51 °C"), Teploty.nacti().map { "${it.jmeno} ${it.hodnota}" })
         assertEquals("laser 78 °C", Teploty.shrnuti(Teploty.nacti())); assertEquals(5, Teploty.ventilator())
+        soubor("class/thermal/thermal_zone1/temp", "55"); assertFalse("ani s rozumným číslem řádek „projector_thermal“ nepřibude", Teploty.nacti().any { it.klic == "thermal_zone1" })
         File(slozka.root, o).deleteRecursively()
         assertEquals("51 °C", Teploty.shrnuti(Teploty.nacti())); assertNull(Teploty.ventilator()); assertEquals("", Teploty.shrnuti(emptyList()))
     }

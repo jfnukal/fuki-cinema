@@ -29,7 +29,8 @@ import android.widget.TextView
  * obrazovky upravuje chlazení. Kresba ukazuje jen to, co víme: paprsek k plátnu, vpravo sání, vlevo výdech (podle jeho
  * studie) a jak moc projektor hřeje.
  *
- * Jen ke čtení, nic se tu nevybírá. Měří se, dokud je obrazovka vidět, a po tu dobu projektor neusne.
+ * Jen ke čtení, nic se tu nevybírá. Měří se, dokud je obrazovka vidět. Projektoru se nedovolí usnout nejvýš [bdiMs],
+ * ať zapomenutá obrazovka nenechá laser svítit celou noc.
  */
 class TeplotyObrazovka : Activity() {
     private val hodiny = Handler(Looper.getMainLooper())
@@ -42,15 +43,17 @@ class TeplotyObrazovka : Activity() {
     private class Radek(val klic: String, val cislo: TextView, val pruh: Sloupek?)
     private var radky: List<Radek> = emptyList()
     private var teploty: List<Teploty.Udaj> = emptyList()
+    /** Všechna čidla, která se tu kdy ozvala, a jejich jména. Čidlo, které zmlkne, tak nepřijde o řádek a obrazovka neposkočí. */
+    private val znama = LinkedHashMap<String, String>()
     private var ventilator: Int? = null
     private var meri = false
     /** Kdy přišlo poslední měření podle [Teploty.hodiny]. Nula = ještě žádné. */
     private var zmereno = 0L
     private val obnova = object : Runnable { override fun run() { mer(); ukaz(); hodiny.postDelayed(this, 2_000) } }
+    private val smiUsnout = Runnable { window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         v = Vzhled(this)
         obraz = ProjektorObraz(this).apply { contentDescription = "Projektor shora: paprsek k plátnu, vpravo sání, vlevo výdech" }
         svetlo = sloupec()
@@ -63,7 +66,7 @@ class TeplotyObrazovka : Activity() {
                 orientation = LinearLayout.VERTICAL
                 setPadding(0, v.px(70), 0, v.px(40))
                 addView(v.text(72, tucne = true, co = "Teploty projektoru"))
-                addView(v.text(30, Vzhled.TLUMENA, co = "Stejná čísla jako v servisním menu. Měří se každé dvě vteřiny."), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = v.px(14) })
+                addView(v.text(30, Vzhled.TLUMENA, co = "Laser, kolo a vzduch sedí se servisním menu. Měří se každé dvě vteřiny."), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = v.px(14) })
                 addView(obraz, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f).apply { topMargin = v.px(24) })
             }, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
             addView(LinearLayout(context).apply {
@@ -76,8 +79,13 @@ class TeplotyObrazovka : Activity() {
         })
     }
 
-    override fun onResume() { super.onResume(); obnova.run() }
-    override fun onPause() { hodiny.removeCallbacks(obnova); super.onPause() }
+    override fun onResume() {
+        super.onResume()
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        hodiny.postDelayed(smiUsnout, bdiMs)
+        obnova.run()
+    }
+    override fun onPause() { hodiny.removeCallbacks(obnova); hodiny.removeCallbacks(smiUsnout); super.onPause() }
 
     private fun sloupec() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
 
@@ -91,7 +99,10 @@ class TeplotyObrazovka : Activity() {
             runOnUiThread {
                 meri = false
                 if (isDestroyed) return@runOnUiThread
-                val jine = zmereno == 0L || t.map { it.klic } != teploty.map { it.klic } || (f == null) != (ventilator == null)
+                val kolik = znama.size
+                for (u in t) if (u.klic !in znama) znama[u.klic] = u.jmeno
+                if (f != null && VENTILATOR !in znama) znama[VENTILATOR] = "Ventilátor"
+                val jine = zmereno == 0L || znama.size != kolik
                 teploty = t; ventilator = f; zmereno = Teploty.hodiny()
                 if (jine) postav()
                 ukaz()
@@ -99,7 +110,7 @@ class TeplotyObrazovka : Activity() {
         }, "teploty").apply { isDaemon = true }.start()
     }
 
-    /** Řádky podle toho, která čidla projektor má. Staví se znovu, jen když se jejich sestava změní. */
+    /** Řádky podle toho, která čidla projektor má. Staví se znovu, jen když nějaké přibude. */
     private fun postav() {
         val nove = ArrayList<Radek>()
         fun radek(kam: LinearLayout, klic: String, jmeno: String, pruh: Boolean) {
@@ -125,15 +136,15 @@ class TeplotyObrazovka : Activity() {
             co()
             kam.visibility = if (kam.childCount > 1) View.VISIBLE else View.GONE
         }
-        val (odSvetla, ostatni) = teploty.partition { it.klic in SVETLO }
+        val (odSvetla, ostatni) = znama.entries.filter { it.key != VENTILATOR }.partition { it.key in SVETLO }
         skupina(svetlo, "Světlo") {
-            for (u in odSvetla) radek(svetlo, u.klic, u.jmeno, true)
+            for ((klic, jmeno) in odSvetla) radek(svetlo, klic, jmeno, true)
             // Čip, u kterého se dělají pruhy, projektor neměří. Ať je vidět, že tu nechybí omylem.
             if (odSvetla.isNotEmpty()) radek(svetlo, CIP, "Obrazový čip", true)
         }
         skupina(vzduch, "Vzduch a elektronika") {
-            for (u in ostatni) radek(vzduch, u.klic, u.jmeno, true)
-            if (ventilator != null) radek(vzduch, VENTILATOR, "Ventilátor", false)
+            for ((klic, jmeno) in ostatni) radek(vzduch, klic, jmeno, true)
+            znama[VENTILATOR]?.let { radek(vzduch, VENTILATOR, it, false) }
         }
         radky = nove
         prazdno.text = "Žádnou teplotu projektor aplikaci neukázal"
@@ -149,7 +160,7 @@ class TeplotyObrazovka : Activity() {
             when {
                 r.klic == CIP -> { slovo(r.cislo, "projektor neměří"); r.pruh?.nastav(null, Teploty.NEVIM) }
                 !cerstve -> { slovo(r.cislo, "…"); r.pruh?.nastav(0f, Teploty.NEVIM) }
-                r.klic == VENTILATOR -> cislo(r.cislo, ventilator?.let { "stupeň $it" }.orEmpty(), Vzhled.BILA, 48)
+                r.klic == VENTILATOR -> ventilator.let { f -> if (f == null) slovo(r.cislo, "neměří") else cislo(r.cislo, "stupeň $f", Vzhled.BILA, 48) }
                 stupne == null -> { slovo(r.cislo, "neměří"); r.pruh?.nastav(0f, Teploty.NEVIM) }
                 else -> { cislo(r.cislo, u?.hodnota.orEmpty(), Teploty.barva(stupne), 62); r.pruh?.nastav(Teploty.podil(stupne), Teploty.barva(stupne)) }
             }
@@ -167,11 +178,14 @@ class TeplotyObrazovka : Activity() {
         t.setTextColor(Teploty.NEVIM); t.typeface = Vzhled.pismo(this, false); t.setTextSize(TypedValue.COMPLEX_UNIT_PX, v.px(34).toFloat())
     }
 
-    private companion object {
-        /** Čidla na cestě světla, v pořadí, jak jím jde: laser, barevné kolo. */
-        val SVETLO = setOf("projektor2", "projektor3", "projektor1")
-        const val CIP = "cip"
-        const val VENTILATOR = "ventilator"
+    internal companion object {
+        /** Čidla na cestě světla: laser 1, laser 2, barevné kolo. */
+        private val SVETLO = setOf("projektor2", "projektor3", "projektor1")
+        private const val CIP = "cip"
+        private const val VENTILATOR = "ventilator"
+        /** Jak dlouho obrazovka drží projektor vzhůru. Na zkoušku chlazení to stačí. Zkoušky si čas zkracují. */
+        const val BDI_MS = 3 * 60 * 60_000L
+        @Volatile var bdiMs = BDI_MS
     }
 }
 
@@ -233,7 +247,7 @@ internal class ProjektorObraz(c: Context) : View(c) {
         // Plátno na stěně.
         cara(0x38FFF3DE, 18f); k.drawLine(70f, 40f, 930f, 40f, p)
         cara(0xFFFFF7EA.toInt(), 5f); k.drawLine(70f, 40f, 930f, 40f, p)
-        pismo.color = Teploty.NEVIM; pismo.textAlign = Paint.Align.RIGHT; k.drawText("plátno", 930f, 92f, pismo)
+        pismo.color = Teploty.NEVIM; pismo.textAlign = Paint.Align.RIGHT; k.drawText("plátno", 884f, 92f, pismo)
 
         // Stín pod projektorem.
         k.save(); k.scale(1f, 46f / 380f, 500f, 760f); plocha(0xFF000000.toInt(), stin); k.drawCircle(500f, 760f, 380f, p); k.restore()
