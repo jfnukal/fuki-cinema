@@ -11,8 +11,9 @@ import java.io.File
  * co nejde přečíst nebo nedává smysl, se neukáže. Jen se čte, a jen na vlákně mimo obrazovku.
  */
 internal object Signal {
-    class Udaj(val sirka: Int, val vyska: Int, val hz: Int? = null, val hdr: String = "") {
-        val slovy get() = listOfNotNull("$sirka × $vyska", hz?.let { "$it Hz" }, hdr.ifEmpty { null }).joinToString("  ")
+    /** [video] = jen velikost právě kresleného snímku, ne signál ze vstupu. Napsané to musí být, jsou to dvě různé věci. */
+    class Udaj(val sirka: Int, val vyska: Int, val hz: Int? = null, val hdr: String = "", val video: Boolean = false) {
+        val slovy get() = listOfNotNull(if (video) "video $sirka × $vyska" else "$sirka × $vyska", hz?.let { "$it Hz" }, hdr.ifEmpty { null }).joinToString("  ")
     }
 
     class Jas(val ted: Int, val nejvic: Int?) {
@@ -48,18 +49,24 @@ internal object Signal {
     fun video(): Udaj? {
         val s = cti("class/video/frame_width")?.toIntOrNull()?.takeIf { it in SMYSL } ?: return null
         val v = cti("class/video/frame_height")?.toIntOrNull()?.takeIf { it in 100..8192 } ?: return null
-        return Udaj(s, v)
+        return Udaj(s, v, video = true)
     }
 
     /**
-     * [zHdmi]: true = na plátně je vstup HDMI, false = aplikace nebo Kino, null = nevíme. Přijímač HDMI si poslední
-     * signál může pamatovat i po odchodu ze vstupu, proto se ho ptáme, jen když to dává smysl.
+     * [zHdmi]: true = z Kina se pustil vstup HDMI, false = aplikace nebo Kino, null = nevíme.
+     *
+     * Přijímač HDMI si poslední signál může pamatovat i po odchodu ze vstupu. Ukáže se proto jen u vstupu puštěného
+     * z Kina, a jen když mu neodporuje snímek, který se zrovna kreslí: kdo ze vstupu odešel jinudy než přes Kino,
+     * tomu by nad filmem 1920 × 800 svítilo „3840 × 2160  60 Hz“ z Xboxu. V ostatních případech je to velikost videa.
      */
-    fun nacti(zHdmi: Boolean?): Udaj? = when (zHdmi) {
-        true -> hdmi() ?: video()
-        false -> video()
-        null -> video()?.let { hdmi() ?: it }
+    fun nacti(zHdmi: Boolean?): Udaj? {
+        val snimek = video()
+        val signal = if (zHdmi == true) hdmi() else null
+        return if (signal != null && (snimek == null || stejnyTvar(signal, snimek))) signal else snimek
     }
+
+    /** Obraz ze vstupu projektor někdy kreslí zmenšený, poměr stran ale drží. */
+    private fun stejnyTvar(a: Udaj, b: Udaj) = Math.abs(a.sirka.toFloat() / a.vyska - b.sirka.toFloat() / b.vyska) < 0.03f
 
     private const val LASER = "class/projector/laser-projector"
     fun jas(): Jas? {

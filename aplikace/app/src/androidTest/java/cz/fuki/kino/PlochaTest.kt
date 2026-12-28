@@ -969,7 +969,7 @@ class PlochaTest {
         val sys = File(c.filesDir, "sys-zkouska").apply { deleteRecursively() }
         fun soubor(cesta: String, co: String) = File(sys, cesta).apply { parentFile!!.mkdirs(); writeText(co) }
         val ovladac = "class/projector/laser-projector"
-        soubor("$ovladac/projector-2-temp/temp", "77\n"); soubor("$ovladac/projector-3-temp/temp", "76\n")
+        soubor("$ovladac/projector-1-temp/temp", "66\n"); soubor("$ovladac/projector-2-temp/temp", "77\n"); soubor("$ovladac/projector-3-temp/temp", "76\n")
         soubor("$ovladac/projector-bl/brightness", "192\n"); soubor("$ovladac/projector-bl/brightness_max", "240\n")
         soubor("class/video/frame_width", "1920\n"); soubor("class/video/frame_height", "1080\n")
         soubor("class/hdmirx/hdmirx0/info", "Color Space: 0-RGB\nHactive: 3840\nVactive: 2160\nFrame Rate: 5994\nHDR EOTF: HDR\n")
@@ -985,7 +985,7 @@ class PlochaTest {
             v.roh = Stitek.VPRAVO_NAHORE; na { stitek.nastav() }
             cekej("teplejší laser: ${napsano()}") { napsano() == "laser 77 °C" }
             v.rohJas = true; v.rohRozliseni = true; na { stitek.nastav() }
-            cekej("v Kinu je rozlišení videa, ne Xboxu: ${napsano()}") { napsano() == "laser 77 °C   jas 80 %   1920 × 1080" }
+            cekej("v Kinu je rozlišení videa, ne Xboxu: ${napsano()}") { napsano() == "laser 77 °C   jas 80 %   video 1920 × 1080" }
             snimek("30-stitek")
             soubor("$ovladac/projector-3-temp/temp", "82"); cekej("měří se pořád: ${napsano()}") { napsano().orEmpty().startsWith("laser 82 °C") }
             v.roh = Stitek.VLEVO_DOLE; na { stitek.nastav() }; cekej("i v jiném rohu: ${napsano()}") { napsano().orEmpty().startsWith("laser 82 °C") }
@@ -993,6 +993,14 @@ class PlochaTest {
             Spousteni.posledni = Listek("hdmi", "1", "Xbox"); Domu.spusteno = SystemClock.uptimeMillis()
             c.startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             cekej("na Xboxu jeho signál: ${napsano()}") { napsano() == "laser 82 °C   jas 80 %   3840 × 2160  60 Hz  HDR" }
+            // Z Xboxu se odešlo jinudy než přes Kino a běží film. Přijímač si signál Xboxu pamatuje dál.
+            soubor("class/video/frame_height", "800"); cekej("nad filmem nesvítí signál Xboxu: ${napsano()}") { napsano() == "laser 82 °C   jas 80 %   video 1920 × 800" }
+            soubor("class/video/frame_height", "1080"); Domu.spusteno = 0
+            cekej("neznámý zdroj = jen velikost videa: ${napsano()}") { napsano() == "laser 82 °C   jas 80 %   video 1920 × 1080" }
+            // Mlčící laser barevné kolo nezastoupí.
+            File(sys, "$ovladac/projector-3-temp/temp").delete(); cekej("jeden laser se pojmenuje: ${napsano()}") { napsano().orEmpty().startsWith("laser 1: 77 °C ") }
+            File(sys, "$ovladac/projector-2-temp/temp").delete(); cekej("bez laseru pomlčka: ${napsano()}") { napsano().orEmpty().startsWith("laser —  ") }
+            snimek("30-stitek-bez-laseru")
             cekej("hodnoty z Xboxu zůstaly k prohlédnutí") { Signal.mimoKino?.second?.contains("Hactive: 3840") == true }
             // Na obrazovce teplot je zbytečný, po návratu zase svítí.
             val t = spust(TeplotyObrazovka::class.java); cekej("na obrazovce teplot se schová") { napsano() == null }

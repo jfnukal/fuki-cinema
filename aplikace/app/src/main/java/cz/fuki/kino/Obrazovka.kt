@@ -268,7 +268,7 @@ class Obrazovka : Activity() {
             if (PoZapnuti.vypnulaPojistka(this)) "Vypnulo se samo: plocha se po zapnutí dvakrát nerozběhla" else "Po startu i po probuzení ze spánku", zmen = { PoZapnuti.nastav(this, !volby.poZapnuti) }) { PoZapnuti.nastav(this, !volby.poZapnuti) },
         vyber("Klidová obrazovka", KLID, { "po $it min" }, { volby.klid }) { volby.klid = it },
         vyber("Zhasnout obraz", ZHASNOUT, { "po $it min" }, { volby.zhasnout }, "Černo a tlumené hodiny, video se zastaví") { volby.zhasnout = it },
-        Radek(TEPLOTY, { if (cerstve) Teploty.shrnuti(teploty) else "" }, "Laser, barevné kolo, procesor a ventilátor", dal = true, klic = "teploty") { startActivity(Intent(this, TeplotyObrazovka::class.java)) },
+        Radek(TEPLOTY, { if (cerstve) Teploty.shrnuti(teploty).slovy else "" }, "Laser, barevné kolo, procesor a ventilátor", dal = true, klic = "teploty") { startActivity(Intent(this, TeplotyObrazovka::class.java)) },
         Radek("Ladění", { Stitek.ROHY.first { it.first == volby.roh }.let { if (it.first == 0) "" else "teplota ${it.second}" } }, "Teplota laseru, jas a rozlišení v rohu přes hru i film", dal = true, klic = "ladeni") { otevri(ladeni()) },
         Radek("Titulky ke hrám z telefonu", { Titulky.stav(Domu.povolena(this), volby.titulky, Domu.ziva?.titulkyPrijima) },
             "Český překlad z aplikace PlayCaption v telefonu, přes obraz z Xboxu", zmen = if (Domu.povolena(this)) { _ -> titulky() } else null, klic = "titulky") { titulky() },
@@ -288,7 +288,7 @@ class Obrazovka : Activity() {
     private fun ladeni() = Stranka("Ladění", "Malý štítek v rohu přes cokoli, co je zrovna na plátně. Kreslí ho stejná služba jako panel přes hru.") { listOf(
         if (Domu.povolena(this)) vyber("Zobrazit teplotu", Stitek.ROHY, { "" }, { volby.roh }, "Teplejší z obou laserů, obnovuje se po dvou vteřinách") { volby.roh = it; Domu.ziva?.stitek?.nastav() }
         else Radek("Zobrazit teplotu", { "zapnout službu" }, "Přes obraz smí kreslit jen služba usnadnění") { volby.roh = Stitek.VPRAVO_NAHORE; rekni(Domu.otevriNastaveni(this) ?: "V Usnadnění zapni „${getString(R.string.domu)}“") },
-        prepinac("Přidat rozlišení", "Co do projektoru právě jde, třeba 3840 × 2160  60 Hz  HDR", { volby.rohRozliseni }) { volby.rohRozliseni = it; Domu.ziva?.stitek?.nastav() },
+        prepinac("Přidat rozlišení", "Vstup puštěný z Kina ukáže celý signál, třeba 3840 × 2160  60 Hz  HDR. Jinak velikost videa.", { volby.rohRozliseni }) { volby.rohRozliseni = it; Domu.ziva?.stitek?.nastav() },
         prepinac("Přidat jas laseru", "Jak silně projektor zrovna svítí", { volby.rohJas }) { volby.rohJas = it; Domu.ziva?.stitek?.nastav() },
         Radek("Co projektor hlásí", podpis = "Hodnoty obrazu a jasu, jak je projektor dává. Hodí se, když něco nesedí.", dal = true, klic = "hlaseni") { otevriHlaseni() })
     }

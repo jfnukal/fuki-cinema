@@ -25,16 +25,20 @@ class SignalTest {
         for (t in listOf("", "nic", hdmi(0, 0, 0), "Hactive: 3840\n", "Hactive: 99999\nVactive: 2160\n")) assertNull(t, Signal.rozbor(t))
     }
 
-    /** Přijímač si poslední signál může pamatovat. Kdo je v aplikaci nebo v Kinu, toho rozlišení Xboxu nezajímá. */
+    /** Přijímač si poslední signál může pamatovat. Kontrola GPT 28. 12.: starý signál Xboxu nesmí svítit nad filmem. */
     @Test fun odkudObrazJde() {
         Teploty.sys = slozka.root
-        assertNull(Signal.nacti(true)); assertNull(Signal.nacti(null))
-        soubor("class/hdmirx/hdmirx0/info", hdmi(3840, 2160, 6000)); soubor("class/video/frame_width", "NA\n"); soubor("class/video/frame_height", "NA\n")
-        assertEquals("3840 × 2160  60 Hz", Signal.nacti(true)!!.slovy); assertNull(Signal.nacti(false)); assertNull("nic se nekreslí", Signal.nacti(null))
-        soubor("class/video/frame_width", "1920\n"); soubor("class/video/frame_height", "800\n")
-        assertEquals("1920 × 800", Signal.nacti(false)!!.slovy); assertEquals("3840 × 2160  60 Hz", Signal.nacti(null)!!.slovy)
+        fun snimek(s: String, v: String) { soubor("class/video/frame_width", "$s\n"); soubor("class/video/frame_height", "$v\n") }
+        for (z in listOf(true, false, null)) assertNull("nic se nedá přečíst: $z", Signal.nacti(z))
+        soubor("class/hdmirx/hdmirx0/info", hdmi(3840, 2160, 6000)); snimek("NA", "NA")
+        assertEquals("3840 × 2160  60 Hz", Signal.nacti(true)!!.slovy); assertNull(Signal.nacti(false)); assertNull("neověřené se neukáže", Signal.nacti(null))
+        snimek("1920", "800")
+        for (z in listOf(true, false, null)) assertEquals("film je film, i když se naposledy pustil Xbox: $z", "video 1920 × 800", Signal.nacti(z)!!.slovy)
+        snimek("1920", "1080")
+        assertEquals("obraz ze vstupu zmenšený na polovinu", "3840 × 2160  60 Hz", Signal.nacti(true)!!.slovy)
+        assertEquals("nevíme odkud, tak jen velikost videa", "video 1920 × 1080", Signal.nacti(null)!!.slovy)
         File(slozka.root, "class/hdmirx").deleteRecursively()
-        assertEquals("bez přijímače aspoň velikost snímku", "1920 × 800", Signal.nacti(true)!!.slovy)
+        assertEquals("bez přijímače aspoň velikost videa", "video 1920 × 1080", Signal.nacti(true)!!.slovy)
     }
 
     @Test fun jasLaseru() {

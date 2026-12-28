@@ -36,10 +36,10 @@ class TeplotyTest {
         soubor("class/thermal/thermal_zone0/type", "soc_thermal"); soubor("class/thermal/thermal_zone0/temp", "51000")
         soubor("class/thermal/thermal_zone1/type", "projector_thermal"); soubor("class/thermal/thermal_zone1/temp", "-274859379500")
         assertEquals(listOf("Laser 1 77 °C", "Laser 2 78 °C", "Barevné kolo 67 °C", "Uvnitř projektoru 48 °C", "Procesor 51 °C"), Teploty.nacti().map { "${it.jmeno} ${it.hodnota}" })
-        assertEquals("laser 78 °C", Teploty.shrnuti(Teploty.nacti())); assertEquals(5, Teploty.ventilator())
+        assertEquals("laser 78 °C", Teploty.shrnuti(Teploty.nacti()).slovy); assertEquals(5, Teploty.ventilator())
         soubor("class/thermal/thermal_zone1/temp", "55"); assertFalse("ani s rozumným číslem řádek „projector_thermal“ nepřibude", Teploty.nacti().any { it.klic == "thermal_zone1" })
         File(slozka.root, o).deleteRecursively()
-        assertEquals("51 °C", Teploty.shrnuti(Teploty.nacti())); assertNull(Teploty.ventilator()); assertEquals("", Teploty.shrnuti(emptyList()))
+        assertEquals("bez čidel laseru procesor, a je to napsané", "procesor 51 °C", Teploty.shrnuti(Teploty.nacti()).slovy); assertNull(Teploty.ventilator()); assertEquals("", Teploty.shrnuti(emptyList()).slovy)
     }
 
     /** Čidlo, které jednou neodpoví, o řádek nepřijde. Jinak by stránka s teplotami poskakovala. */
@@ -48,9 +48,11 @@ class TeplotyTest {
         val o = "class/projector/laser-projector"
         soubor("$o/projector-0-temp/temp", "48"); soubor("$o/projector-1-temp/temp", "0"); soubor("$o/projector-2-temp/temp", ""); File(slozka.root, "$o/projector-3-temp").mkdirs()
         assertEquals(listOf("Laser 1 neměří", "Laser 2 neměří", "Barevné kolo neměří", "Uvnitř projektoru 48 °C"), Teploty.nacti().map { "${it.jmeno} ${it.hodnota}" })
-        assertEquals("bez laseru první číslo, které je", "48 °C", Teploty.shrnuti(Teploty.nacti()))
-        soubor("$o/projector-0-temp/temp", "nic"); assertEquals("", Teploty.shrnuti(Teploty.nacti()))
-        soubor("$o/projector-3-temp/temp", "79"); assertEquals("laser 79 °C", Teploty.shrnuti(Teploty.nacti()))
+        // Kontrola GPT 28. 12.: místo mlčícího laseru nesmí nastoupit barevné kolo, vypadalo by to, že projektor vychladl.
+        soubor("$o/projector-1-temp/temp", "66")
+        Teploty.shrnuti(Teploty.nacti()).let { assertEquals("laser —", it.slovy); assertNull("a barvu nemá", it.stupne) }
+        soubor("$o/projector-3-temp/temp", "79"); assertEquals("jeden laser se pojmenuje", "laser 2: 79 °C", Teploty.shrnuti(Teploty.nacti()).slovy)
+        soubor("$o/projector-2-temp/temp", "77"); Teploty.shrnuti(Teploty.nacti()).let { assertEquals("laser 79 °C", it.slovy); assertEquals(79.0, it.stupne!!, 0.0) }
     }
 
     /** Staré měření se neukazuje: vypadalo by jako dnešní teplota. */

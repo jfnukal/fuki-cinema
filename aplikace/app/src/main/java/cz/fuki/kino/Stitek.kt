@@ -78,7 +78,7 @@ internal class Stitek(private val c: Context, private val typOkna: Int = WindowM
         okno = null
     }
 
-    /** Pustil Fuki z Kina vstup HDMI? Null = nevíme, třeba vstup otevřel ovladačem. */
+    /** Pustil Fuki z Kina vstup HDMI? Null = nevíme, třeba vstup nebo aplikaci otevřel jinudy. */
     private fun zHdmi(): Boolean? = if (Vpredu.obrazovka != null) false else Panel.kdeJsem(Spousteni.posledni, Domu.spusteno, null)?.let { it.druh == "hdmi" }
 
     private fun mer() {
@@ -95,7 +95,7 @@ internal class Stitek(private val c: Context, private val typOkna: Int = WindowM
             val t = try { Teploty.nacti() } catch (e: Exception) { emptyList() }
             val o = if (iObraz) try { Signal.nacti(hdmi) } catch (e: Exception) { null } else null
             val j = if (iJas) try { Signal.jas() } catch (e: Exception) { null } else null
-            if (iObraz && mimo) try { Signal.mimoKino = System.currentTimeMillis() to Signal.syrove() } catch (e: Exception) { /* příště */ }
+            if (iObraz && mimo) try { Signal.mimoKino = System.currentTimeMillis() to (listOf("z Kina puštěné HDMI: " + when (hdmi) { true -> "ano"; false -> "ne"; null -> "neví se" }) + Signal.syrove()) } catch (e: Exception) { /* příště */ }
             ui.post {
                 meri = false
                 teploty = t; if (iObraz) obraz = o; jas = j; zmereno = Teploty.hodiny()
@@ -124,8 +124,9 @@ internal class Stitek(private val c: Context, private val typOkna: Int = WindowM
 
         /** Teplota v barvě tepla, za ní zbytek. Co se nedozvíme, prostě chybí; místo teploty jsou tři tečky. */
         internal fun napis(t: List<Teploty.Udaj>, obraz: Signal.Udaj?, jas: Signal.Jas?): CharSequence {
-            val teplota = Teploty.shrnuti(t).ifEmpty { "…" }
-            val barva = Teploty.barva((t.filter { it.jmeno.startsWith("Laser") }.mapNotNull { it.stupne }.maxOrNull()) ?: t.firstOrNull { it.stupne != null }?.stupne)
+            val hlavni = Teploty.shrnuti(t)
+            val teplota = hlavni.slovy.ifEmpty { "…" }
+            val barva = Teploty.barva(hlavni.stupne)
             return SpannableStringBuilder(teplota).apply {
                 setSpan(ForegroundColorSpan(barva), 0, teplota.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 if (jas != null) append("   jas ").append(jas.slovy)

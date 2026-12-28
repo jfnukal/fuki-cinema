@@ -67,9 +67,26 @@ internal object Teploty {
      */
     fun ventilator(): Int? = cti(File(ovladac, "fan_level"))?.substringBefore(' ')?.toIntOrNull()
 
-    /** Jedno číslo na řádek v nastavení: teplejší laser, jinak první, co jde přečíst. */
-    fun shrnuti(t: List<Udaj>): String = t.filter { it.jmeno.startsWith("Laser") && it.stupne != null }.maxByOrNull { it.stupne ?: 0.0 }?.let { "laser ${it.hodnota}" }
-        ?: t.firstOrNull { it.stupne != null }?.hodnota.orEmpty()
+    /** [stupne] = z čeho je barva, null = nic se neměří. */
+    class Shrnuti(val slovy: String, val stupne: Double?)
+
+    /**
+     * Jedno číslo do štítku a na řádek v nastavení: teplejší laser. Vždycky je napsané, čí to číslo je. Když měří jen
+     * jeden laser, řekne se který, a když ani jeden, je to „laser —“. Barevné kolo ani nic jiného ho nezastoupí:
+     * o deset stupňů chladnější číslo na místě laseru by vypadalo, že projektor vychladl.
+     */
+    fun shrnuti(t: List<Udaj>): Shrnuti {
+        val lasery = t.filter { it.jmeno.startsWith("Laser") }
+        val meri = lasery.filter { it.stupne != null }
+        val nej = meri.maxByOrNull { it.stupne ?: 0.0 }
+        return when {
+            // Zařízení, které čidla laseru nemá vůbec, třeba emulátor.
+            lasery.isEmpty() -> t.firstOrNull { it.stupne != null }.let { u -> Shrnuti(u?.let { "${it.jmeno.lowercase()} ${it.hodnota}" }.orEmpty(), u?.stupne) }
+            nej == null -> Shrnuti("laser —", null)
+            meri.size < 2 -> Shrnuti("${nej.jmeno.lowercase()}: ${nej.hodnota}", nej.stupne)
+            else -> Shrnuti("laser ${nej.hodnota}", nej.stupne)
+        }
+    }
 
     /** Šedá pro „neví se“: čidlo neměří, nebo je číslo staré. */
     const val NEVIM = 0xFF8792A2.toInt()
