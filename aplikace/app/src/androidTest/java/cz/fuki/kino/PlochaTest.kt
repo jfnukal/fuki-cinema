@@ -425,7 +425,7 @@ class PlochaTest {
         val m = c.getSystemService(Context.ACCESSIBILITY_SERVICE) as android.view.accessibility.AccessibilityManager
         val s = m.installedAccessibilityServiceList.single { it.resolveInfo.serviceInfo.packageName == c.packageName }
         assertEquals(android.accessibilityservice.AccessibilityServiceInfo.CAPABILITY_CAN_REQUEST_FILTER_KEY_EVENTS, s.capabilities)
-        assertEquals(listOf(Kino.PROJECTIVY), s.packageNames.toList())
+        assertEquals("sleduje jen cizí plochy, nic jiného", listOf(Kino.PROJECTIVY, HlavniPlocha.XIAOMI), s.packageNames.toList())
         assertFalse("sama se zapnout nesmí", Domu.povolena(c))
     }
 
@@ -1013,6 +1013,25 @@ class PlochaTest {
             na { stitek.konec() }; v.roh = 0; v.rohRozliseni = false; v.rohJas = false; Signal.mimoKino = null
             Spousteni.posledni = posledni; Domu.spusteno = spusteno; Teploty.sys = File("/sys"); sys.deleteRecursively()
         }
+    }
+
+    /** Fuki 28. 12.: Kino má nabíhat jako jediné. Stránka po zapnutí hned ukáže, co ještě zbývá. */
+    @Test fun hlavniPlochaVNastaveni() {
+        val v = Volby(c); v.hdmiCesta = ""
+        try {
+            val o = spust(Obrazovka::class.java)
+            naRadek(o, "Projektor"); klavesa(OK); naRadek(o, "Hlavní plocha"); klavesa(OK)
+            assertEquals("Kino jako hlavní plocha: vypnuto", vyber(o)); snimek("40-hlavni-vypnuto")
+            klavesa(OK); assertTrue(HlavniPlocha.zapnuta(c)); assertEquals("Kino jako hlavní plocha: zapnuto", vyber(o))
+            snimek("40-hlavni-zapnuto")
+            klavesa(DOLU); assertEquals("Vybrat Kino natrvalo: okno Androidu", vyber(o))
+            naRadek(o, "Na HDMI přepíná"); klavesa(KeyEvent.KEYCODE_DPAD_RIGHT); assertEquals("bez Projectivy zbývá přehrávač Xiaomi", "xiaomi", v.hdmiCesta)
+            naRadek(o, "Co projektor hlásí"); klavesa(OK)
+            cekej("kandidáti jsou vidět") { na { texty(o.window.decorView) }.any { "cz.fuki.kino/Hlavni přednost 0" in it } }; snimek("40-hlaseni")
+            klavesa(ZPET); klavesa(ZPET); naRadek(o, "Nastavení projektoru"); klavesa(OK)
+            assertTrue("Android má aspoň svoje nastavení: ${vyber(o)}", vyber(o).startsWith("Hlavní nastavení projektoru")); snimek("40-menu")
+            klavesa(ZPET); naRadek(o, "Hlavní plocha"); klavesa(OK); klavesa(OK); assertFalse(HlavniPlocha.zapnuta(c)); na { o.finish() }
+        } finally { HlavniPlocha.nastav(c, false); v.hdmiCesta = ""; PoZapnuti.nastav(c, false) }
     }
 
     /** Stránka Ladění. Služba usnadnění na emulátoru neběží, první řádek proto vede k jejímu zapnutí. */

@@ -20,9 +20,9 @@ import android.view.accessibility.AccessibilityEvent
 import android.widget.TextView
 
 /**
- * Tlačítko Domů otevře plochu Kino místo Projectivy. Jiný způsob bez rootu není, než služba usnadnění, stejně to dělá
- * i Projectivy. Obsah obrazovky číst nesmí (res/xml/domu.xml) a kromě Domů všechny klávesy pouští dál. Jediná výjimka:
- * dokud svítí [Panel], patří mu šipky, OK a Zpět.
+ * Tlačítko Domů otevře plochu Kino místo Projectivy. Když Kino není hlavní plochou Androidu ([HlavniPlocha]), jiný
+ * způsob bez rootu není, stejně to dělá i Projectivy. Obsah obrazovky číst nesmí (res/xml/domu.xml) a kromě Domů všechny
+ * klávesy pouští dál. Jediná výjimka: dokud svítí [Panel], patří mu šipky, OK a Zpět.
  */
 class Domu : AccessibilityService() {
     private val tlacitko = Tlacitko()
@@ -61,7 +61,9 @@ class Domu : AccessibilityService() {
      * spuštěné z plochy Kino ukáže domovská obrazovka Projectivy, plocha se jednou vrátí navrch.
      */
     override fun onAccessibilityEvent(e: AccessibilityEvent) {
-        if (e.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || e.className != DOMOV_PROJECTIVY) return
+        if (e.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        if (HlavniPlocha.zapnuta(this)) return hlavniPlocha(e)
+        if (e.className != DOMOV_PROJECTIVY) return
         // Projektor právě nastartoval a ukázal svou plochu. Kdo to chce, dostane místo ní Kino.
         if (PoZapnuti.poStartu(this)) return
         if (!Volby(this).domu) {
@@ -75,8 +77,21 @@ class Domu : AccessibilityService() {
         naPlochu()
     }
 
+    private val navraty = HlavniPlocha.Navraty()
+
+    /** Kino má být hlavní plochou, a přesto se ukázala jiná (Projectivy nebo plocha Xiaomi): Kino se otevře přes ni. */
+    private fun hlavniPlocha(e: AccessibilityEvent) {
+        val b = e.packageName?.toString(); val t = e.className?.toString()
+        if (t != DOMOV_PROJECTIVY && !HlavniPlocha.jeCizi(b, t, HlavniPlocha.kandidati(this), packageName)) return
+        if (PoZapnuti.poStartu(this)) return
+        val ted = SystemClock.uptimeMillis()
+        if (!vytlacit(ted, stisk, spusteno, nechat) || !navraty.smi(ted)) return
+        stisk = 0; spusteno = 0
+        naPlochu()
+    }
+
     /** [stiskem] = kdy člověk zmáčkl Domů. Nula = plochu vrací služba sama a nic dalšího se tím spustit nesmí. */
-    private fun naPlochu(stiskem: Long = 0) = startActivity(Intent(this, Plocha::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(STISKEM, stiskem))
+    private fun naPlochu(stiskem: Long = 0) = startActivity(HlavniPlocha.otevrit(this).putExtra(STISKEM, stiskem))
 
     override fun onInterrupt() = Unit
 
@@ -142,6 +157,16 @@ class Domu : AccessibilityService() {
 
         /** Kdy se z plochy Kino naposledy něco spustilo. 0 = plocha je vidět nebo se odešlo jinak. */
         @Volatile internal var spusteno = 0L
+
+        /** Fuki si z Kina schválně otevřel jinou plochu. Platí, dokud se neukáže plocha Kino. */
+        @Volatile internal var nechat = false
+
+        /**
+         * Má Kino jako hlavní plocha překrýt jinou, která se ukázala? Ne, když ji člověk otevřel sám nebo když jen
+         * problikla cestou na HDMI. Čerstvý stisk Domů ale platí vždycky.
+         */
+        internal fun vytlacit(ted: Long, stisk: Long, spusteno: Long, nechat: Boolean): Boolean =
+            (stisk != 0L && ted - stisk < 2_500) || (!nechat && (spusteno == 0L || odesel(ted, spusteno)))
 
         /** Má se plocha Kino vrátit přes Projectivy, která se právě ukázala? Nula = nic takového nebylo. */
         internal fun vratit(ted: Long, stisk: Long, spusteno: Long): Boolean =

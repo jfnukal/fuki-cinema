@@ -118,6 +118,9 @@ class Plocha : Activity() {
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         pokus = intent?.getLongExtra(PoZapnuti.POKUS, 0) ?: 0
+        // Kdo Kino právě udělal hlavní plochou, má pod ním ještě tu, kterou si předtím otevřel jako aplikaci.
+        ziva?.get()?.takeIf { it !== this && !it.isFinishing }?.finish()
+        ziva = java.lang.ref.WeakReference(this)
         if (Pojistka.spadlaOpakovane(this)) {
             Toast.makeText(this, "Plocha se minule nepovedla otevřít, proto nastavení", Toast.LENGTH_LONG).show()
             startActivity(Intent(this, Obrazovka::class.java))
@@ -215,6 +218,7 @@ class Plocha : Activity() {
         if (isFinishing) return
         otevrena = android.os.SystemClock.uptimeMillis()
         Domu.spusteno = 0
+        Domu.nechat = false
         // Lístek TV přibude po aktualizaci sám, jednou.
         Tv.nabidni(this)
         nakresliListky()
@@ -294,6 +298,7 @@ class Plocha : Activity() {
 
     override fun onStop() {
         super.onStop()
+        if (!isFinishing) HlavniPlocha.prekryto(this)
         zastavena = true
         vpreduOd = 0
         zavriVyber()
@@ -690,11 +695,17 @@ class Plocha : Activity() {
     private fun zavriNovinky() { novinky?.let { koren.removeView(it); Novinky.precteno(this) }; novinky = null }
 
     @Deprecated("Android 6 jiný způsob nemá")
-    override fun onBackPressed() { if (strana == 1) listky.getChildAt(0)?.requestFocusFromTouch() else @Suppress("DEPRECATION") super.onBackPressed() }
+    /** Z hlavní plochy není kam zpátky: Android by ji zavřel a hned otevřel znovu. */
+    override fun onBackPressed() {
+        if (strana == 1 || HlavniPlocha.zapnuta(this)) listky.getChildAt(0)?.requestFocusFromTouch() else @Suppress("DEPRECATION") super.onBackPressed()
+    }
 
     internal enum class PoDomu { ZACATEK, UVOD, NOVINKY, ZPET }
 
     companion object {
+        /** Naposledy otevřená plocha. Naráz smí být jen jedna. */
+        private var ziva: java.lang.ref.WeakReference<Plocha>? = null
+
         /**
          * Co udělá Domů na už otevřené ploše. První stisk v klidu nebo ve tmě plochu jen probudí, úvod a novinky jen
          * zavře, stejně jako každé jiné tlačítko. Zpátky do hry vede, až když plocha přijímá běžnou volbu.

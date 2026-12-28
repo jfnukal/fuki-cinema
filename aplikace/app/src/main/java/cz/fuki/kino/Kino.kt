@@ -262,12 +262,16 @@ object Kino {
     private fun pamet(c: Context) = c.getSharedPreferences("kino", Context.MODE_PRIVATE)
 
     /** Nouzový návrat: Kino se přestane samo otevírat, ať už tlačítkem Domů, nebo po zapnutí. */
-    fun nouze(c: Context) { Volby(c).domu = false; PoZapnuti.nastav(c, false) }
+    fun nouze(c: Context) { HlavniPlocha.nastav(c, false); Volby(c).domu = false; PoZapnuti.nastav(c, false) }
 }
 
 /** Android ho zavolá po instalaci nové verze. */
 class PoInstalaci : BroadcastReceiver() {
-    override fun onReceive(c: Context, i: Intent) = Kino.naplanuj(c.applicationContext)
+    override fun onReceive(c: Context, i: Intent) {
+        Kino.naplanuj(c.applicationContext)
+        // Hlavní plochu Android při výměně verze zavřel a sám ji otevře až po stisku Domů. Do té doby by bylo černo.
+        if (HlavniPlocha.zapnuta(c)) c.startActivity(HlavniPlocha.otevrit(c))
+    }
 }
 
 class Kontrola : JobService() {
