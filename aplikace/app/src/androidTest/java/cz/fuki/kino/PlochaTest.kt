@@ -98,7 +98,8 @@ class PlochaTest {
     private fun uvod(uzByl: Boolean) = c.getSharedPreferences("uvod", Context.MODE_PRIVATE).edit().putLong("uvodStart", if (uzByl) System.currentTimeMillis() - SystemClock.elapsedRealtime() else 0).commit()
 
     private fun otevri(): Plocha = (i.startActivitySync(Intent(c, Plocha::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as Plocha).also { i.waitForIdleSync() }
-    private val JMENA_TEPLOT = "Laser 1, Laser 2, Barevné kolo, Obrazový čip, Uvnitř projektoru, Procesor, Ventilátor".split(", ").toSet()
+    private val PORADI_TEPLOT = "Laser 1, Laser 2, Barevné kolo, Obrazový čip, Uvnitř projektoru, Procesor, Ventilátor"
+    private val JMENA_TEPLOT = PORADI_TEPLOT.split(", ").toSet()
     private fun <T> na(co: () -> T): T { var v: T? = null; i.runOnMainSync { v = co() }; @Suppress("UNCHECKED_CAST") return v as T }
     private fun klavesa(k: Int) { i.sendKeyDownUpSync(k); SystemClock.sleep(500) }
     private fun vybrane(p: Plocha) = na { p.currentFocus?.contentDescription?.toString() }
@@ -935,7 +936,7 @@ class PlochaTest {
             fun u(jmeno: String) = napsano().let { it.getOrNull(it.indexOf(jmeno) + 1) }
             cekej("teploty: ${napsano()}") { napsano().containsAll(listOf("Světlo", "Laser 1", "77 °C", "Laser 2", "76 °C", "Barevné kolo", "67 °C", "Obrazový čip", "projektor neměří")) }
             cekej("vzduch: ${napsano()}") { napsano().containsAll(listOf("Vzduch a elektronika", "Uvnitř projektoru", "48 °C", "Procesor", "61 °C", "Ventilátor", "stupeň 5")) }
-            assertEquals("pořadí jako cesta světla", "Laser 1, Laser 2, Barevné kolo, Obrazový čip, Uvnitř projektoru, Procesor, Ventilátor", napsano().filter { it in JMENA_TEPLOT }.joinToString())
+            assertEquals("pořadí jako cesta světla", PORADI_TEPLOT, napsano().filter { it in JMENA_TEPLOT }.joinToString())
             snimek("29-teploty")
             soubor("$ovladac/projector-2-temp/temp", "81"); soubor("$ovladac/fan_level", "6 0")
             cekej("měří se pořád: ${napsano()}") { u("Laser 1") == "81 °C" && u("Ventilátor") == "stupeň 6" }
@@ -943,6 +944,12 @@ class PlochaTest {
             File(sys, "$ovladac/projector-3-temp/temp").delete()
             cekej("řekne, že neměří: ${napsano()}") { u("Laser 2") == "neměří" && u("Laser 1") == "81 °C" && u("Barevné kolo") == "67 °C" }
             soubor("$ovladac/projector-3-temp/temp", "76"); cekej("a zase měří: ${napsano()}") { u("Laser 2") == "76 °C" }
+            // Totéž procesor a ventilátor: řádek zůstane na svém místě.
+            File(sys, "class/thermal/thermal_zone0/temp").delete(); File(sys, "$ovladac/fan_level").delete()
+            cekej("procesor a ventilátor mlčí: ${napsano()}") { u("Procesor") == "neměří" && u("Ventilátor") == "neměří" }
+            assertEquals("pořadí se nehnulo", PORADI_TEPLOT, napsano().filter { it in JMENA_TEPLOT }.joinToString())
+            soubor("class/thermal/thermal_zone0/temp", "61000"); soubor("$ovladac/fan_level", "6 0")
+            cekej("a zase měří: ${napsano()}") { u("Procesor") == "61 °C" && u("Ventilátor") == "stupeň 6" }
             // Staré číslo se neukazuje: hodiny, podle kterých je každé měření dávno.
             val skok = java.util.concurrent.atomic.AtomicLong(SystemClock.elapsedRealtime())
             Teploty.hodiny = { skok.addAndGet(20_000) }
@@ -955,6 +962,20 @@ class PlochaTest {
             Teploty.hodiny = { SystemClock.elapsedRealtime() }
             cekej("s dobrými hodinami je číslo zpátky: ${vyber(o)}") { vyber(o) == "Teploty projektoru: laser 81 °C" }
         } finally { i.removeMonitor(okna); Teploty.sys = File("/sys"); Teploty.hodiny = { SystemClock.elapsedRealtime() }; sys.deleteRecursively() }
+    }
+
+    /** Zapomenutá obrazovka teplot nesmí držet laser rozsvícený celou noc. */
+    @Test fun teplotyNakonecNechajiProjektorUsnout() {
+        fun drzi(a: android.app.Activity) = na { a.window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON != 0 }
+        assertEquals("tři hodiny", 10_800_000L, TeplotyObrazovka.bdiMs)
+        TeplotyObrazovka.bdiMs = 3_000
+        try {
+            val t = spust(TeplotyObrazovka::class.java)
+            assertTrue("napřed drží projektor vzhůru", drzi(t))
+            cekej("po čase ho nechá usnout") { !drzi(t) }
+            assertFalse("obrazovka sama zůstala", t.isFinishing)
+            na { t.finish() }
+        } finally { TeplotyObrazovka.bdiMs = TeplotyObrazovka.BDI_MS }
     }
 
     /** Fuki 22. 12.: „Aplikace bych si rád zvolil, které chci vidět primárně, které vůbec.“ */

@@ -42,8 +42,11 @@ internal object Teploty {
         // Čidlo ovladače, které jednou neodpoví (ovladač bývá chvilku zaneprázdněný), o řádek nepřijde: stránka by poskakovala.
         val projektor = PROJEKTOR.mapNotNull { (n, jmeno) -> File(ovladac, "projector-$n-temp").takeIf { it.isDirectory }?.let { d -> Udaj("projektor$n", jmeno, cti(File(d, "temp"))?.let(::stupne)) } }
         val zony = slozky(File(sys, "class/thermal")).filter { it.name.startsWith("thermal_zone") }.mapNotNull { z ->
+            val druh = cti(File(z, "type")).orEmpty()
+            // „projector_thermal“ vrací na projektoru nesmysly (-274859379500) a jeho čidla se čtou přímo z ovladače.
+            if ("projector" in druh) return@mapNotNull null
             val t = cti(File(z, "temp"))?.let(::stupne) ?: return@mapNotNull null
-            Udaj(z.name, jmeno(cti(File(z, "type")).orEmpty()), t)
+            Udaj(z.name, jmeno(druh), t)
         }
         val cidla = slozky(File(sys, "class/hwmon")).flatMap { h ->
             slozky(h).filter { Regex("temp\\d+_input").matches(it.name) }.mapNotNull { f ->

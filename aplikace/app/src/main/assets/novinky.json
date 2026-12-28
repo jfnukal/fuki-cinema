@@ -1,4 +1,8 @@
 [
+  {"cislo": 15, "kdy": "28. 12. 2026", "co": [
+    "Zapomenutá obrazovka teplot už projektor nedrží vzhůru celou noc, po třech hodinách ho nechá usnout.",
+    "Čidlo, které chvilku neodpovídá, zůstane na svém místě a napíše „neměří“."
+  ]},
   {"cislo": 14, "kdy": "28. 12. 2026", "co": [
     "Nastavení → Projektor → Teploty projektoru: nová obrazovka s projektorem a teplotami.",
     "Ukazuje oba lasery, barevné kolo, vzduch uvnitř, procesor a stupeň ventilátoru. Barva čísla roste s teplem.",
