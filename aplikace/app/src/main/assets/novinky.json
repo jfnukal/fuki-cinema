@@ -1,16 +1,15 @@
 [
   {"cislo": 14, "kdy": "28. 12. 2026", "co": [
-    "Nastavení → Projektor → Teploty projektoru teď ukazuje i laser, barevné kolo, okolí a stupeň ventilátoru.",
+    "Nastavení → Projektor → Teploty projektoru: nová obrazovka s projektorem a teplotami.",
+    "Ukazuje oba lasery, barevné kolo, vzduch uvnitř, procesor a stupeň ventilátoru. Barva čísla roste s teplem.",
     "Jsou to stejná čísla jako v čínském servisním menu, do něj už kvůli teplotám chodit nemusíš.",
-    "Průzkum projektoru splnil svůj úkol a zmizel."
+    "Průzkum přes QR kód už není potřeba, z nastavení proto zmizel."
   ]},
   {"cislo": 13, "kdy": "28. 12. 2026", "co": [
-    "Průzkum projektoru v Teplotách už nemusíš fotit.",
-    "Naskenuješ QR kód, v telefonu dáš Zkopírovat a pošleš to Claudovi."
+    "Jednorázový průzkum přes QR kód našel, odkud servisní menu bere teploty laseru."
   ]},
   {"cislo": 12, "kdy": "28. 12. 2026", "co": [
-    "Nastavení → Projektor → Teploty projektoru: uvidíš teplotu procesoru, pokud ji projektor aplikaci ukáže.",
-    "Laser a barevné kolo zatím hledáme. Otevři tam Průzkum projektoru, vyfoť ho a pošli Claudovi."
+    "Nastavení → Projektor → Teploty projektoru: nová stránka, napřed jen s teplotou procesoru."
   ]},
   {"cislo": 11, "kdy": "22. 12. 2026", "co": [
     "Televize umí ČT ze záznamu: v seznamu stanic dej šipku doprava a uvidíš, co na stanici už běželo.",

@@ -98,6 +98,7 @@ class PlochaTest {
     private fun uvod(uzByl: Boolean) = c.getSharedPreferences("uvod", Context.MODE_PRIVATE).edit().putLong("uvodStart", if (uzByl) System.currentTimeMillis() - SystemClock.elapsedRealtime() else 0).commit()
 
     private fun otevri(): Plocha = (i.startActivitySync(Intent(c, Plocha::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as Plocha).also { i.waitForIdleSync() }
+    private val JMENA_TEPLOT = "Laser 1, Laser 2, Barevné kolo, Obrazový čip, Uvnitř projektoru, Procesor, Ventilátor".split(", ").toSet()
     private fun <T> na(co: () -> T): T { var v: T? = null; i.runOnMainSync { v = co() }; @Suppress("UNCHECKED_CAST") return v as T }
     private fun klavesa(k: Int) { i.sendKeyDownUpSync(k); SystemClock.sleep(500) }
     private fun vybrane(p: Plocha) = na { p.currentFocus?.contentDescription?.toString() }
@@ -913,7 +914,7 @@ class PlochaTest {
         klavesa(ZPET); SystemClock.sleep(500); assertTrue("Zpět z první stránky zavře", o.isFinishing || o.isDestroyed)
     }
 
-    /** Fuki 28. 12.: teploty v nastavení Kina místo servisního menu. */
+    /** Fuki 28. 12.: teploty v nastavení Kina místo servisního menu, na vlastní obrazovce s projektorem. */
     @Test fun teplotyProjektoru() {
         val sys = File(c.filesDir, "sys-zkouska").apply { deleteRecursively() }
         fun soubor(cesta: String, co: String) = File(sys, cesta).apply { parentFile!!.mkdirs(); writeText(co) }
@@ -922,17 +923,38 @@ class PlochaTest {
         listOf("48", "67", "77", "76").forEachIndexed { n, t -> soubor("$ovladac/projector-$n-temp/temp", "$t\n") }
         soubor("$ovladac/fan_level", "5 0\n")
         Teploty.sys = sys
+        val okna = i.addMonitor(TeplotyObrazovka::class.java.name, null, false)
+        // Seznamy textů jsou schválně až uvnitř cekej, viz AGENTS.md: přímo v těle dlouhé zkoušky z nich emulátor Androidu 6 umí udělat null.
         try {
             val o = spust(Obrazovka::class.java)
-            fun napsano() = na { texty(o.window.decorView) }
             naRadek(o, "Projektor"); klavesa(OK); naRadek(o, "Teploty projektoru")
             cekej("laser je vidět už tady: ${vyber(o)}") { vyber(o) == "Teploty projektoru: laser 77 °C" }
             klavesa(OK)
-            cekej("teploty: ${napsano()}") { napsano().containsAll(listOf("Laser 1", "77 °C", "Laser 2", "76 °C", "Barevné kolo", "67 °C", "Procesor", "61 °C", "Ventilátor", "stupeň 5")) }
-            soubor("$ovladac/projector-2-temp/temp", "81"); soubor("$ovladac/fan_level", "6 0")
-            cekej("měří se pořád: ${napsano()}") { "81 °C" in napsano() && "stupeň 6" in napsano() }
+            val t = okna.waitForActivityWithTimeout(8_000) ?: throw AssertionError("obrazovka teplot se neotevřela")
+            fun napsano() = na { texty(t.window.decorView) }
+            fun u(jmeno: String) = napsano().let { it.getOrNull(it.indexOf(jmeno) + 1) }
+            cekej("teploty: ${napsano()}") { napsano().containsAll(listOf("Světlo", "Laser 1", "77 °C", "Laser 2", "76 °C", "Barevné kolo", "67 °C", "Obrazový čip", "projektor neměří")) }
+            cekej("vzduch: ${napsano()}") { napsano().containsAll(listOf("Vzduch a elektronika", "Uvnitř projektoru", "48 °C", "Procesor", "61 °C", "Ventilátor", "stupeň 5")) }
+            assertEquals("pořadí jako cesta světla", "Laser 1, Laser 2, Barevné kolo, Obrazový čip, Uvnitř projektoru, Procesor, Ventilátor", napsano().filter { it in JMENA_TEPLOT }.joinToString())
             snimek("29-teploty")
-        } finally { Teploty.sys = File("/sys"); sys.deleteRecursively() }
+            soubor("$ovladac/projector-2-temp/temp", "81"); soubor("$ovladac/fan_level", "6 0")
+            cekej("měří se pořád: ${napsano()}") { u("Laser 1") == "81 °C" && u("Ventilátor") == "stupeň 6" }
+            // Čidlo, které přestane odpovídat, o řádek nepřijde.
+            File(sys, "$ovladac/projector-3-temp/temp").delete()
+            cekej("řekne, že neměří: ${napsano()}") { u("Laser 2") == "neměří" && u("Laser 1") == "81 °C" && u("Barevné kolo") == "67 °C" }
+            soubor("$ovladac/projector-3-temp/temp", "76"); cekej("a zase měří: ${napsano()}") { u("Laser 2") == "76 °C" }
+            // Staré číslo se neukazuje: hodiny, podle kterých je každé měření dávno.
+            val skok = java.util.concurrent.atomic.AtomicLong(SystemClock.elapsedRealtime())
+            Teploty.hodiny = { skok.addAndGet(20_000) }
+            cekej("místo starých čísel tečky: ${napsano()}") { u("Laser 1") == "…" && u("Ventilátor") == "…" && napsano().none { it.endsWith("°C") || it.startsWith("stupeň") } }
+            assertEquals("čip se neměří tak jako tak", "projektor neměří", u("Obrazový čip"))
+            snimek("29-teploty-stare")
+            klavesa(ZPET); cekej("Zpět vrací do nastavení") { t.isFinishing || t.isDestroyed }
+            cekej("nastavení jsou zpátky") { !o.zastaveno }; i.waitForIdleSync()
+            assertEquals("ani o stránku výš staré číslo není", "Teploty projektoru", vyber(o))
+            Teploty.hodiny = { SystemClock.elapsedRealtime() }
+            cekej("s dobrými hodinami je číslo zpátky: ${vyber(o)}") { vyber(o) == "Teploty projektoru: laser 81 °C" }
+        } finally { i.removeMonitor(okna); Teploty.sys = File("/sys"); Teploty.hodiny = { SystemClock.elapsedRealtime() }; sys.deleteRecursively() }
     }
 
     /** Fuki 22. 12.: „Aplikace bych si rád zvolil, které chci vidět primárně, které vůbec.“ */
@@ -1059,7 +1081,8 @@ class PlochaTest {
             klavesa(VLEVO)
             cekej("Aplikace: ${vybrane(p)}") { vybrane(p) == "Aplikace" }
             podrz()
-            cekej("nastavení se otevřelo podruhé") { nastaveni.hits == 2 }
+            // Počítadlo naskočí už při žádosti o otevření, okno samo vznikne až o chvíli později.
+            cekej("nastavení se otevřelo podruhé") { nastaveni.hits == 2 && nastaveni.lastActivity != null }
             assertEquals("seznam aplikací se tím neotevřel", 0, vsechny.hits)
             val s = nastaveni.lastActivity; i.waitForIdleSync()
             cekej("je na seznamu aplikací") { na { texty(s.window.decorView) }.any { it == "Seznam aplikací" } }
@@ -1071,7 +1094,8 @@ class PlochaTest {
             val p2 = otevri()
             cekej("Nastavení: ${vybrane(p2)}") { vybrane(p2) == "Nastavení" }
             podrz()
-            cekej("obyčejné OK") { nastaveni.hits == 3 }
+            // Dokud nové okno nevznikne, hlídač pořád drží to předchozí.
+            cekej("obyčejné OK") { nastaveni.hits == 3 && nastaveni.lastActivity.let { it != null && it !== s } }
             val h = nastaveni.lastActivity; i.waitForIdleSync()
             cekej("hlavní stránka: ${vyber(h)}") { vyber(h) == "Otevřít plochu Kino" }
             na { h.finish(); p2.finish() }
@@ -1248,7 +1272,8 @@ class PlochaTest {
             c.startActivity(Intent(c, Obrazovka::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             cekej("nastavení jsou zpátky") { !o.zastaveno }; i.waitForIdleSync()
             naRadek(o, "TitulkyCZ: nainstalovat novou verzi"); klavesa(OK)
-            cekej("instalace se otevřela") { okna.hits == 1 }
+            // Počítadlo naskočí už při žádosti o otevření, okno samo vznikne až o chvíli později.
+            cekej("instalace se otevřela") { okna.hits == 1 && okna.lastActivity != null }
             val instalace = okna.lastActivity
             na { instalace.finish() }
             cekej("instalace je pryč a nastavení zpátky") { instalace.isDestroyed && !o.zastaveno }; i.waitForIdleSync()
