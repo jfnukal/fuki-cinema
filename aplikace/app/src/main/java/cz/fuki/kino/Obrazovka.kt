@@ -311,7 +311,7 @@ class Obrazovka : Activity() {
         otevri(Stranka(TEPLOTY, "Teplotu procesoru dává Android. Laser a barevné kolo zatím ukazuje jen servisní menu, průzkum zjistí, jestli je umí přečíst i Kino.") {
             teploty.map { u -> Radek(u.jmeno, { teploty.firstOrNull { it.klic == u.klic }?.hodnota.orEmpty() }, klic = u.klic) }
                 .ifEmpty { listOf(Radek(if (zmereno) "Žádnou teplotu projektor aplikaci neukázal" else "Měřím…")) } +
-                Radek("Průzkum projektoru", { "QR kód" }, "Najde, odkud servisní menu teploty bere. Výsledek pošleš z telefonu Claudovi. Jen čte, nic nemění.", dal = true, klic = "pruzkum") {
+                Radek("Průzkum projektoru", { "QR kód" }, "Najde, odkud servisní menu teploty bere. Jen čte, nic nemění.", dal = true, klic = "pruzkum") {
                     Pruzkum.spust(this)
                     startActivity(Intent(this, PresTelefon::class.java).putExtra(PresTelefon.PRUZKUM, true))
                 }
