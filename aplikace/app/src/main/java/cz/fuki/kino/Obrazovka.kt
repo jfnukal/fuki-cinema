@@ -257,7 +257,7 @@ class Obrazovka : Activity() {
     }
 
     private fun projektor() = Stranka(PROJEKTOR, "Jak se Kino chová k ovladači a k projektoru, když se na nic nesahá.") { listOfNotNull(
-        Radek("Hlavní plocha", { HlavniPlocha.stav(this).jmeno }, "Co naběhne po zapnutí projektoru", dal = true, klic = "hlavni") { otevri(hlavni()) },
+        Radek("Hlavní plocha", { HlavniPlocha.stav(this).jmeno }, "Co naběhne po zapnutí projektoru", dal = true, klic = "hlavni") { otevri(hlavniPlocha()) },
         Radek("Tlačítko Domů", { if (!Domu.povolena(this)) "nastavit na Kino" else if (volby.domu) "‹  otevře Kino  ›" else "‹  otevře Projectivy  ›" }, "Na ovladači", zmen = if (Domu.povolena(this)) { _ -> domu() } else null) { domu() },
         prepinac("Druhé Domů vrátí zpět", if (domuBezi()) "Na ploše Kino tě Domů vrátí tam, odkud jsi přišel: do hry, na televizi nebo do aplikace" else DOMU_NEBEZI, { volby.domuZpet }) { volby.domuZpet = it },
         prepinac("Panel přes hru", if (domuBezi()) "Podrž Domů: lístky, hodiny, vzkazy a nákup se ukážou přes obraz a hra běží dál. Šipky a OK přepnou jinam, Zpět zavře." else DOMU_NEBEZI, { volby.panel }) { volby.panel = it },
@@ -287,7 +287,7 @@ class Obrazovka : Activity() {
 
     // ---- hlavní plocha ----
 
-    private fun hlavni() = Stranka("Hlavní plocha", "Co projektor ukáže hned po zapnutí. Projectivy ani plocha Xiaomi se tím nemažou, jen se samy neukážou.") {
+    private fun hlavniPlocha() = Stranka("Hlavní plocha", "Co projektor ukáže hned po zapnutí. Projectivy ani plocha Xiaomi se tím nemažou, jen se samy neukážou.") {
         val ano = HlavniPlocha.zapnuta(this)
         val s = HlavniPlocha.stav(this)
         listOfNotNull(
