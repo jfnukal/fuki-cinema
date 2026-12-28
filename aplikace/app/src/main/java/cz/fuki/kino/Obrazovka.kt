@@ -256,7 +256,7 @@ class Obrazovka : Activity() {
         Radek("Zkouška TV", { "ČT sport a ČT2" }, "Jestli projektor přehraje živé vysílání", dal = true) { startActivity(Intent(this, ZkouskaTv::class.java)) })
     }
 
-    private fun projektor() = Stranka("Projektor", "Jak se Kino chová k ovladači a k projektoru, když se na nic nesahá.") { listOf(
+    private fun projektor() = Stranka(PROJEKTOR, "Jak se Kino chová k ovladači a k projektoru, když se na nic nesahá.") { listOf(
         Radek("Tlačítko Domů", { if (!Domu.povolena(this)) "nastavit na Kino" else if (volby.domu) "‹  otevře Kino  ›" else "‹  otevře Projectivy  ›" }, "Na ovladači", zmen = if (Domu.povolena(this)) { _ -> domu() } else null) { domu() },
         prepinac("Druhé Domů vrátí zpět", if (domuBezi()) "Na ploše Kino tě Domů vrátí tam, odkud jsi přišel: do hry, na televizi nebo do aplikace" else DOMU_NEBEZI, { volby.domuZpet }) { volby.domuZpet = it },
         prepinac("Panel přes hru", if (domuBezi()) "Podrž Domů: lístky, hodiny, vzkazy a nákup se ukážou přes obraz a hra běží dál. Šipky a OK přepnou jinam, Zpět zavře." else DOMU_NEBEZI, { volby.panel }) { volby.panel = it },
@@ -268,7 +268,7 @@ class Obrazovka : Activity() {
             if (PoZapnuti.vypnulaPojistka(this)) "Vypnulo se samo: plocha se po zapnutí dvakrát nerozběhla" else "Po startu i po probuzení ze spánku", zmen = { PoZapnuti.nastav(this, !volby.poZapnuti) }) { PoZapnuti.nastav(this, !volby.poZapnuti) },
         vyber("Klidová obrazovka", KLID, { "po $it min" }, { volby.klid }) { volby.klid = it },
         vyber("Zhasnout obraz", ZHASNOUT, { "po $it min" }, { volby.zhasnout }, "Černo a tlumené hodiny, video se zastaví") { volby.zhasnout = it },
-        Radek("Teploty projektoru", { Teploty.shrnuti(teploty) }, "Laser, barevné kolo, procesor a ventilátor", dal = true, klic = "teploty") { otevriTeploty() },
+        Radek(TEPLOTY, { if (cerstve) Teploty.shrnuti(teploty) else "" }, "Laser, barevné kolo, procesor a ventilátor", dal = true, klic = "teploty") { otevriTeploty() },
         Radek("Titulky ke hrám z telefonu", { Titulky.stav(Domu.povolena(this), volby.titulky, Domu.ziva?.titulkyPrijima) },
             "Český překlad z aplikace PlayCaption v telefonu, přes obraz z Xboxu", zmen = if (Domu.povolena(this)) { _ -> titulky() } else null, klic = "titulky") { titulky() },
         Radek("Zkusit titulek", podpis = "Na půl minuty ukáže zkušební text. Přepni mezitím na Xbox a uvidíš, jestli je přes hru.", klic = "titulek") {
@@ -288,18 +288,20 @@ class Obrazovka : Activity() {
     private var teploty: List<Teploty.Udaj> = emptyList()
     private var ventilator: Int? = null
     private var meri = false
-    private var zmereno = false
+    /** Kdy přišlo poslední měření podle [Teploty.hodiny]. Nula = ještě žádné. */
+    private var zmereno = 0L
+    private val cerstve get() = Teploty.cerstve(Teploty.hodiny(), zmereno)
 
     private fun merTeploty() {
-        if (meri || !(tady.nadpis == TEPLOTY || tady.nadpis == "Projektor")) return
+        if (meri || !(tady.nadpis == TEPLOTY || tady.nadpis == PROJEKTOR)) return
         meri = true
         vedle {
             val t = Teploty.nacti(); val f = Teploty.ventilator()
             runOnUiThread {
                 meri = false
                 if (isDestroyed) return@runOnUiThread
-                val jine = !zmereno || t.map { it.klic } != teploty.map { it.klic } || (f == null) != (ventilator == null)
-                teploty = t; ventilator = f; zmereno = true
+                val jine = zmereno == 0L || t.map { it.klic } != teploty.map { it.klic } || (f == null) != (ventilator == null)
+                teploty = t; ventilator = f; zmereno = Teploty.hodiny()
                 if (jine && tady.nadpis == TEPLOTY) kresli() else obnovHodnoty()
             }
         }
@@ -310,11 +312,11 @@ class Obrazovka : Activity() {
 
     private fun otevriTeploty() {
         otevri(Stranka(TEPLOTY, "Stejná čísla jako v servisním menu, měří se každé dvě vteřiny. Teplotu obrazového čipu projektor neměří.") {
-            teploty.map { u -> Radek(u.jmeno, { teploty.firstOrNull { it.klic == u.klic }?.hodnota.orEmpty() }, klic = u.klic) }
-                .ifEmpty { listOf(Radek(if (zmereno) "Žádnou teplotu projektor aplikaci neukázal" else "Měřím…")) } +
-                listOfNotNull(ventilator?.let { Radek("Ventilátor", { ventilator?.let { "stupeň $it" }.orEmpty() }, klic = "ventilator") })
+            // Staré číslo se neukazuje, tři tečky znamenají „čekám na nové“.
+            teploty.map { u -> Radek(u.jmeno, { if (cerstve) teploty.firstOrNull { it.klic == u.klic }?.hodnota.orEmpty() else "…" }, klic = u.klic) }
+                .ifEmpty { listOf(Radek(if (zmereno != 0L) "Žádnou teplotu projektor aplikaci neukázal" else "Měřím…")) } +
+                listOfNotNull(ventilator?.let { Radek("Ventilátor", { if (cerstve) ventilator?.let { "stupeň $it" }.orEmpty() else "…" }, klic = "ventilator") })
         })
-        merTeploty()
     }
 
     private fun aktualizace() = Stranka("Aktualizace a telefon", "Odkazy, město a vlastní jména lístků nastavíš nejlíp telefonem.") { listOfNotNull(
@@ -830,12 +832,12 @@ class Obrazovka : Activity() {
         nahledKlic?.let { k -> chciSnimek(u, k, hned = true) { b -> obrazek.setImageBitmap(b); popisek.text = if (b == null) "Náhled se nepovedlo načíst" else "Náhled" } }
     }
 
-    private fun otevri(s: Stranka) { s.misto = 0; s.vybrane = null; cesta += s; rekni(""); kresli() }
+    private fun otevri(s: Stranka) { s.misto = 0; s.vybrane = null; cesta += s; rekni(""); kresli(); merTeploty() }
     /**
      * O stránku výš. Jakmile se tím opustí stránka, na kterou se přišlo rovnou z plochy (třeba Přesunout se vrací do
      * seznamu lístků), zkratka končí: další stránky ve stejné hloubce už jsou běžné nastavení a Zpět z nich nezavírá.
      */
-    private fun zpet() { if (cesta.size > 1) { cesta.removeAt(cesta.size - 1); if (cesta.size < vstup) vstup = 0; rekni(""); kresli() } }
+    private fun zpet() { if (cesta.size > 1) { cesta.removeAt(cesta.size - 1); if (cesta.size < vstup) vstup = 0; rekni(""); kresli(); merTeploty() } }
 
     /** Kdo přišel z plochy podržením OK na lístku, toho Zpět vrací rovnou na plochu, ne přes celé nastavení. */
     @Deprecated("Android 6 jiný způsob nemá")
@@ -941,6 +943,8 @@ class Obrazovka : Activity() {
 
     private companion object {
         private const val TEPLOTY = "Teploty projektoru"
+        /** Na téhle stránce je teplota laseru vidět taky, proto se na ní měří. */
+        private const val PROJEKTOR = "Projektor"
         const val DOMU_NEBEZI = "Funguje, jen když tlačítko Domů otevírá Kino (první řádek)"
         /** Stránky, které ukazují verzi a nabídku nové. */
         val S_VERZI = setOf("Nastavení", "Aktualizace a telefon")

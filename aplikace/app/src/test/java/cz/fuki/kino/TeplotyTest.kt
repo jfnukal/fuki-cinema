@@ -40,4 +40,22 @@ class TeplotyTest {
         File(slozka.root, o).deleteRecursively()
         assertEquals("51 °C", Teploty.shrnuti(Teploty.nacti())); assertNull(Teploty.ventilator()); assertEquals("", Teploty.shrnuti(emptyList()))
     }
+
+    /** Čidlo, které jednou neodpoví, o řádek nepřijde. Jinak by stránka s teplotami poskakovala. */
+    @Test fun cidloKtereZrovnaNeodpovida() {
+        Teploty.sys = slozka.root
+        val o = "class/projector/laser-projector"
+        soubor("$o/projector-0-temp/temp", "48"); soubor("$o/projector-1-temp/temp", "0"); soubor("$o/projector-2-temp/temp", ""); File(slozka.root, "$o/projector-3-temp").mkdirs()
+        assertEquals(listOf("Laser 1 neměří", "Laser 2 neměří", "Barevné kolo neměří", "Okolí uvnitř projektoru 48 °C"), Teploty.nacti().map { "${it.jmeno} ${it.hodnota}" })
+        assertEquals("bez laseru první číslo, které je", "48 °C", Teploty.shrnuti(Teploty.nacti()))
+        soubor("$o/projector-0-temp/temp", "nic"); assertEquals("", Teploty.shrnuti(Teploty.nacti()))
+        soubor("$o/projector-3-temp/temp", "79"); assertEquals("laser 79 °C", Teploty.shrnuti(Teploty.nacti()))
+    }
+
+    /** Staré měření se neukazuje: vypadalo by jako dnešní teplota. */
+    @Test fun stareMereniSeNeukazuje() {
+        assertFalse("ještě se neměřilo", Teploty.cerstve(5_000, 0))
+        assertTrue(Teploty.cerstve(5_000, 5_000)); assertTrue(Teploty.cerstve(14_999, 5_000))
+        assertFalse(Teploty.cerstve(15_000, 5_000)); assertFalse("hodiny šly zpátky", Teploty.cerstve(4_000, 5_000))
+    }
 }

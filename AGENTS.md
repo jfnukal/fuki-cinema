@@ -17,4 +17,5 @@ Rozhoduje Fuki. Piš česky, stručně, pro laika. Ani jeden z vás neběží s�
 
 ## Fakta o projektoru
 Xiaomi batman, Android 6.0.1 (API 23), bez rootu, prostředí 1080p, Projectivy 4.74. Video: HEVC do 4K60, H.264 ve 4K do 30 sn./s, VP9 a AV1 hardwarově ne.
+Teploty: `/sys/class/projector/laser-projector/projector-{0..3}-temp/temp` (okolí, barevné kolo, laser 1, laser 2) a `fan_level` jdou číst bez rootu a sedí se servisním menu (průzkum na projektoru 28. 12.). `dmd_temp` je pořád 0. Zapisovat do souborů ovladače aplikace nemůže.
 Neověřeno na zařízení: zda pozadí hraje v plném 4K, zvuk na ploše, HTTPS certifikáty (viz `ODPOVED-GPT.md`).

@@ -10,8 +10,8 @@ import java.io.File
  * Teplotu obrazového čipu (dmd_temp) neměří, je v ní pořád nula. Jen se čte, a jen na vlákně mimo obrazovku.
  */
 internal object Teploty {
-    /** [klic] = odkud to je. */
-    class Udaj(val klic: String, val jmeno: String, val stupne: Double) { val hodnota get() = "${Math.round(stupne)} °C" }
+    /** [klic] = odkud to je. [stupne] null = čidlo v projektoru je, ale teď neřeklo nic rozumného. */
+    class Udaj(val klic: String, val jmeno: String, val stupne: Double?) { val hodnota get() = stupne?.let { "${Math.round(it)} °C" } ?: "neměří" }
 
     /** Pořadí čidel ovladače podle servisního menu: 0 okolí, 1 barevné kolo, 2 a 3 laser. Tady jde nejteplejší první. */
     private val PROJEKTOR = listOf(2 to "Laser 1", 3 to "Laser 2", 1 to "Barevné kolo", 0 to "Okolí uvnitř projektoru")
@@ -39,7 +39,8 @@ internal object Teploty {
 
     /** Teploty, které jdou číst teď. Prázdné = projektor aplikaci žádnou neukáže. */
     fun nacti(): List<Udaj> {
-        val projektor = PROJEKTOR.mapNotNull { (n, jmeno) -> cti(File(ovladac, "projector-$n-temp/temp"))?.let(::stupne)?.let { Udaj("projektor$n", jmeno, it) } }
+        // Čidlo ovladače, které jednou neodpoví (ovladač bývá chvilku zaneprázdněný), o řádek nepřijde: stránka by poskakovala.
+        val projektor = PROJEKTOR.mapNotNull { (n, jmeno) -> File(ovladac, "projector-$n-temp").takeIf { it.isDirectory }?.let { d -> Udaj("projektor$n", jmeno, cti(File(d, "temp"))?.let(::stupne)) } }
         val zony = slozky(File(sys, "class/thermal")).filter { it.name.startsWith("thermal_zone") }.mapNotNull { z ->
             val t = cti(File(z, "temp"))?.let(::stupne) ?: return@mapNotNull null
             Udaj(z.name, jmeno(cti(File(z, "type")).orEmpty()), t)
@@ -56,9 +57,23 @@ internal object Teploty {
         return vse.map { u -> vse.filter { it.jmeno == u.jmeno }.let { s -> if (s.size == 1) u else Udaj(u.klic, "${u.jmeno} ${s.indexOf(u) + 1}", u.stupne) } }
     }
 
-    /** Na jaký stupeň jede ventilátor. Null = projektor to neřekl. */
+    /**
+     * Na jaký stupeň jede ventilátor. Null = projektor to neřekl. Soubor dává dvě čísla („5 0“), první sedí s fan1_control.
+     * Co znamená druhé a jaký stupeň je nejvyšší, nevíme.
+     */
     fun ventilator(): Int? = cti(File(ovladac, "fan_level"))?.substringBefore(' ')?.toIntOrNull()
 
     /** Jedno číslo na řádek v nastavení: teplejší laser, jinak první, co jde přečíst. */
-    fun shrnuti(t: List<Udaj>): String = t.filter { it.jmeno.startsWith("Laser") }.maxByOrNull { it.stupne }?.let { "laser ${it.hodnota}" } ?: t.firstOrNull()?.hodnota.orEmpty()
+    fun shrnuti(t: List<Udaj>): String = t.filter { it.jmeno.startsWith("Laser") && it.stupne != null }.maxByOrNull { it.stupne ?: 0.0 }?.let { "laser ${it.hodnota}" }
+        ?: t.firstOrNull { it.stupne != null }?.hodnota.orEmpty()
+
+    /** Zkoušky posouvají čas. */
+    @Volatile internal var hodiny: () -> Long = { android.os.SystemClock.elapsedRealtime() }
+    private const val STARE_MS = 10_000L
+
+    /**
+     * Je měření z času [kdy] ještě k ukázání? Měří se, jen dokud je stránka vidět. Číslo z doby před odchodem jinam
+     * by po návratu vypadalo jako dnešní teplota, a stejně tak číslo, po kterém ovladač přestal odpovídat.
+     */
+    fun cerstve(ted: Long, kdy: Long): Boolean = kdy != 0L && ted - kdy in 0 until STARE_MS
 }

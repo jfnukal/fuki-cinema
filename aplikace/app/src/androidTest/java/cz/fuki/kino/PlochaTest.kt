@@ -932,7 +932,19 @@ class PlochaTest {
             soubor("$ovladac/projector-2-temp/temp", "81"); soubor("$ovladac/fan_level", "6 0")
             cekej("měří se pořád: ${napsano()}") { "81 °C" in napsano() && "stupeň 6" in napsano() }
             snimek("29-teploty")
-        } finally { Teploty.sys = File("/sys"); sys.deleteRecursively() }
+            // Čidlo, které přestane odpovídat, o řádek nepřijde a ovladač zůstane, kde byl.
+            naRadek(o, "Laser 2"); File(sys, "$ovladac/projector-3-temp/temp").delete()
+            cekej("řekne, že neměří: ${vyber(o)}") { vyber(o) == "Laser 2: neměří" }
+            assertTrue("ostatní řádky zůstaly: ${napsano()}", napsano().containsAll(listOf("Laser 1", "81 °C", "Laser 2", "neměří", "Barevné kolo", "67 °C")))
+            soubor("$ovladac/projector-3-temp/temp", "76"); cekej("a zase měří: ${vyber(o)}") { vyber(o) == "Laser 2: 76 °C" }
+            // Staré číslo se neukazuje: hodiny, podle kterých je každé měření dávno.
+            val skok = java.util.concurrent.atomic.AtomicLong(SystemClock.elapsedRealtime())
+            Teploty.hodiny = { skok.addAndGet(20_000) }
+            cekej("místo starých čísel tečky: ${napsano()}") { "…" in napsano() && napsano().none { it.endsWith("°C") || it.startsWith("stupeň") } }
+            klavesa(ZPET); assertEquals("ani o stránku výš", "Teploty projektoru", vyber(o))
+            Teploty.hodiny = { SystemClock.elapsedRealtime() }
+            cekej("s dobrými hodinami je číslo zpátky: ${vyber(o)}") { vyber(o) == "Teploty projektoru: laser 81 °C" }
+        } finally { Teploty.sys = File("/sys"); Teploty.hodiny = { SystemClock.elapsedRealtime() }; sys.deleteRecursively() }
     }
 
     /** Fuki 22. 12.: „Aplikace bych si rád zvolil, které chci vidět primárně, které vůbec.“ */
@@ -1059,7 +1071,8 @@ class PlochaTest {
             klavesa(VLEVO)
             cekej("Aplikace: ${vybrane(p)}") { vybrane(p) == "Aplikace" }
             podrz()
-            cekej("nastavení se otevřelo podruhé") { nastaveni.hits == 2 }
+            // Počítadlo naskočí už při žádosti o otevření, okno samo vznikne až o chvíli později.
+            cekej("nastavení se otevřelo podruhé") { nastaveni.hits == 2 && nastaveni.lastActivity != null }
             assertEquals("seznam aplikací se tím neotevřel", 0, vsechny.hits)
             val s = nastaveni.lastActivity; i.waitForIdleSync()
             cekej("je na seznamu aplikací") { na { texty(s.window.decorView) }.any { it == "Seznam aplikací" } }
@@ -1071,7 +1084,8 @@ class PlochaTest {
             val p2 = otevri()
             cekej("Nastavení: ${vybrane(p2)}") { vybrane(p2) == "Nastavení" }
             podrz()
-            cekej("obyčejné OK") { nastaveni.hits == 3 }
+            // Dokud nové okno nevznikne, hlídač pořád drží to předchozí.
+            cekej("obyčejné OK") { nastaveni.hits == 3 && nastaveni.lastActivity.let { it != null && it !== s } }
             val h = nastaveni.lastActivity; i.waitForIdleSync()
             cekej("hlavní stránka: ${vyber(h)}") { vyber(h) == "Otevřít plochu Kino" }
             na { h.finish(); p2.finish() }
