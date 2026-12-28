@@ -64,12 +64,8 @@ class Sifra(klic: ByteArray) {
  * který je jen v QR kódu za znakem #, a ten prohlížeč po síti nikdy neposílá. Kdo v síti jen poslouchá, neuvidí nic
  * a nic nepošle. Zbývá útočník, který by uvnitř domácí sítě uměl podvrhnout samotnou stránku.
  * Uložený odkaz na kalendář, teploměr ani klíč k Plexu stránka nikdy nevrací.
- * [pruzkum] = stránka jen ukáže, co našel [Pruzkum]. Na nastavení se přes ni ptát ani sahat nedá.
  */
-class Telefon(private val c: Context, private val pocasi: Pocasi, private val pruzkum: Boolean, private val ulozeno: () -> Unit) {
-    /** Zvlášť, ne jako nepovinný parametr: s ním Android 6 v dlouhé zkoušce nastaveniZTelefonu ztratil pole z listOf. */
-    constructor(c: Context, pocasi: Pocasi, ulozeno: () -> Unit) : this(c, pocasi, false, ulozeno)
-
+class Telefon(private val c: Context, private val pocasi: Pocasi, private val ulozeno: () -> Unit) {
     private val volby = Volby(c)
     private val klic = Sifra.nahoda(16)
     private val sifra = Sifra(klic)
@@ -130,7 +126,7 @@ class Telefon(private val c: Context, private val pocasi: Pocasi, private val pr
         val telo = ByteArray(delka).also { b -> var n = 0; while (n < delka) { val k = dovnitr.read(b, n, delka - n); if (k < 0) return; n += k } }.toString(Charsets.UTF_8)
         when ("${prvni[0]} ${cesta.substringAfter("/$misto/")}") {
             // Stránka sama nic tajného neobsahuje.
-            "GET " -> odpovez(s, 200, "text/html", soubor(if (pruzkum) "pruzkum.html" else "telefon.html"))
+            "GET " -> odpovez(s, 200, "text/html", soubor("telefon.html"))
             "GET sifra.js" -> odpovez(s, 200, "text/javascript", soubor("sifra.js"))
             "POST " -> {
                 val dotaz = try { JSONObject(sifra.otevri("dotaz", telo)) } catch (e: GeneralSecurityException) { null } catch (e: IllegalArgumentException) { null } catch (e: JSONException) { null }
@@ -146,7 +142,7 @@ class Telefon(private val c: Context, private val pocasi: Pocasi, private val pr
 
     private fun soubor(jmeno: String) = c.assets.open(jmeno).use { it.readBytes().toString(Charsets.UTF_8) }
 
-    private fun vyrid(d: JSONObject): JSONObject = if (pruzkum) JSONObject().put("hotovo", !Pruzkum.bezi).put("text", Pruzkum.text) else when (d.optString("co")) {
+    private fun vyrid(d: JSONObject): JSONObject = when (d.optString("co")) {
         "stav" -> stav()
         "mesto" -> {
             val q = d.optString("q").trim().take(60)

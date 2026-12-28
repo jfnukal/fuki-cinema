@@ -918,37 +918,21 @@ class PlochaTest {
         val sys = File(c.filesDir, "sys-zkouska").apply { deleteRecursively() }
         fun soubor(cesta: String, co: String) = File(sys, cesta).apply { parentFile!!.mkdirs(); writeText(co) }
         soubor("class/thermal/thermal_zone0/type", "soc_thermal\n"); soubor("class/thermal/thermal_zone0/temp", "61000\n")
-        soubor("class/projector/laser/laser_temp", "58\n")
-        val prazdny = File(c.filesDir, "system-zkouska").apply { mkdirs() }
-        Teploty.sys = sys; Pruzkum.system = prazdny
+        val ovladac = "class/projector/laser-projector"
+        listOf("48", "67", "77", "76").forEachIndexed { n, t -> soubor("$ovladac/projector-$n-temp/temp", "$t\n") }
+        soubor("$ovladac/fan_level", "5 0\n")
+        Teploty.sys = sys
         try {
             val o = spust(Obrazovka::class.java)
             fun napsano() = na { texty(o.window.decorView) }
             naRadek(o, "Projektor"); klavesa(OK); naRadek(o, "Teploty projektoru")
-            cekej("procesor je vidět už tady: ${vyber(o)}") { vyber(o) == "Teploty projektoru: 61 °C" }
+            cekej("laser je vidět už tady: ${vyber(o)}") { vyber(o) == "Teploty projektoru: laser 77 °C" }
             klavesa(OK)
-            cekej("teplota: ${napsano()}") { "Procesor" in napsano() && "61 °C" in napsano() }
-            soubor("class/thermal/thermal_zone0/temp", "64000")
-            cekej("měří se pořád: ${napsano()}") { "64 °C" in napsano() }
+            cekej("teploty: ${napsano()}") { napsano().containsAll(listOf("Laser 1", "77 °C", "Laser 2", "76 °C", "Barevné kolo", "67 °C", "Procesor", "61 °C", "Ventilátor", "stupeň 5")) }
+            soubor("$ovladac/projector-2-temp/temp", "81"); soubor("$ovladac/fan_level", "6 0")
+            cekej("měří se pořád: ${napsano()}") { "81 °C" in napsano() && "stupeň 6" in napsano() }
             snimek("29-teploty")
-            naRadek(o, "Průzkum projektoru")
-            assertTrue("na emulátoru se nesmí prohledávat celý systém", Pruzkum.system.path == prazdny.path)
-            klavesa(OK)
-            cekej("průzkum doběhl") { !Pruzkum.bezi && Pruzkum.text.isNotEmpty() }
-            SystemClock.sleep(800); snimek("29-pruzkum")
-            assertTrue(Pruzkum.text, "projector/laser" in Pruzkum.text && "laser_temp" in Pruzkum.text)
-            // Telefon na téhle stránce dostane jen výsledek. Nastavení přes ni číst ani měnit nejde.
-            val t = Telefon(c, Pocasi(Kino.sit(c)), pruzkum = true) { fail("průzkum nic neukládá") }
-            try {
-                assertTrue("stránka průzkumu", "Zkopírovat" in java.net.URL(t.mistni.substringBefore('#')).readText())
-                val klic = Sifra(android.util.Base64.decode(t.mistni.substringAfter('#'), android.util.Base64.URL_SAFE))
-                val dotaz = klic.zavri("dotaz", """{"co":"uloz","data":{"stridani":999}}""")
-                val s = (java.net.URL(t.mistni.substringBefore('#')).openConnection() as java.net.HttpURLConnection).apply { doOutput = true; outputStream.use { it.write(dotaz.toByteArray()) } }
-                val o2 = org.json.JSONObject(klic.otevri("odpoved ${Sifra.znacka(dotaz)}", s.inputStream.bufferedReader().readText()))
-                assertEquals(Pruzkum.text, o2.getString("text")); assertTrue(o2.getBoolean("hotovo")); assertNotEquals(999, Volby(c).stridani)
-            } finally { t.konec() }
-            klavesa(ZPET)
-        } finally { Teploty.sys = File("/sys"); Pruzkum.system = File("/system"); sys.deleteRecursively(); prazdny.deleteRecursively() }
+        } finally { Teploty.sys = File("/sys"); sys.deleteRecursively() }
     }
 
     /** Fuki 22. 12.: „Aplikace bych si rád zvolil, které chci vidět primárně, které vůbec.“ */

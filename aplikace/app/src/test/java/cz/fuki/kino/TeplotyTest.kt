@@ -26,4 +26,18 @@ class TeplotyTest {
         soubor("class/hwmon/hwmon0/name", "tmp75"); soubor("class/hwmon/hwmon0/temp1_input", "38000"); soubor("class/hwmon/hwmon0/temp2_input", "41000")
         assertEquals(listOf("Procesor 62 °C", "tmp75 1 38 °C", "tmp75 2 41 °C"), Teploty.nacti().map { "${it.jmeno} ${it.hodnota}" })
     }
+
+    /** Hodnoty z Fukiho projektoru 28. 12. a jména podle servisního menu, které ukazovalo 47, 66, 76 a 76. */
+    @Test fun laserKoloOkoliAVentilator() {
+        Teploty.sys = slozka.root
+        val o = "class/projector/laser-projector"
+        listOf("48", "67", "77", "78").forEachIndexed { n, t -> soubor("$o/projector-$n-temp/temp", "$t\n") }
+        soubor("$o/dmd_temp", "0\n"); soubor("$o/device_temp", "36864\n"); soubor("$o/fan_level", "5 0\n")
+        soubor("class/thermal/thermal_zone0/type", "soc_thermal"); soubor("class/thermal/thermal_zone0/temp", "51000")
+        soubor("class/thermal/thermal_zone1/type", "projector_thermal"); soubor("class/thermal/thermal_zone1/temp", "-274859379500")
+        assertEquals(listOf("Laser 1 77 °C", "Laser 2 78 °C", "Barevné kolo 67 °C", "Okolí uvnitř projektoru 48 °C", "Procesor 51 °C"), Teploty.nacti().map { "${it.jmeno} ${it.hodnota}" })
+        assertEquals("laser 78 °C", Teploty.shrnuti(Teploty.nacti())); assertEquals(5, Teploty.ventilator())
+        File(slozka.root, o).deleteRecursively()
+        assertEquals("51 °C", Teploty.shrnuti(Teploty.nacti())); assertNull(Teploty.ventilator()); assertEquals("", Teploty.shrnuti(emptyList()))
+    }
 }
