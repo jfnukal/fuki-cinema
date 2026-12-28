@@ -160,13 +160,17 @@ class Obrazovka : Activity() {
     private val obnova = object : Runnable { override fun run() { merTeploty(); napisStav(); obnovHodnoty(); stav.postDelayed(this, 2_000) } }
 
     override fun onResume() { super.onResume(); kresli(); obnova.run() }
-    override fun onPause() { stav.removeCallbacks(obnova); super.onPause() }
+    override fun onPause() { if (::stav.isInitialized) stav.removeCallbacks(obnova); super.onPause() }
 
-    override fun onStart() { super.onStart(); zastaveno = false }
+    /** Po zapnutí projektoru Wi-Fi ještě neběží. Jak naběhne, novou verzi si nastavení najde samo. */
+    private val internet by lazy { Internet(this) { stav.postDelayed({ if (!isDestroyed) hledejPriOtevreni() }, 2_000) } }
+
+    override fun onStart() { super.onStart(); zastaveno = false; internet.hlidej() }
 
     /** Návrat na plochu: Projectivy potřebuje chvilku, než začne upozornění poslouchat. */
     override fun onStop() {
         super.onStop()
+        internet.konec()
         // Rozečtený snímek doběhne, další se nezačnou. Po návratu si o ně obrazovka řekne znovu ([onResume] ji staví celou).
         zastaveno = true
         fronta.clear()
@@ -176,6 +180,7 @@ class Obrazovka : Activity() {
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
+        if (b == null && HlavniPlocha.radsiPlochu(this, intent)) { startActivity(HlavniPlocha.otevrit(this)); return finish() }
         v = Vzhled(this)
         volby = Volby(this)
         nadpis = v.text(72, tucne = true)
@@ -205,8 +210,14 @@ class Obrazovka : Activity() {
         // Uložené snímky videí, která už v projektoru nejsou, by tu zůstávaly navždy.
         Thread { try { Vzhled.uklidNahledu(java.io.File(cacheDir, "nahledy"), Kino.prehled(applicationContext).mapNotNull { it.video.path }.map { java.io.File(it) }) } catch (e: Exception) { /* nevadí, zkusí se příště */ } }.start()
         Kino.naplanuj(applicationContext)
-        prace("Hledám novou verzi…") { hledejNovou() }
+        // Sem místo plochy poslala pojistka: ať je vidět proč, a ne jen že.
+        posledniPad = intent.getStringExtra(Pojistka.PROC)
+        hledejPriOtevreni()
     }
+
+    private fun hledejPriOtevreni() = prace("Hledám novou verzi…") { hledejNovou() }
+    /** Proč se místo plochy otevřelo nastavení. Null = otevřel ho člověk. */
+    private var posledniPad: String? = null
 
     // ---- stránky ----
 
@@ -216,6 +227,7 @@ class Obrazovka : Activity() {
      */
     private fun hlavni() = Stranka("Nastavení", "Vyber, čeho se změna týká. U lístku pro HDMI, Televize a Plexu stačí na ploše podržet OK.") { listOfNotNull(
         Radek("Otevřít plochu Kino", dal = true, klic = "kino") { startActivity(HlavniPlocha.otevrit(this)) },
+        posledniPad?.let { Radek("Plocha se nerozběhla", podpis = "$it. Podrobnosti jsou v Projektor → Hlavní plocha → Co projektor hlásí, vyfoť je Claudovi.", tlumene = true) },
         instalace(),
         *nase(jenNove = true),
         Radek("Plocha", { pocet(Spousteni.listky(this).size, "lístek", "lístky", "lístků") }, "Lístky a vstupy HDMI, vzhled, pozadí a videa, počasí", dal = true, klic = "plocha") { otevri(plocha()) },
@@ -316,7 +328,9 @@ class Obrazovka : Activity() {
 
     private fun otevriPlochy() {
         var ted: List<String>? = null
-        val s = Stranka("Co projektor hlásí", "Hlavní plochy a vstupy, jak je vidí Android.") { listOf(Radek("Hlavní plocha", podpis = ted?.joinToString("\n") ?: "Čtu…")) }
+        val denik = Zaznam.precti(this).takeLast(16)
+        val s = Stranka("Co projektor hlásí", "Hlavní plochy a vstupy, jak je vidí Android.") { listOf(Radek("Hlavní plocha", podpis = ted?.joinToString("\n") ?: "Čtu…"),
+            Radek("Deník", podpis = denik.ifEmpty { listOf("zatím nic") }.joinToString("\n"))) }
         otevri(s)
         vedle { val t = HlavniPlocha.hlaseni(applicationContext); runOnUiThread { ted = t; if (!isDestroyed && tady === s) kresli() } }
     }
@@ -982,7 +996,7 @@ class Obrazovka : Activity() {
         pracuje = true
         rekni(popis)
         Thread {
-            val chyba = try { co(); "" } catch (e: Exception) { "Nepovedlo se: ${e.message ?: e.javaClass.simpleName}" }
+            val chyba = try { co(); "" } catch (e: Exception) { Kino.nepovedlo(e) }
             runOnUiThread { pracuje = false; if (!isDestroyed && (chyba.isNotEmpty() || zprava.text.toString() == popis)) rekni(chyba) }
         }.start()
     }

@@ -195,10 +195,13 @@ object Kino {
             }
             vporadku = true
             v.zprava
-        } catch (e: Exception) { "Nepovedlo se: ${e.message ?: e.javaClass.simpleName}" }
+        } catch (e: Exception) { nepovedlo(e) }
         pamet(c).edit().putLong("kdy", System.currentTimeMillis()).putString("zprava", zprava).apply()
         return vporadku
     }
+
+    /** Nejčastější chyba po zapnutí je, že Wi-Fi ještě neběží. Anglická věta o jménu serveru k tomu nic neřekne. */
+    fun nepovedlo(e: Exception): String = "Nepovedlo se: " + if (generateSequence<Throwable>(e) { it.cause }.take(8).any { it is java.net.UnknownHostException }) "projektor teď není na internetu" else e.message ?: e.javaClass.simpleName
 
     fun posledni(c: Context): String {
         val kdy = pamet(c).getLong("kdy", 0)
@@ -270,6 +273,7 @@ class PoInstalaci : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
         Kino.naplanuj(c.applicationContext)
         // Hlavní plochu Android při výměně verze zavřel a sám ji otevře až po stisku Domů. Do té doby by bylo černo.
+        Zaznam.pis(c, "nová verze ${BuildConfig.VERSION_NAME}")
         if (HlavniPlocha.zapnuta(c)) c.startActivity(HlavniPlocha.otevrit(c))
     }
 }

@@ -19,6 +19,7 @@ do projektoru a řekne Projectivy, že se tapeta změnila. Android 6 a novějš�
 | `VideoPozadi.kt` | přehrávání za plochou, střídání, video k lístku |
 | `Spousteni.kt` | otevření aplikace, filmu v Plexu a vstupu HDMI |
 | `HlavniPlocha.kt`, `MenuProjektoru.kt` | Kino jako hlavní plocha Androidu, nastavení samotného projektoru |
+| `Zaznam.kt` | deník startu a pádů (jen druhy chyb, bez textů), čekání na internet |
 | `Plex.kt` | přihlášení kódem na plex.tv/link, nalezení serveru, rozkoukané a nové |
 | `Kalendar.kt` | události z odkazu iCal včetně opakování |
 | `Vanoce.kt` | odpočet, vánoční filmy a část roku, kdy se video smí ukázat |

@@ -109,6 +109,8 @@ class Plocha : Activity() {
         }
     }
     private val pravidelne = object : Runnable { override fun run() { nactiNovinky(); casovac.postDelayed(this, TimeUnit.MINUTES.toMillis(15)) } }
+    /** Síť bývá hlášená o chvilku dřív, než se přes ni opravdu dá ptát. Proto dvakrát. */
+    private val internet by lazy { Internet(this) { Zaznam.pis(this, "internet naběhl"); for (za in listOf(1_500L, 20_000L)) casovac.postDelayed({ nactiNovinky() }, za) } }
     private val uklidnit = Runnable { klid(true) }
     private val zhasnout = Runnable { zhasni(true) }
     private lateinit var noc: TextView
@@ -122,8 +124,9 @@ class Plocha : Activity() {
         ziva?.get()?.takeIf { it !== this && !it.isFinishing }?.finish()
         ziva = java.lang.ref.WeakReference(this)
         if (Pojistka.spadlaOpakovane(this)) {
-            Toast.makeText(this, "Plocha se minule nepovedla otevřít, proto nastavení", Toast.LENGTH_LONG).show()
-            startActivity(Intent(this, Obrazovka::class.java))
+            val proc = Pojistka.proc(this)
+            Zaznam.pis(this, "pojistka: místo plochy nastavení ($proc)")
+            startActivity(Intent(this, Obrazovka::class.java).putExtra(Pojistka.PROC, proc))
             return finish()
         }
         v = Vzhled(this)
@@ -237,6 +240,7 @@ class Plocha : Activity() {
         listky.post { if (currentFocus == null) listky.getChildAt(0)?.requestFocusFromTouch(); currentFocus?.let(::vybrano) }
         tik.run()
         pravidelne.run()
+        internet.hlidej()
         hlidejKlid()
         // Číslo pokusu platné teď. Kdyby ho časovač četl až při doběhnutí, potvrdil by i pokus, který přišel později.
         val cislo = pokus
@@ -298,6 +302,7 @@ class Plocha : Activity() {
 
     override fun onStop() {
         super.onStop()
+        internet.konec()
         if (!isFinishing) HlavniPlocha.prekryto(this)
         zastavena = true
         vpreduOd = 0
@@ -744,15 +749,25 @@ class Plocha : Activity() {
     }
 }
 
-/** Když plocha dvakrát po sobě spadne hned po otevření, otevře se místo ní nastavení, kde jde aplikaci aktualizovat. */
+/**
+ * Když plocha dvakrát po sobě spadne hned po otevření, otevře se místo ní nastavení, kde jde aplikaci aktualizovat.
+ *
+ * Nerozběhnutá plocha ale nemusí být pád: po startu projektoru může Kino ukončit systém. Dokud o pádu není zápis
+ * ([pad]), zkouší se to pětkrát, ne dvakrát. Úplně bez konce ne, pád přehrávače mimo Kotlin se zapsat nestihne.
+ */
 object Pojistka {
+    /** Pod tímhle jménem dostane nastavení vysvětlení, proč se otevřelo místo plochy. */
+    const val PROC = "cz.fuki.kino.PROC"
     private fun p(c: Context) = c.getSharedPreferences("pojistka", Context.MODE_PRIVATE)
     fun spadlaOpakovane(c: Context): Boolean {
         val n = p(c).getInt("pokusu", 0)
-        p(c).edit().putInt("pokusu", if (n >= 2) 0 else n + 1).commit()
-        return n >= 2
+        val dost = n >= if (p(c).contains("pad")) 2 else 5
+        p(c).edit().putInt("pokusu", if (dost) 0 else n + 1).commit()
+        return dost
     }
-    fun vporadku(c: Context) = p(c).edit().putInt("pokusu", 0).apply()
+    fun pad(c: Context, co: String) { p(c).edit().putString("pad", co).commit() }
+    fun proc(c: Context): String = p(c).getString("pad", null)?.let { "Naposledy spadla: $it" } ?: "Pětkrát po sobě ji něco zavřelo hned po otevření"
+    fun vporadku(c: Context) = p(c).edit().putInt("pokusu", 0).remove("pad").apply()
 }
 
 /** Dnešní události. Výpadek se nikdy neukáže jako prázdný den. */

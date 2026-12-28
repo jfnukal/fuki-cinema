@@ -76,6 +76,14 @@ object HlavniPlocha {
      */
     fun otevrit(c: Context): Intent = (if (stav(c).kdo == Kdo.KINO) domu() else Intent(c, Plocha::class.java)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
+    /**
+     * Ikona „Fuki Kino“ odjakživa vede do nastavení. Když je ale Kino hlavní plochou a otevře ji projektor po startu,
+     * Projectivy nebo tlačítko Otevřít po instalaci, čeká se plocha. Zevnitř Kina se nastavení otevírá bez kategorie,
+     * takže se do něj dá dostat pořád, i přes [Pojistka].
+     */
+    fun radsiPlochu(c: Context, z: Intent?): Boolean = zapnuta(c) && z?.action == Intent.ACTION_MAIN &&
+        (z.hasCategory(Intent.CATEGORY_LAUNCHER) || z.hasCategory(Intent.CATEGORY_LEANBACK_LAUNCHER))
+
     /** Okno Androidu, ve kterém jde Kino vybrat natrvalo. */
     fun vybrat(): Intent = domu().addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
@@ -116,7 +124,7 @@ object HlavniPlocha {
         if (SystemClock.elapsedRealtime() > START_MS || !zapnuta(a)) return
         ui.postDelayed({
             val sviti = (a.getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive
-            if (vratitPoStartu(Vpredu.obrazovka != null, Domu.spusteno, Domu.nechat, sviti) && poStartu.smi(SystemClock.uptimeMillis())) a.startActivity(otevrit(a))
+            if (vratitPoStartu(Vpredu.obrazovka != null, Domu.spusteno, Domu.nechat, sviti) && poStartu.smi(SystemClock.uptimeMillis())) { Zaznam.pis(a, "plochu po startu něco překrylo, vracím ji"); a.startActivity(otevrit(a)) }
         }, 1_000)
     }
     internal fun vratitPoStartu(kinoVpredu: Boolean, spusteno: Long, nechat: Boolean, sviti: Boolean) = sviti && !kinoVpredu && spusteno == 0L && !nechat

@@ -87,6 +87,7 @@ class Domu : AccessibilityService() {
         val ted = SystemClock.uptimeMillis()
         if (!vytlacit(ted, stisk, spusteno, nechat) || !navraty.smi(ted)) return
         stisk = 0; spusteno = 0
+        Zaznam.pis(this, "ukázala se plocha $b, otevírám Kino přes ni")
         naPlochu()
     }
 

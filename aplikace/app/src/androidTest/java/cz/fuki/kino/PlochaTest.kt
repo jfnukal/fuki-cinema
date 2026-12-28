@@ -473,11 +473,46 @@ class PlochaTest {
     }
 
     @Test fun poTrechPadechSeOtevreNastaveni() {
+        Pojistka.pad(c, "IllegalStateException v Plocha.kt:1")
         assertFalse(Pojistka.spadlaOpakovane(c)); assertFalse(Pojistka.spadlaOpakovane(c))
         assertTrue(Pojistka.spadlaOpakovane(c))
         assertFalse("a pak se plocha zkusí znovu", Pojistka.spadlaOpakovane(c))
         Pojistka.vporadku(c)
         repeat(2) { assertFalse(Pojistka.spadlaOpakovane(c)) }
+    }
+
+    /** Po startu projektoru může Kino ukončit systém. To není pád, zkouší se to déle. Bez konce ale ne. */
+    @Test fun zabitaPlochaMaVicPokusu() {
+        repeat(5) { assertFalse(Pojistka.spadlaOpakovane(c)) }
+        assertTrue(Pojistka.spadlaOpakovane(c)); assertTrue(Pojistka.proc(c), Pojistka.proc(c).startsWith("Pětkrát"))
+        Pojistka.vporadku(c); Pojistka.pad(c, "IOException v Plex.kt:7"); assertEquals("Naposledy spadla: IOException v Plex.kt:7", Pojistka.proc(c))
+    }
+
+    /** Fuki 28. 12.: „Neskončilo to na plochu, ale do nastavení.“ Ikona Fuki Kino vede do nastavení, dokud Kino není hlavní plochou. */
+    @Test fun ikonaKinaVedeNaPlochuKdyzJeHlavni() {
+        videa()
+        val ikona = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER).setClass(c, Obrazovka::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val plocha = i.addMonitor(Plocha::class.java.name, null, false)
+        try {
+            assertFalse(HlavniPlocha.radsiPlochu(c, ikona))
+            HlavniPlocha.nastav(c, true)
+            c.startActivity(ikona)
+            val p = i.waitForMonitorWithTimeout(plocha, 15_000); assertNotNull("otevřela se plocha", p)
+            cekej("a zůstala vepředu") { Vpredu.obrazovka == Plocha::class.java }
+            assertFalse("z Kina se do nastavení dá dostat pořád", HlavniPlocha.radsiPlochu(c, Intent(c, Obrazovka::class.java)))
+            assertTrue(Zaznam.precti(c).toString(), Zaznam.precti(c).any { "nastavení, otevírá" in it })
+            na { p!!.finish() }
+        } finally { i.removeMonitor(plocha); HlavniPlocha.nastav(c, false); PoZapnuti.nastav(c, false) }
+    }
+
+    /** Kino naběhne dřív než Wi-Fi. Jak se projektor připojí, řekne si o data hned. */
+    @Test fun poPripojeniKInternetuSeNacteHned() {
+        var kolik = 0
+        val n = Internet(c) { kolik++ }
+        n.zmena(true); assertEquals("byl i předtím", 0, kolik)
+        n.zmena(false); assertEquals(0, kolik); n.zmena(true); assertEquals(1, kolik); n.zmena(true); assertEquals("jednou", 1, kolik)
+        assertEquals("Nepovedlo se: projektor teď není na internetu", Kino.nepovedlo(java.io.IOException("x", java.net.UnknownHostException("api.github.com"))))
+        assertEquals("Nepovedlo se: jiná", Kino.nepovedlo(java.io.IOException("jiná")))
     }
 
     @Test fun scenyPodleKarty() {

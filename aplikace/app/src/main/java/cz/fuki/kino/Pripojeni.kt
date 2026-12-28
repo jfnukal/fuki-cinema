@@ -67,7 +67,7 @@ class PresPlex : Activity() {
                     return rekni("Hotovo: ${plex.najdiServer().jmeno}. Filmy najdeš na ploše pod lístky.")
                 }
             }
-        } catch (e: InterruptedException) { /* zavřeno */ } catch (e: Exception) { rekni("Nepovedlo se: ${e.message ?: e.javaClass.simpleName}") }
+        } catch (e: InterruptedException) { /* zavřeno */ } catch (e: Exception) { rekni(Kino.nepovedlo(e)) }
     }
 
     override fun onDestroy() { bezi = false; super.onDestroy() }
