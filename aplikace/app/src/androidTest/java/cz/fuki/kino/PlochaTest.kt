@@ -1248,7 +1248,8 @@ class PlochaTest {
             c.startActivity(Intent(c, Obrazovka::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             cekej("nastavení jsou zpátky") { !o.zastaveno }; i.waitForIdleSync()
             naRadek(o, "TitulkyCZ: nainstalovat novou verzi"); klavesa(OK)
-            cekej("instalace se otevřela") { okna.hits == 1 }
+            // Počítadlo naskočí už při žádosti o otevření, okno samo vznikne až o chvíli později.
+            cekej("instalace se otevřela") { okna.hits == 1 && okna.lastActivity != null }
             val instalace = okna.lastActivity
             na { instalace.finish() }
             cekej("instalace je pryč a nastavení zpátky") { instalace.isDestroyed && !o.zastaveno }; i.waitForIdleSync()
