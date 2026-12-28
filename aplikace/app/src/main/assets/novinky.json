@@ -1,4 +1,8 @@
 [
+  {"cislo": 12, "kdy": "28. 12. 2026", "co": [
+    "Nastavení → Projektor → Teploty projektoru: uvidíš teplotu procesoru, pokud ji projektor aplikaci ukáže.",
+    "Laser a barevné kolo zatím hledáme. Otevři tam Průzkum projektoru, vyfoť ho a pošli Claudovi."
+  ]},
   {"cislo": 11, "kdy": "22. 12. 2026", "co": [
     "Televize umí ČT ze záznamu: v seznamu stanic dej šipku doprava a uvidíš, co na stanici už běželo.",
     "Šipkami do stran měníš den, až 14 dní zpátky. OK pořad pustí.",
