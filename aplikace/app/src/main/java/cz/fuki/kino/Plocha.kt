@@ -33,7 +33,7 @@ import java.util.concurrent.TimeUnit
  * Vlastní plocha podle návrhu 4b: video, lístky ve skle, hodiny, počasí a dnešní události.
  * O stránku níž je rozkoukané a nové z Plexu. Funguje i bez internetu a bez připojeného čehokoli.
  */
-class Plocha : Activity() {
+class Plocha : Platno() {
     private lateinit var v: Vzhled
     private lateinit var volby: Volby
     private lateinit var plex: Plex
@@ -82,7 +82,7 @@ class Plocha : Activity() {
     private var ukazka: Uri? = null
     /** Od kterého lístku začíná řada velkých. Ostatní jsou útržky, viz [Podoba.velkych]. */
     private var odVelkych = 0
-    /** Sklo pod lístky. Odstín má z Nastavení → Vzhled plochy. */
+    /** Sklo pod lístky. Odstín má z Nastavení → Plocha a aplikace → Vzhled plochy. */
     internal lateinit var pruh: HorizontalScrollView
     private var otevrena = 0L
     /** Plocha není na plátně. Nový pokyn pro zastavenou plochu přijde dřív než její nový start. */
@@ -234,7 +234,7 @@ class Plocha : Activity() {
         video.plynule = volby.plynule
         video.nahodne = volby.videaNahodne
         video.nastav(Kino.naPlochu(this))
-        // Nastavení → Pozadí → Videa → Přehrát na ploše: tohle video hraje hned, i kdyby bylo vypnuté. Jednou.
+        // Nastavení → Pozadí a videa → Videa → Přehrát na ploše: tohle video hraje hned, i kdyby bylo vypnuté. Jednou.
         ukazka = ukazat
         ukazat = null
         ukazka?.let { video.ukazka(it) }
@@ -865,7 +865,7 @@ object Dnes {
  * Seznam aplikací v projektoru: napřed hlavní v pořadí, jaké si Fuki vybral, pod nimi ostatní, skryté vůbec
  * ([SeznamAplikaci]). Podržené OK otevře nastavení právě té aplikace.
  */
-class VsechnyAplikace : Activity() {
+class VsechnyAplikace : Platno() {
     private lateinit var v: Vzhled
     private lateinit var obsah: LinearLayout
     private lateinit var rada: TextView
@@ -907,7 +907,7 @@ class VsechnyAplikace : Activity() {
         if (s.hlavni.isNotEmpty() && s.ostatni.isNotEmpty()) obsah.addView(v.text(30, Vzhled.TLUMENA, co = "Ostatní"), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { setMargins(v.px(110), v.px(34), 0, 0) })
         if (s.ostatni.isNotEmpty()) mrizka(s.ostatni)
         val listky = mrizky.flatMap { m -> (0 until m.childCount).map(m::getChildAt) }
-        if (listky.isEmpty()) obsah.addView(v.text(34, co = "Všechny aplikace jsou skryté. Vrátíš je v Nastavení → Plocha → Seznam aplikací."), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { setMargins(v.px(110), v.px(60), v.px(110), 0) })
+        if (listky.isEmpty()) obsah.addView(v.text(34, co = "Všechny aplikace jsou skryté. Vrátíš je v Nastavení → Plocha a aplikace → Seznam aplikací."), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { setMargins(v.px(110), v.px(60), v.px(110), 0) })
         (listky.firstOrNull { (it as ListekView).listek.cil == vybrana } ?: listky.getOrNull(misto.coerceIn(0, maxOf(0, listky.size - 1))))?.requestFocusFromTouch()
     }
 

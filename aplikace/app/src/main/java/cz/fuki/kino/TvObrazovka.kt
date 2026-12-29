@@ -47,13 +47,13 @@ import java.util.Locale
  * Stanice ČT se hrají chráněnou cestou (Widevine), stejně jako v prohlížeči: jen tak je vidět i pořad, místo kterého
  * ČT v obyčejném vysílání pouští ceduli o ochraně. Cedule není nijak označená, proto se nečeká, až přijde, a chráněně
  * se hraje pořád. Když to nejde (licence nepřijde, projektor ochranu neumí, vysílání nejde načíst), hraje se obyčejné
- * vysílání jako dřív a v seznamu stanic je napsané proč. Jde to vypnout v Nastavení → Televize.
+ * vysílání jako dřív a v seznamu stanic je napsané proč. Jde to vypnout v Nastavení → Televize a Plex.
  *
  * Program (co běží a co bude potom) se načítá zvlášť a vysílání na něm nestojí: bez něj jsou vidět jen jména stanic.
  * Přenosy ČT sport Plus jsou v seznamu, jen dokud běží. Výběr se proto drží podle stanice, ne podle místa v seznamu.
  */
 @OptIn(UnstableApi::class)
-class TvObrazovka : Activity() {
+class TvObrazovka : Platno() {
     companion object {
         /** Jak dlouho po naladění zůstane dole jméno stanice. Zkoušky to zkracují. */
         internal var panelMs = 3_500L
@@ -67,16 +67,19 @@ class TvObrazovka : Activity() {
         internal var programPlatiMs = 5 * 60_000L
         /** Jak často se překreslují hodiny a průběh pořadu. */
         internal var tikMs = 10_000L
+        /** Televize, která je právě na plátně. */
+        @Volatile internal var ziva: java.lang.ref.WeakReference<TvObrazovka>? = null
         /** Zkoušky tudy sledují, kdy přehrávač vznikl a kdy se uvolnil. */
         @Volatile internal var hlas: ((String) -> Unit)? = null
 
         private const val SVETLA = 0xFFE8E2D5.toInt()
         private const val VEDLEJSI = 0xFFC7BDA8.toInt()
         private const val POPISEK = 0xFF7D8794.toInt()
+        private val HLASITOST = setOf(KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.KEYCODE_VOLUME_MUTE)
         private val MOZNOSTI = listOf("Zkusit znovu", "Jiná stanice")
         private const val NIC = "V tomhle dni tu není nic, co by šlo pustit"
         private const val ZPATKY = "Zpátky na program"
-        private const val NAPOVEDA_STANIC = "OK přepnout      ► co už běželo      Zpět schovat"
+        private const val NAPOVEDA_STANIC = "OK přepnout     ► co už běželo     ◄ nastavení     Zpět"
         private const val NAPOVEDA_DNE = "OK pustit      ◄ ► jiný den      Zpět na stanice"
         /** Kolik pořadů jednoho dne se vejde na plátno. */
         private const val RADKU_DNE = 11
@@ -86,6 +89,7 @@ class TvObrazovka : Activity() {
 
     private val hodiny = Handler(Looper.getMainLooper())
     private lateinit var vzhled: Vzhled
+    private lateinit var koren: FrameLayout
     private lateinit var platno: SurfaceView
     private lateinit var panel: View
     private lateinit var jmeno: TextView
@@ -260,13 +264,14 @@ class TvObrazovka : Activity() {
             visibility = View.GONE
         }
 
-        setContentView(FrameLayout(this).apply {
+        koren = FrameLayout(this).apply {
             setBackgroundColor(Color.BLACK)
             addView(platno, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
             addView(panel, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM))
             addView(karta, FrameLayout.LayoutParams(v.px(900), WRAP_CONTENT, Gravity.CENTER))
             addView(seznam, FrameLayout.LayoutParams(v.px(680), MATCH_PARENT, Gravity.START))
-        })
+        }
+        setContentView(koren)
     }
 
     /**
@@ -274,7 +279,7 @@ class TvObrazovka : Activity() {
      * než tahle obrazovka úplně zmizí. Kdyby se čekalo až na zmizení, potkaly by se na chvíli dva přehrávače.
      */
     override fun onResume() {
-        super.onResume(); videt = true; relace++; seznamOtevreny = false; den = null
+        super.onResume(); ziva = java.lang.ref.WeakReference(this); videt = true; relace++; seznamOtevreny = false; den = null
         // Fuki mohl mezitím aplikaci prima+ nainstalovat, nebo se z ní právě vrátil.
         prima = if (navic.isEmpty()) null else Tv.primaAplikace(this); primaNejde = ""
         ochrana = Volby(this).tvChranene; ochranaNikdy = null
@@ -285,11 +290,57 @@ class TvObrazovka : Activity() {
 
     /** I tlačítko Domů: po odchodu nesmí hrát zvuk, nic se stahovat ani zůstat viset dotaz na ČT. */
     override fun onPause() {
+        ziva = null
         videt = false; cislo++; ceka = false; relace++
+        if (lineMenu.isInitialized()) menu.zavri(hned = true)
         dotaz?.zrus(); dotazDne?.zrus(); dotazDne = null
         hodiny.removeCallbacksAndMessages(null)
         zavri()
         super.onPause()
+    }
+
+    // ---- nastavení přes obraz: vrstva v téhle obrazovce, přehrávač pod ní běží dál ----
+
+    private val lineMenu = lazy { BocniMenu(this, BocniMenu.Vrstva { koren }, ::poMenu) }
+    internal val menu by lineMenu
+    /** Klávesy, jejichž stisk si vzalo menu. Jejich puštění televize nedostane, ani když se menu mezitím zavřelo. */
+    private val pohlceno = HashSet<Int>()
+
+    /** Vysune nastavení zprava. Volá to ☰, šipka vlevo v seznamu stanic a lístek Nastavení na panelu přes obraz. */
+    internal fun otevriMenu(): Boolean {
+        if (!videt) return false
+        dotazDne?.zrus(); dotazDne = null; hodiny.removeCallbacks(nacteniDne)
+        den = null; seznamOtevreny = false; panelDo = 0
+        kresli()
+        return menu.ukaz()
+    }
+
+    /** Co se v menu změnilo, platí od příštího naladění. To, co hraje, se nepřerušuje. */
+    private fun poMenu() {
+        val v = Volby(this)
+        ochrana = v.tvChranene
+        val chci = if (v.tvPrima) Tv.NA_POROVNANI else emptyList()
+        if (chci != navic) {
+            navic = chci
+            prima = if (navic.isEmpty()) null else Tv.primaAplikace(this)
+            stanice = Tv.nabidka(program.values.toList(), naladena, navic)
+        }
+        if (videt) kresli()
+    }
+
+    /**
+     * Dokud je menu vysunuté, patří ovladač jemu: šipka nesmí přepnout stanici ani OK zastavit záznam. Dál jde jen
+     * hlasitost. Když ☰ hlídá i služba usnadnění, sem ho v Televizi pustí ([Domu]), otevře se tedy jednou.
+     */
+    override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+        val prvni = e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0
+        val svitilo = lineMenu.isInitialized() && menu.videt
+        var vzal = svitilo && menu.klavesa(e)
+        if (!vzal && svitilo) vzal = e.keyCode !in HLASITOST
+        if (!vzal && prvni && Volby(this).let { it.menu != Volby.MENU_NIKDE && it.menuKod == e.keyCode }) vzal = otevriMenu()
+        if (prvni && vzal) pohlceno += e.keyCode
+        else if (e.keyCode in pohlceno) { vzal = true; if (e.action == KeyEvent.ACTION_UP) pohlceno -= e.keyCode }
+        return vzal || super.dispatchKeyEvent(e)
     }
 
     override fun onKeyDown(k: Int, e: KeyEvent): Boolean {
@@ -313,6 +364,8 @@ class TvObrazovka : Activity() {
                 else -> return super.onKeyDown(k, e)
             }
             seznamOtevreny -> when {
+                // Cesta k nastavení i pro ovladač, jehož ☰ si projektor nechal pro sebe.
+                strana < 0 -> { otevriMenu(); pohlceno += k }
                 strana > 0 -> stanice.firstOrNull { it.id == vybrana }?.takeIf { s -> Tv.VSECHNY.any { it.id == s.id } }?.let { otevriDen(it, Zaznamy.poledne(0, Zaznamy.ted())) } ?: Unit
                 krok != 0 -> { vybrana = Tv.vedle(stanice, vybrana, krok).id; kresli() }
                 // OK na stanici, která už hraje, seznam jen schová. Vysílání se kvůli tomu nepřerušuje.

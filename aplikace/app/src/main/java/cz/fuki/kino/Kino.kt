@@ -89,7 +89,7 @@ object Kino {
     fun naPlochu(c: Context): List<Uri> = vsechna(c).let { kusy -> hrajici(c, kusy).let { h -> kusy.map { it.video }.filter { it in h } } }
 
     /**
-     * Jedno video v přehledu Nastavení → Pozadí → Videa. [klic] se ukládá do [Volby.videaVypnuta], [Volby.videaSmazana]
+     * Jedno video v přehledu Nastavení → Pozadí a videa → Videa. [klic] se ukládá do [Volby.videaVypnuta], [Volby.videaSmazana]
      * a [Volby.videaPoradi]. [stav] říká člověku, jestli a kdy hraje.
      */
     data class Polozka(val klic: String, val jmeno: String, val video: Uri, val zGitHubu: Boolean, val stav: String, val hraje: Boolean) {

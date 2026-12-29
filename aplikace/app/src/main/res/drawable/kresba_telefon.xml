@@ -1,0 +1,14 @@
+<!-- Kresba k sekci nastavení, vlastní. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="480dp" android:height="220dp" android:viewportWidth="480" android:viewportHeight="220">
+    <path android:pathData="M132 10h76a20 20 0 0 1 20 20v160a20 20 0 0 1-20 20h-76a20 20 0 0 1-20-20v-160a20 20 0 0 1 20-20z" android:fillColor="#331F2630" />
+    <path android:pathData="M132 10h76a20 20 0 0 1 20 20v160a20 20 0 0 1-20 20h-76a20 20 0 0 1-20-20v-160a20 20 0 0 1 20-20z" android:strokeColor="#FFF4F6F8" android:strokeWidth="4" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M156 194h28" android:strokeColor="#66C3CBD5" android:strokeWidth="4" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M170 62v66M146 106l24 24 24-24M142 154h56" android:strokeColor="#FFFFB057" android:strokeWidth="5" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M282 46h32a6 6 0 0 1 6 6v32a6 6 0 0 1-6 6h-32a6 6 0 0 1-6-6v-32a6 6 0 0 1 6-6z" android:strokeColor="#FFF4F6F8" android:strokeWidth="4" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M292 60h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-12a2 2 0 0 1-2-2v-12a2 2 0 0 1 2-2z" android:fillColor="#FFF4F6F8" />
+    <path android:pathData="M354 46h32a6 6 0 0 1 6 6v32a6 6 0 0 1-6 6h-32a6 6 0 0 1-6-6v-32a6 6 0 0 1 6-6z" android:strokeColor="#FFF4F6F8" android:strokeWidth="4" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M364 60h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-12a2 2 0 0 1-2-2v-12a2 2 0 0 1 2-2z" android:fillColor="#FFF4F6F8" />
+    <path android:pathData="M282 118h32a6 6 0 0 1 6 6v32a6 6 0 0 1-6 6h-32a6 6 0 0 1-6-6v-32a6 6 0 0 1 6-6z" android:strokeColor="#FFF4F6F8" android:strokeWidth="4" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M292 132h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-12a2 2 0 0 1-2-2v-12a2 2 0 0 1 2-2z" android:fillColor="#FFF4F6F8" />
+    <path android:pathData="M348 118h14M382 118h10M348 140h20M384 140v0.1M348 162h10M376 162h16" android:strokeColor="#FFFFB057" android:strokeWidth="8" android:strokeLineCap="round" android:strokeLineJoin="round" />
+</vector>

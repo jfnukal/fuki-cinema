@@ -1,0 +1,12 @@
+<!-- Kresba k sekci nastavení, vlastní. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="480dp" android:height="220dp" android:viewportWidth="480" android:viewportHeight="220">
+    <path android:pathData="M232 8h16a42 42 0 0 1 42 42v120a42 42 0 0 1-42 42h-16a42 42 0 0 1-42-42v-120a42 42 0 0 1 42-42z" android:fillColor="#331F2630" />
+    <path android:pathData="M232 8h16a42 42 0 0 1 42 42v120a42 42 0 0 1-42 42h-16a42 42 0 0 1-42-42v-120a42 42 0 0 1 42-42z" android:strokeColor="#FFF4F6F8" android:strokeWidth="4" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M210 64a30 30 0 1 0 60 0 30 30 0 1 0-60 0z" android:strokeColor="#FFFFB057" android:strokeWidth="5" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M231 64a9 9 0 1 0 18 0 9 9 0 1 0-18 0z" android:fillColor="#FFFFB057" />
+    <path android:pathData="M224 122h32M224 134h32M224 146h32" android:strokeColor="#FFFFB057" android:strokeWidth="4" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M211 180a7 7 0 1 0 14 0 7 7 0 1 0-14 0z" android:strokeColor="#FFF4F6F8" android:strokeWidth="3" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M255 180a7 7 0 1 0 14 0 7 7 0 1 0-14 0z" android:strokeColor="#FFF4F6F8" android:strokeWidth="3" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M150 48Q128 64 150 82M330 48Q352 64 330 82" android:strokeColor="#66C3CBD5" android:strokeWidth="4" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M122 32Q88 64 122 98M358 32Q392 64 358 98" android:strokeColor="#66C3CBD5" android:strokeWidth="3" android:strokeLineCap="round" android:strokeLineJoin="round" />
+</vector>

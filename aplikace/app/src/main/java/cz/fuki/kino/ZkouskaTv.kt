@@ -45,7 +45,7 @@ import kotlin.math.roundToInt
  * Hraje vždycky jen jeden přehrávač a běží nejvýš jeden dotaz na ČT. Při přepnutí platí jen poslední volba.
  */
 @OptIn(UnstableApi::class)
-class ZkouskaTv : Activity() {
+class ZkouskaTv : Platno() {
     internal class Rezim(val id: Int, val sirka: Int, val vyska: Int, val hz: Float)
     internal class Pokus(val stanice: Tv.Stanice, val chranene: Boolean) { val jmeno = stanice.jmeno + if (chranene) " chráněně" else "" }
 

@@ -84,7 +84,7 @@ object Novinky {
             addView(v.text(64, tucne = true, co = "Co je nového"), pod(6))
             for ((i, r) in radky.take(NA_KARTE).withIndex()) addView(v.text(30, co = "•  $r").apply { setLineSpacing(0f, 1.25f) }, pod(if (i == 0) 30 else 16))
             if (radky.size > NA_KARTE) addView(v.text(30, Vzhled.TLUMENA, co = "a další"), pod(16))
-            addView(v.text(24, Vzhled.TLUMENA, co = "Zavřeš jakýmkoli tlačítkem. Najdeš to i v Nastavení → Aktualizace a telefon → Novinky."), pod(36))
+            addView(v.text(24, Vzhled.TLUMENA, co = "Zavřeš jakýmkoli tlačítkem. Najdeš to i v Nastavení → Telefon a aktualizace → Novinky."), pod(36))
         }, FrameLayout.LayoutParams(v.px(1180), WRAP_CONTENT, Gravity.CENTER))
     }
 }

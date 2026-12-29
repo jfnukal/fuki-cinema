@@ -14,7 +14,7 @@ import java.util.Locale
 
 /**
  * Krátký deník: co se s Kinem dělo kolem zapnutí projektoru. K projektoru se nedá připojit počítač, tak si to Kino píše
- * samo a ukáže to v Nastavení → Projektor → Hlavní plocha → Co projektor hlásí. Zůstává jen v projektoru.
+ * samo a ukáže to v Nastavení → Projektor a síť → Dostupné plochy. Zůstává jen v projektoru.
  *
  * Píšou se jen jména obrazovek, aplikací a druhy chyb. Texty chyb ne, bývají v nich adresy s klíči.
  */

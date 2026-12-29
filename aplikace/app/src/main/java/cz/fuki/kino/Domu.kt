@@ -22,20 +22,29 @@ import android.widget.TextView
 /**
  * Tlačítko Domů otevře plochu Kino místo Projectivy. Když Kino není hlavní plochou Androidu ([HlavniPlocha]), jiný
  * způsob bez rootu není, stejně to dělá i Projectivy. Obsah obrazovky číst nesmí (res/xml/domu.xml) a kromě Domů všechny
- * klávesy pouští dál. Jediná výjimka: dokud svítí [Panel], patří mu šipky, OK a Zpět.
+ * klávesy pouští dál. Výjimky: ☰ vysune nastavení přes obraz ([BocniMenu], jde vypnout), a dokud svítí ono nebo [Panel],
+ * patří mu šipky, OK a Zpět.
  */
 class Domu : AccessibilityService() {
     private val tlacitko = Tlacitko()
     private val podrzeno = Runnable { proved(tlacitko.cas(SystemClock.uptimeMillis())) }
-    internal val panel by lazy { Panel(this) }
+    internal val panel by lazy { Panel(this, typOkna).also { it.naNastaveni = ::nastaveniPresObraz } }
+    /** Nastavení přes hru, Plex a cokoli cizího. V Televizi má vlastní menu ona. */
+    private val lineMenu = lazy { BocniMenu(this, BocniMenu.Okno(this, typOkna)) }
+    internal val menu by lineMenu
     /** Teplota v rohu. Nastavení po změně zavolá [Stitek.nastav]. */
     internal val stitek by lazy { Stitek(this) }
 
-    override fun onKeyEvent(e: KeyEvent): Boolean {
+    public override fun onKeyEvent(e: KeyEvent): Boolean {
+        if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) Klavesy.posluchac?.invoke(e.keyCode)
+        if (klavesaMenu(e)) return true
         // Panel svítí přes hru: šipky, OK a Zpět patří jemu, vstup HDMI pod ním o nich neví. Ostatní (hlasitost) jde dál.
         if (panel.videt && panel.klavesa(e.keyCode, e.action, e.repeatCount)) return true
         val v = Volby(this)
-        if (e.keyCode != KeyEvent.KEYCODE_HOME || !v.domu) return false
+        if (e.keyCode != KeyEvent.KEYCODE_HOME) return false
+        // Kdo jde domů, menu přes obraz už nechce, ať Domů patří komukoli.
+        if (e.action == KeyEvent.ACTION_DOWN) BocniMenu.zavriOtevrene()
+        if (!v.domu) return false
         // Bez panelu se nečeká na puštění tlačítka: Domů zabere hned, jako vždycky.
         if (!v.panel) { if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) proved(Tlacitko.Co.KRATKE); return true }
         val ted = SystemClock.uptimeMillis()
@@ -43,6 +52,29 @@ class Domu : AccessibilityService() {
         // Zrušený stisk (systém si ho vzal zpátky) není stisk: neudělá krátkou ani dlouhou akci.
         if (e.action == KeyEvent.ACTION_UP) { ui.removeCallbacks(podrzeno); if (e.isCanceled) tlacitko.zrus() else proved(tlacitko.pusteno(ted)) }
         return true
+    }
+
+    /** Klávesy, jejichž stisk si vzalo menu. Jejich puštění už nesmí dostat nikdo jiný, ani když se menu mezitím zavřelo. */
+    private val pohlceno = HashSet<Int>()
+
+    private fun klavesaMenu(e: KeyEvent): Boolean {
+        val v = Volby(this)
+        val prvni = e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0
+        val jeMenu = e.keyCode == v.menuKod && v.menu != Volby.MENU_NIKDE
+        var vzal = lineMenu.isInitialized() && menu.klavesa(e)
+        // Panel s lístky schová až menu, které se opravdu otevřelo ([BocniMenu.ukaz]). Když ☰ patří hře, panel zůstane.
+        // Je-li vepředu obrazovka Kina, dostane klávesu ona: Televize má menu vlastní a jinde by se otevřelo dvakrát.
+        if (!vzal && prvni && jeMenu && v.menu == Volby.MENU_VSUDE && Vpredu.obrazovka == null) vzal = menu.ukaz()
+        if (prvni && vzal) pohlceno += e.keyCode
+        else if (e.keyCode in pohlceno) { vzal = true; if (e.action == KeyEvent.ACTION_UP) pohlceno -= e.keyCode }
+        return vzal
+    }
+
+    /** Lístek Nastavení na panelu s lístky: vede sem i bez tlačítka ☰. V ostatních obrazovkách Kina je velké nastavení po ruce. */
+    private fun nastaveniPresObraz(): Boolean = when (Vpredu.obrazovka) {
+        null -> menu.ukaz()
+        TvObrazovka::class.java -> TvObrazovka.ziva?.get()?.otevriMenu() ?: false
+        else -> false
     }
 
     private fun proved(co: Tlacitko.Co) {
@@ -96,7 +128,7 @@ class Domu : AccessibilityService() {
 
     private val spanek = PoZapnuti.Spanek()
     override fun onServiceConnected() { super.onServiceConnected(); spanek.prihlas(this); ziva = this; titulky(); stitek.nastav() }
-    override fun onDestroy() { ziva = null; stitek.konec(); ui.removeCallbacks(podrzeno); panel.schovej(hned = true); prijem?.zavri(); prijem = null; ukazTitulek(null); spanek.odhlas(this); super.onDestroy() }
+    override fun onDestroy() { ziva = null; stitek.konec(); ui.removeCallbacks(podrzeno); panel.schovej(hned = true); if (lineMenu.isInitialized()) menu.zavri(hned = true); prijem?.zavri(); prijem = null; ukazTitulek(null); spanek.odhlas(this); super.onDestroy() }
 
     // ---- titulky ke hrám z telefonu: jen služba usnadnění smí bez rootu kreslit přes obraz z HDMI ----
 
@@ -148,6 +180,8 @@ class Domu : AccessibilityService() {
     companion object {
         /** Běžící služba. Null = v Usnadnění není zapnutá, nebo ji Android zrovna nedrží. */
         @Volatile internal var ziva: Domu? = null
+        /** Okno přes cizí obraz. V emulátoru službu zapnout nejde, zkoušky si proto dosadí obyčejné. */
+        @Volatile internal var typOkna = WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
 
         private const val DOMOV_PROJECTIVY = "com.spocky.projengmenu.ui.home.MainActivity"
 

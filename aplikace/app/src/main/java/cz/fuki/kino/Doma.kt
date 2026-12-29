@@ -134,7 +134,7 @@ object Doma {
  * Obrazovka Doma: tři sloupce, jen ke čtení. Obnovuje se sama, dokud je vidět. Co se do sloupce nevejde, tím se listuje
  * šipkami nahoru a dolů, mezi sloupci doleva a doprava.
  */
-class DomaObrazovka : Activity() {
+class DomaObrazovka : Platno() {
     private val hodiny = Handler(Looper.getMainLooper())
     internal lateinit var sloupce: List<TextView>
         private set

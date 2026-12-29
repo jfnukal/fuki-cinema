@@ -99,7 +99,7 @@ internal object Merak {
  * Graf jednoho spuštění projektoru a tabulka vedle něj. Šipky vlevo a vpravo přejdou na starší a novější, OK změní název.
  * Tabulka je zároveň legenda: barva u jména je barva čáry.
  */
-class GrafObrazovka : Activity() {
+class GrafObrazovka : Platno() {
     private val hodiny = Handler(Looper.getMainLooper())
     private lateinit var v: Vzhled
     private lateinit var nadpis: TextView
@@ -197,7 +197,7 @@ class GrafObrazovka : Activity() {
         telo.visibility = if (b == null) View.INVISIBLE else View.VISIBLE
         if (b == null) {
             nadpis.text = "Záznam teplot"
-            kdy.text = if (Volby(this).mereni) "Zatím nic. První měření přibude do minuty, když projektor teploty hlásí." else "Zapisování je vypnuté. Zapneš ho v Nastavení → Projektor → Záznam teplot."
+            kdy.text = if (Volby(this).mereni) "Zatím nic. První měření přibude do minuty, když projektor teploty hlásí." else "Zapisování je vypnuté. Zapneš ho v Nastavení → Teploty."
             napoveda.text = ""
             return
         }
@@ -229,7 +229,8 @@ class GrafObrazovka : Activity() {
     companion object {
         /** Číslo spuštění, které se má ukázat. Chybí = nejnovější. */
         const val CISLO = "cislo"
-        fun otevri(a: Activity, cislo: Int = 0) = a.startActivity(Intent(a, GrafObrazovka::class.java).putExtra(CISLO, cislo))
+        fun zamer(c: Context, cislo: Int = 0): Intent = Intent(c, GrafObrazovka::class.java).putExtra(CISLO, cislo)
+        fun otevri(a: Activity, cislo: Int = 0) = a.startActivity(zamer(a, cislo))
     }
 }
 

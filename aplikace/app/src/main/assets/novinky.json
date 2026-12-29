@@ -1,4 +1,11 @@
 [
+ {"cislo": 21, "kdy": "29. 12. 2026", "co": [
+    "Nastavení má nový vzhled: vlevo osm oblastí, vpravo hned vidíš, co v nich je.",
+    "Při televizi zmáčkni ☰ a nastavení se vysune z boku. Obraz i zvuk běží dál. Mělo by jít i přes hru a Plex.",
+    "Kdyby ☰ nezabralo: Nastavení → Start a ovladač → Zkouška tlačítek ukáže, co ovladač posílá.",
+    "Šipky už nic nezmění omylem. Řádek otevřeš OK, vybereš hodnotu a potvrdíš ji zase OK.",
+    "Teploty mají vlastní oblast: oba lasery, údaje v rohu, historie s grafy i tabulka do telefonu."
+  ]},
  {"cislo": 20, "kdy": "29. 12. 2026", "co": [
     "Sloupec „zahřátý“ počítá jen svícení v kuse. Po pauze začíná půlhodina znovu.",
     "V seznamu zapnutí je teplejší z obou laserů, a když se projektor zahřál, tak zahřátá hodnota.",
@@ -6,7 +13,7 @@
     "Hledání nové verze se po připojení Wi-Fi zopakuje, i když první pokus vypršel."
   ]},
  {"cislo": 19, "kdy": "29. 12. 2026", "co": [
-    "Nastavení → Projektor → Záznam teplot: Kino si každou minutu zapíše, jak je projektor teplý.",
+    "Nastavení → Teploty → Historie a grafy: Kino si každou minutu zapíše, jak je projektor teplý.",
     "Každé zapnutí má svůj graf, nejmíň, průměr, nejvíc a jak dlouho projektor svítil.",
     "Zapnutí si pojmenuješ (bez destičky, s destičkou, s ventilátorem) a pak je porovnáš.",
     "Tabulku do Excelu nebo pro Clauda si stáhneš telefonem přes QR kód."
@@ -19,12 +26,12 @@
     "Hlavní plocha → Co projektor hlásí má nově deník: co se po zapnutí dělo a proč."
   ]},
  {"cislo": 17, "kdy": "28. 12. 2026", "co": [
-    "Nastavení → Projektor → Hlavní plocha: projektor může po zapnutí naběhnout rovnou do Kina.",
+    "Nastavení → Start a ovladač → Hlavní plocha: projektor může po zapnutí naběhnout rovnou do Kina.",
     "Na HDMI se dá přepínat i bez Projectivy, tamtéž jde cestu vybrat a hned vyzkoušet.",
     "Nastavení projektoru, Wi-Fi i servisní menu otevřeš přímo z Kina."
   ]},
   {"cislo": 16, "kdy": "28. 12. 2026", "co": [
-    "Nastavení → Projektor → Ladění: teplota laseru v rohu přes hru, film i televizi. Roh si vybereš.",
+    "Nastavení → Teploty → Údaje v rohu: teplota laseru v rohu přes hru, film i televizi. Roh si vybereš.",
     "Vedle teploty umí ukázat i rozlišení obrazu a jas laseru, obojí se zapíná zvlášť.",
     "Obrazovka teplot ukazuje navíc jas laseru."
   ]},
@@ -33,7 +40,7 @@
     "Čidlo, které chvilku neodpovídá, zůstane na svém místě a napíše „neměří“."
   ]},
   {"cislo": 14, "kdy": "28. 12. 2026", "co": [
-    "Nastavení → Projektor → Teploty projektoru: nová obrazovka s projektorem a teplotami.",
+    "Nastavení → Teploty → Všechna čidla: nová obrazovka s projektorem a teplotami.",
     "Ukazuje oba lasery, barevné kolo, vzduch uvnitř, procesor a stupeň ventilátoru. Barva čísla roste s teplem.",
     "Jsou to stejná čísla jako v čínském servisním menu, do něj už kvůli teplotám chodit nemusíš.",
     "Průzkum přes QR kód už není potřeba, z nastavení proto zmizel."
@@ -42,7 +49,7 @@
     "Jednorázový průzkum přes QR kód našel, odkud servisní menu bere teploty laseru."
   ]},
   {"cislo": 12, "kdy": "28. 12. 2026", "co": [
-    "Nastavení → Projektor → Teploty projektoru: nová stránka, napřed jen s teplotou procesoru."
+    "Nastavení → Teploty → Všechna čidla: nová stránka, napřed jen s teplotou procesoru."
   ]},
   {"cislo": 11, "kdy": "22. 12. 2026", "co": [
     "Televize umí ČT ze záznamu: v seznamu stanic dej šipku doprava a uvidíš, co na stanici už běželo.",
@@ -53,7 +60,7 @@
   {"cislo": 10, "kdy": "22. 12. 2026", "co": [
     "Lístek Doma má svoji ikonu, a nezmizí ani po přejmenování lístku.",
     "Seznam aplikací si uspořádáš: které jsou první, v jakém pořadí a které vidět nechceš.",
-    "Podrž OK na aplikaci nebo rovnou na lístku Aplikace. Je to i v Nastavení → Plocha → Seznam aplikací."
+    "Podrž OK na aplikaci nebo na lístku Aplikace. Je to i v Nastavení → Plocha a aplikace → Seznam aplikací."
   ]},
   {"cislo": 9, "kdy": "21. 12. 2026", "co": [
     "Panel přes hru má lístky s obrázky: šipkami vybereš a OK přepne jinam, bez cesty přes plochu.",
@@ -63,7 +70,7 @@
     "Druhé Domů vrátí zpět: z plochy Kino tě Domů vrátí do hry, na televizi nebo do aplikace.",
     "Panel přes hru: podrž Domů a přes obraz se ukážou hodiny, vzkazy, nákup a nové verze. Hra běží dál.",
     "Panel zavřeš tlačítkem Zpět, jinak po půl minutě zhasne sám.",
-    "Obojí jde vypnout v Nastavení → Projektor. Je tam i řádek Zkusit panel."
+    "Obojí jde vypnout v Nastavení → Start a ovladač. Je tam i řádek Zkusit panel."
   ]},
   {"cislo": 7, "kdy": "21. 12. 2026", "co": [
     "Kino ví o aplikaci titulků ke hrám (TitulkyCZ), když je v projektoru nainstalovaná.",
@@ -76,14 +83,14 @@
     "Příjem titulků z telefonu je spolehlivější: stará věta se nevrátí a titulek nezůstane viset."
   ]},
   {"cislo": 5, "kdy": "20. 12. 2026", "co": [
-    "Zkouška: český překlad her z telefonu přes obraz z Xboxu. Zapíná se v Nastavení → Projektor.",
+    "Zkouška: český překlad her z telefonu přes obraz z Xboxu. Zapíná se v Nastavení → HDMI a hry.",
     "V telefonu pusť PlayCaption, vyber režim telefon čte a televize ukazuje a jako televizi zvol Fuki Kino.",
     "Řádek Zkusit titulek ukáže na půl minuty zkušební text, ať je vidět, jestli se kreslí přes hru."
   ]},
   {"cislo": 4, "kdy": "20. 12. 2026", "co": [
     "U hodin se rozsvítí malá značka, když vyjde nová verze, přibude vzkaz nebo něco v nákupu.",
     "Značka vzkazu a nákupu zhasne, jakmile otevřeš lístek Doma. Značka verze po instalaci.",
-    "V Nastavení → Aktualizace a telefon je vidět, kolik paměti Kino bere."
+    "V Nastavení → Projektor a síť je vidět, kolik paměti Kino bere."
   ]},
   {"cislo": 3, "kdy": "20. 12. 2026", "co": [
     "Nastavení je po oblastech: Plocha, Televize, Filmy z Plexu, Projektor, Aktualizace a telefon.",
