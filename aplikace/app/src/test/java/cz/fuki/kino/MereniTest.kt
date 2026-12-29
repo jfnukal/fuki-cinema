@@ -78,6 +78,23 @@ class MereniTest {
         assertEquals(77.0, x.ustalene!!, 0.0001); assertTrue("${x.prumer}", x.prumer < 70); assertEquals("laser", beh(1).hlavni()!!.first)
     }
 
+    /** Kontrola Codexu k #68: 25 minut svícení s pauzou nejsou zahřátý projektor, i když od zapnutí uteklo 34 minut. */
+    @Test fun pauzaNeniZahrivani() {
+        for (m in (0L..20) + (29L..34)) zapis(m, 60.0)
+        assertEquals(25 * MIN, beh(1).provoz); assertNull(beh(1).cisla("projektor2")!!.ustalene)
+        // Po pauze se zahřívá znovu: chladnější minuty těsně po ní průměr nezkazí.
+        for (m in 0L..95) if (m !in 41L..48) zapis(m, if (m <= 40) 77.0 else if (m < 60) 65.0 else if (m < 79) 70.0 else 78.0, beh = "b")
+        val x = beh(2).cisla("projektor2")!!; assertEquals((11 * 77.0 + 17 * 78.0) / 28, x.ustalene!!, 0.0001)
+    }
+
+    /** Kontrola Codexu k #68: jedna špička nesmí do přehledu dostat průměr chladnějšího laseru. */
+    @Test fun prehledBereTeplejsiLaserVKazdemVzorku() {
+        for (m in 0L..26) Mereni.zapis(s, T0 + m * MIN, m * MIN, "a", "", listOf(Mereni.Hodnota("projektor2", "Laser 1", if (m == 0L) 81.0 else 60.0), Mereni.Hodnota("projektor3", "Laser 2", 79.0)))
+        val (jmeno, x) = beh(1).hlavni()!!
+        assertEquals("laser", jmeno); assertEquals((81 + 26 * 79.0) / 27, x.prumer, 0.0001); assertEquals(81.0, x.nejvic, 0.0); assertEquals(79.0, x.nejmin, 0.0)
+        Mereni.zapis(s, T0, 1, "b", "", listOf(Mereni.Hodnota("thermal_zone0", "Procesor", 61.0))); assertEquals("nejteplejší čidlo", beh(2).hlavni()!!.first)
+    }
+
     @Test fun beztTeplotySeNezapisuje() {
         assertNull(Mereni.zapis(s, T0, 1, "b", "", listOf(Mereni.Hodnota(Mereni.VENTILATOR, "Ventilátor", 5.0)))); assertEquals(emptyList<Int>(), Mereni.seznam(s))
         zapis(5, 40.0); assertEquals("dvakrát ve stejnou chvíli", 1, zapis(5, 41.0)); assertEquals(1, beh(1).vzorky.size)

@@ -22,7 +22,7 @@ internal object Mereni {
     const val MEZERA_MS = 150_000L
     /** Po takhle dlouhé pauze začíná nové měření. Projektor mezitím vychladl. */
     const val NOVE_MS = 10 * 60_000L
-    /** Po téhle době bývá projektor zahřátý. Průměr z celého měření sráží náběh, proto je k němu i tenhle. */
+    /** Po téhle době svícení bez pauzy bývá projektor zahřátý. Průměr z celého měření sráží náběh, proto je k němu i tenhle. */
     const val ZAHRATI_MS = 30 * 60_000L
     /** Kolik spuštění se drží. Víc už jen zabírá místo, první se mažou ta bez názvu. */
     const val NEJVYS = 200
@@ -42,7 +42,7 @@ internal object Mereni {
     class Hodnota(val klic: String, val jmeno: String, val kolik: Double)
     /** [od] = kolik ms od prvního měření. Počítá se z doby běhu Androidu: hodiny projektor po zapnutí teprve srovnává. */
     class Vzorek(val kdy: Long, val od: Long, val hodnoty: Map<String, Double>)
-    /** [ustalene] = průměr od půlhodiny dál. Null = tak dlouho projektor nesvítil. */
+    /** [ustalene] = průměr ze zahřátého projektoru, viz [ZAHRATI_MS]. Null = tak dlouho v kuse nesvítil. */
     class Cisla(val nejmin: Double, val prumer: Double, val nejvic: Double, val ustalene: Double?)
 
     class Beh(val cislo: Int, val nazev: String, val znacka: String, private val jmena: Map<String, String>, val vzorky: List<Vzorek>, internal val posledniOdStartu: Long) {
@@ -55,14 +55,27 @@ internal object Mereni {
         val provoz: Long get() = vzorky.zipWithNext { a, b -> b.od - a.od }.filter { it <= MEZERA_MS }.sum()
         val cidla: List<Pair<String, String>> get() = jmena.toList().sortedBy { (k, _) -> PORADI.indexOf(k).let { if (k == VENTILATOR || k == JAS) 1_000 else if (it < 0) 100 else it } }
         val teploty get() = cidla.filter { it.first != VENTILATOR && it.first != JAS }
-        fun cisla(klic: String): Cisla? {
-            val v = vzorky.mapNotNull { s -> s.hodnoty[klic]?.let { s.od to it } }
+        /** Jak dlouho projektor před každým vzorkem svítil v kuse. Po pauze se počítá znovu od nuly, protože mezitím chladl. */
+        private val vKuse: List<Long> by lazy {
+            var od = 0L
+            vzorky.mapIndexed { i, s -> if (i > 0 && s.od - vzorky[i - 1].od > MEZERA_MS) od = s.od; s.od - od }
+        }
+        private fun spocti(hodnota: (Vzorek) -> Double?): Cisla? {
+            val v = vzorky.mapIndexedNotNull { i, s -> hodnota(s)?.let { vKuse[i] to it } }
             if (v.isEmpty()) return null
             val teple = v.filter { it.first >= ZAHRATI_MS }.map { it.second }
             return Cisla(v.minOf { it.second }, v.map { it.second }.average(), v.maxOf { it.second }, teple.takeIf { it.size >= 5 }?.average())
         }
-        /** Teplejší z laserů, u jiného zařízení nejteplejší čidlo. Na jeden řádek do seznamu. */
-        fun hlavni(): Pair<String, Cisla>? = (teploty.filter { it.second.startsWith("Laser") }.ifEmpty { teploty }).mapNotNull { (k, j) -> cisla(k)?.let { (if (j.startsWith("Laser")) "laser" else j.lowercase()) to it } }.maxByOrNull { it.second.nejvic }
+        fun cisla(klic: String): Cisla? = spocti { it.hodnoty[klic] }
+        /**
+         * Na jeden řádek do seznamu: teplejší z laserů, u jiného zařízení nejteplejší čidlo. Vybírá se v každém vzorku
+         * zvlášť, stejně jako na štítku v rohu. Podle jediné špičky by se ukázal průměr toho chladnějšího.
+         */
+        fun hlavni(): Pair<String, Cisla>? {
+            val lasery = teploty.filter { it.second.startsWith("Laser") }
+            val klice = lasery.ifEmpty { teploty }.map { it.first }
+            return spocti { s -> klice.mapNotNull { s.hodnoty[it] }.maxOrNull() }?.let { (if (lasery.isEmpty()) "nejteplejší čidlo" else "laser") to it }
+        }
     }
 
     fun rozbor(cislo: Int, text: String): Beh? {

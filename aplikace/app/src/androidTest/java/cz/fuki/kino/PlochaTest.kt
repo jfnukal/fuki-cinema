@@ -503,6 +503,20 @@ class PlochaTest {
      * nebo až po něm (kontrola Codexu k #67), a i když síť ohlásí připojení dřív, než přes ni něco projde.
      */
     @Test fun hledaniVerzeSePoPripojeniZopakuje() {
+        // Kontrola Codexu k #67 podruhé: dotaz odeslaný ještě bez sítě může skončit i vypršením času nebo chybou spojení.
+        for (chyba in listOf(java.net.SocketTimeoutException("timeout"), java.net.ConnectException("failed to connect to api.github.com"), java.net.UnknownHostException("Unable to resolve host"))) {
+            val dotazu = java.util.concurrent.atomic.AtomicInteger(); val pust = java.util.concurrent.CountDownLatch(1)
+            Aktualizace.zdroj = { if (dotazu.incrementAndGet() == 1) { pust.await(30, TimeUnit.SECONDS); throw java.io.IOException("obal", chyba) }; null }
+            val o = spust(Obrazovka::class.java)
+            cekej("první dotaz") { dotazu.get() == 1 }
+            na { o.internet.zmena(false); o.internet.zmena(true) }
+            SystemClock.sleep(2_600); assertEquals("dotaz ještě běží", 1, dotazu.get()); pust.countDown()
+            cekej("${chyba.javaClass.simpleName}: zeptalo se znovu") { dotazu.get() == 2 }
+            cekej("a chyba nezůstala") { na { texty(o.window.decorView) }.none { "Nepovedlo se" in it || "Hledám novou" in it } }
+            // Povedlo se, dál už se neptá.
+            SystemClock.sleep(5_500); assertEquals(2, dotazu.get()); na { o.finish() }
+        }
+
         val dotazu = java.util.concurrent.atomic.AtomicInteger(); val sit = java.util.concurrent.atomic.AtomicBoolean(); val pust = java.util.concurrent.CountDownLatch(1)
         Aktualizace.zdroj = {
             dotazu.incrementAndGet(); val mam = sit.get()
@@ -514,9 +528,8 @@ class PlochaTest {
         fun hlaska() = na { texty(o.window.decorView) }.any { "projektor teď není na internetu" in it }
         cekej("první dotaz") { dotazu.get() == 1 }
         na { o.internet.zmena(false); o.internet.zmena(true) }; sit.set(true)
-        SystemClock.sleep(2_600); assertEquals("dotaz ještě běží, druhý se zahodil", 1, dotazu.get())
+        SystemClock.sleep(2_600); assertEquals("dotaz ještě běží, druhý čeká", 1, dotazu.get())
         pust.countDown()
-        cekej("chyba je vidět") { hlaska() }
         cekej("zeptalo se znovu") { dotazu.get() == 2 }; cekej("a chyba zmizela") { !hlaska() }
 
         // Dotaz skončil dřív, než se projektor připojil.
@@ -1192,6 +1205,8 @@ class PlochaTest {
             klavesa(VPRAVO); cekej("další v pořadí: ${napsano(g)}") { nadpis() == "Bez názvu" }; assertTrue(napsano(g).toString(), napsano(g).any { "svítil 1 h 6 min" in it || "svítil 1 h 5 min" in it }); snimek("52-graf-pauza")
             klavesa(OK); cekej("OK dá název: ${nadpis()}") { Mereni.nacti(s, 2)!!.nazev == "bez destičky" && nadpis() == "Bez destičky" }
             klavesa(VPRAVO); cekej("nejnovější ještě běží: ${napsano(g)}") { nadpis() == "S destičkou" && napsano(g).any { "ještě měřím" in it } }; snimek("53-graf-bezi")
+            // Kontrola Codexu k #68: vypnuté zapisování už nic neměří.
+            Volby(c).mereni = false; cekej("zapisování je vypnuté: ${napsano(g)}") { napsano(g).none { "ještě měřím" in it } }; Volby(c).mereni = true
             klavesa(VPRAVO); assertEquals("dál už nic", "S destičkou", nadpis())
             klavesa(VLEVO); klavesa(VLEVO); cekej("zpátky na nejstarší") { "starší" !in napsano(g).last() }
             klavesa(ZPET); cekej("zavřený") { g.isFinishing || g.isDestroyed }

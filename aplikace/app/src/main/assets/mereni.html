@@ -30,15 +30,20 @@ async function zeptej(d){
   if(r.chyba)throw Error(r.chyba);return r}
 async function prace(co,tlacitko){if(tlacitko)tlacitko.disabled=true;try{await co()}catch(e){rekni(e.message)}if(tlacitko)tlacitko.disabled=false}
 function uloz(jmeno,text){const u=URL.createObjectURL(new Blob([text],{type:'text/csv;charset=utf-8'})),a=document.createElement('a');a.href=u;a.download=jmeno;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000)}
-const stahni=(cislo,t)=>prace(async()=>{rekni('Čtu z projektoru…');const o=await zeptej({co:'mereniCsv',cislo});uloz(o.jmeno,o.csv);rekni('Uloženo v telefonu mezi staženými: '+o.jmeno+'. Kdyby se nic nestáhlo, použij Zkopírovat jako text.')},t);
+// Přejmenování a tabulka jdou po sobě. Kdo přepíše název a rovnou ťukne na CSV, má ho v tabulce nový, i když ho telefon ještě neodeslal.
+let radky=[],fronta=Promise.resolve();
+function ulozNazvy(ktere){const p=fronta.then(async()=>{let n=0;for(const r of ktere)while(r.pole.value!==r.ulozeno){const chtel=r.pole.value;let o;
+    try{o=await zeptej({co:'mereniNazev',cislo:r.cislo,nazev:chtel})}catch(e){throw Error('Název „'+chtel+'“ se neuložil. '+e.message)}
+    r.ulozeno=o.nazev;n++;if(r.pole.value===chtel)r.pole.value=o.nazev}return n});fronta=p.catch(()=>{});return p}
+const stahni=(cislo,t)=>prace(async()=>{rekni('Čtu z projektoru…');await ulozNazvy(radky);const o=await zeptej({co:'mereniCsv',cislo});uloz(o.jmeno,o.csv);rekni('Uloženo v telefonu mezi staženými: '+o.jmeno+'. Kdyby se nic nestáhlo, použij Zkopírovat jako text.')},t);
 $('vse').onclick=()=>stahni(0,$('vse'));
 // Ukládání souboru z domácí adresy některé telefony odmítnou. Schránka s moderním zápisem tu taky nejde, proto postaru.
-$('kopie').onclick=()=>prace(async()=>{rekni('Čtu z projektoru…');const o=await zeptej({co:'mereniCsv',cislo:0}),t=$('text');t.value=o.csv.replace(/^\uFEFF/,'');t.hidden=false;t.select();t.setSelectionRange(0,t.value.length);
+$('kopie').onclick=()=>prace(async()=>{rekni('Čtu z projektoru…');await ulozNazvy(radky);const o=await zeptej({co:'mereniCsv',cislo:0}),t=$('text');t.value=o.csv.replace(/^\uFEFF/,'');t.hidden=false;t.select();t.setSelectionRange(0,t.value.length);
   rekni(document.execCommand('copy')?'Zkopírováno. Vlož to třeba do zprávy Claudovi.':'Označ text dole a zkopíruj ho ručně.')},$('kopie'));
 function radek(b){const li=document.createElement('li'),h=document.createElement('b'),p=document.createElement('p'),d=document.createElement('div'),n=document.createElement('input'),t=document.createElement('button');
   h.textContent=b.kdy;p.textContent=[b.doba,b.laser].filter(Boolean).join(', ');d.className='dva';
   n.type='text';n.maxLength=40;n.value=b.nazev;n.placeholder='bez názvu';n.setAttribute('list','nazvy');n.setAttribute('aria-label','Název měření '+b.kdy);
-  n.onchange=()=>prace(async()=>{const o=await zeptej({co:'mereniNazev',cislo:b.cislo,nazev:n.value});n.value=o.nazev;rekni('Přejmenováno.')});
+  const r={cislo:b.cislo,pole:n,ulozeno:b.nazev};radky.push(r);n.onchange=()=>prace(async()=>{if(await ulozNazvy([r]))rekni('Přejmenováno.')});
   t.textContent='CSV';t.setAttribute('aria-label','Stáhnout měření '+b.kdy);t.onclick=()=>stahni(b.cislo,t);d.append(n,t);li.append(h,p,d);return li}
 zeptej({co:'mereni'}).then(o=>{$('nazvy').replaceChildren(...o.nazvy.map(n=>new Option(n,n)));$('behy').replaceChildren(...o.behy.map(radek));
   if(o.behy.length)$('vse').disabled=$('kopie').disabled=false;else rekni('Zatím žádné měření. První přibude do minuty po zapnutí projektoru.')}).catch(e=>rekni(e.message));
