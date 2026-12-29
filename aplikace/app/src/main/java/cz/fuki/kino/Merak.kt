@@ -89,7 +89,7 @@ internal object Merak {
             // Do souboru se jen připisuje, takže stejná velikost znamená stejný obsah.
             val velikost = File(s, "%05d.txt".format(Locale.ROOT, n)).length()
             pamet[n]?.takeIf { it.first == velikost }?.second ?: Mereni.nacti(s, n)?.let { b ->
-                Souhrn(n, b.nazev, kdy(b), b.provoz, b.hlavni()?.let { (j, x) -> "$j průměr ${Math.round(x.prumer)} °C, nejvíc ${Math.round(x.nejvic)} °C" }.orEmpty()).also { pamet[n] = velikost to it }
+                Souhrn(n, b.nazev, kdy(b), b.provoz, b.hlavni()?.let { (j, x) -> "$j ${x.ustalene?.let { "zahřátý ${Math.round(it)}" } ?: "průměr ${Math.round(x.prumer)}"} °C, nejvíc ${Math.round(x.nejvic)} °C" }.orEmpty()).also { pamet[n] = velikost to it }
             }
         }
     }
@@ -202,7 +202,7 @@ class GrafObrazovka : Activity() {
             return
         }
         nadpis.text = Mereni.popis(b.nazev).replaceFirstChar { it.uppercase() }
-        val bezi = Merak.bezi(b)
+        val bezi = Volby(this).mereni && Merak.bezi(b)
         kdy.text = "${Merak.odDo(b)}   svítil ${Mereni.doba(b.provoz)}${if (bezi) ", ještě měřím" else ""}"
         val i = cisla.indexOf(b.cislo)
         napoveda.text = listOfNotNull(if (i < cisla.size - 1) "‹ starší" else null, if (i > 0) "novější ›" else null, "OK změní název").joinToString("      ")
@@ -223,7 +223,7 @@ class GrafObrazovka : Activity() {
         radek(null, "°C", listOf("nejmíň", "průměr", "nejvíc", "zahřátý"), hlavicka = true)
         for ((k, j) in b.teploty) cisla(k)?.let { radek(GrafTeplot.barva(b, k), j, it) }
         for ((k, j) in b.cidla) if (k == Mereni.VENTILATOR || k == Mereni.JAS) cisla(k)?.let { radek(null, if (k == Mereni.JAS) "$j v %" else "$j, stupeň", it) }
-        tabulka.addView(v.text(22, Vzhled.TLUMENA, co = "Zahřátý = průměr od půlhodiny dál. Podle něj porovnávej, průměr z celku snižuje náběh.").apply { setLineSpacing(0f, 1.3f) }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = v.px(20) })
+        tabulka.addView(v.text(22, Vzhled.TLUMENA, co = "Zahřátý = průměr po půlhodině svícení bez pauzy. Podle něj porovnávej, průměr z celku snižuje náběh.").apply { setLineSpacing(0f, 1.3f) }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = v.px(20) })
     }
 
     companion object {

@@ -1,4 +1,10 @@
 [
+ {"cislo": 20, "kdy": "29. 12. 2026", "co": [
+    "Sloupec „zahřátý“ počítá jen svícení v kuse. Po pauze začíná půlhodina znovu.",
+    "V seznamu zapnutí je teplejší z obou laserů, a když se projektor zahřál, tak zahřátá hodnota.",
+    "Tabulka z telefonu má vždycky název, který jsi právě napsal.",
+    "Hledání nové verze se po připojení Wi-Fi zopakuje, i když první pokus vypršel."
+  ]},
  {"cislo": 19, "kdy": "29. 12. 2026", "co": [
     "Nastavení → Projektor → Záznam teplot: Kino si každou minutu zapíše, jak je projektor teplý.",
     "Každé zapnutí má svůj graf, nejmíň, průměr, nejvíc a jak dlouho projektor svítil.",

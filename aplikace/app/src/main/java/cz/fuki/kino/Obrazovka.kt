@@ -168,9 +168,14 @@ class Obrazovka : Activity() {
      * jejím naběhnutí.
      */
     internal val internet by lazy { Internet(this) { hledejZnovuZa(2_000) } }
-    private var bezSite = false
+    private var nenasel = false
     private var pokusu = POKUSU
-    private val hledejZnovu = Runnable { if (!isDestroyed && !zastaveno) hledejPriOtevreni() }
+    /**
+     * Síť naběhla a předchozí hledání ještě běží. Když skončí jakoukoli chybou (i vypršením času), hned se jednou
+     * zopakuje: ptalo se ještě bez sítě.
+     */
+    private var ceka = false
+    private val hledejZnovu = Runnable { if (!isDestroyed && !zastaveno) { if (pracuje) ceka = true else hledejPriOtevreni() } }
     private fun hledejZnovuZa(ms: Long) { pokusu = POKUSU; stav.removeCallbacks(hledejZnovu); stav.postDelayed(hledejZnovu, ms) }
 
     override fun onStart() {
@@ -178,7 +183,7 @@ class Obrazovka : Activity() {
         zastaveno = false
         internet.hlidej()
         // Kdo si odskočil připojit Wi-Fi, tomu po návratu nezůstane stará chyba.
-        if (bezSite) hledejZnovuZa(0)
+        if (nenasel) hledejZnovuZa(0)
     }
 
     /** Návrat na plochu: Projectivy potřebuje chvilku, než začne upozornění poslouchat. */
@@ -1037,11 +1042,15 @@ class Obrazovka : Activity() {
             val chyba = try { co(); "" } catch (e: Exception) { bez = Kino.bezSite(e); Kino.nepovedlo(e) }
             runOnUiThread {
                 pracuje = false
+                val cekalo = ceka; ceka = false
                 if (isDestroyed) return@runOnUiThread
                 if (chyba.isNotEmpty() || zprava.text.toString() == popis) rekni(chyba)
+                // Chyba instalace zůstane vidět, hledání by ji přepsalo.
                 if (!hledani) return@runOnUiThread
-                bezSite = bez
-                if (bez && pokusu > 0) { pokusu--; stav.removeCallbacks(hledejZnovu); stav.postDelayed(hledejZnovu, 5_000) }
+                nenasel = chyba.isNotEmpty()
+                stav.removeCallbacks(hledejZnovu)
+                // Mimo plátno se neptá, po návratu to zopakuje onStart.
+                if (nenasel && cekalo && !zastaveno) hledejPriOtevreni() else if (bez && pokusu > 0) { pokusu--; stav.postDelayed(hledejZnovu, 5_000) }
             }
         }.start()
     }

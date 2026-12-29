@@ -201,8 +201,13 @@ object Kino {
     }
 
     /** Nejčastější chyba po zapnutí je, že Wi-Fi ještě neběží. Anglická věta o jménu serveru k tomu nic neřekne. */
-    fun nepovedlo(e: Exception): String = "Nepovedlo se: " + if (bezSite(e)) "projektor teď není na internetu" else e.message ?: e.javaClass.simpleName
-    fun bezSite(e: Exception): Boolean = generateSequence<Throwable>(e) { it.cause }.take(8).any { it is java.net.UnknownHostException }
+    fun nepovedlo(e: Exception): String = "Nepovedlo se: " + when {
+        bezSite(e) -> "projektor teď není na internetu"
+        priciny(e).any { it is java.net.SocketTimeoutException || it is java.net.ConnectException } -> "server neodpověděl"
+        else -> e.message ?: e.javaClass.simpleName
+    }
+    fun bezSite(e: Exception): Boolean = priciny(e).any { it is java.net.UnknownHostException }
+    private fun priciny(e: Exception) = generateSequence<Throwable>(e) { it.cause }.take(8)
 
     fun posledni(c: Context): String {
         val kdy = pamet(c).getLong("kdy", 0)
