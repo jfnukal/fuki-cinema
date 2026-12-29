@@ -104,13 +104,14 @@ internal class BocniMenu(c: Context, private val misto: Misto, private val poZav
     /** Vysune panel na první stránce. */
     fun ukaz(): Boolean {
         if (videt) return true
-        // Dva panely přes sebe ne: tenhle vystřídá ten s lístky i menu otevřené jinde.
-        Domu.ziva?.panel?.schovej(hned = true)
-        zavriOtevrene()
         okno.animate().cancel(); panel.animate().cancel()
         if (vlozene) { misto.odeber(okno); vlozene = false }
         val sirka = v.px(SIRKA)
         if (!misto.pridej(okno, sirka)) return false
+        // Dva panely přes sebe ne: tenhle vystřídá ten s lístky i menu otevřené jinde. Až když se opravdu vešel na plátno,
+        // jinak by po odmítnutém okně nezůstal žádný.
+        Domu.ziva?.panel?.schovej(hned = true)
+        zavriOtevrene()
         vlozene = true
         videt = true
         otevreni++

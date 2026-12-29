@@ -409,6 +409,21 @@ class NastaveniTest {
     }
     private fun Domu.stisk(k: Int): Boolean = na { onKeyEvent(KeyEvent(0, SystemClock.uptimeMillis(), KeyEvent.ACTION_DOWN, k, 0)) } or na { onKeyEvent(KeyEvent(0, SystemClock.uptimeMillis(), KeyEvent.ACTION_UP, k, 0)) }
 
+    /** Panel s lístky: šipkou na lístek Nastavení. Počet stisků je omezený, ať se zkouška nikdy nezasekne. */
+    private fun Domu.naListekNastaveni() {
+        val kam = na { panel.nabidka }.indexOf("Nastavení")
+        repeat(12) { if (na { panel.vyber } < kam) stisk(VPRAVO) }
+        assertEquals("lístek Nastavení v ${na { panel.nabidka }}, panel svítí: ${na { panel.videt }}", kam, na { panel.vyber }); assertTrue("lístek tam je", kam >= 0)
+    }
+
+    /** Kontrola Codexu u #72: když Android okno menu odmítne, panel s lístky zůstane. Jinak by nesvítil žádný. */
+    @Test fun odmitnuteOknoNechaPanelSListky() {
+        val d = sluzba(); var pustit = false; var odebrano = 0
+        val m = na { BocniMenu(c, object : BocniMenu.Misto { override fun pridej(w: View, sirka: Int) = pustit; override fun odeber(w: View) { odebrano++ } }) }
+        na { d.panel.ukaz() }; assertFalse("okno nejde přidat", na { m.ukaz() }); assertTrue("lístky svítí dál", na { d.panel.videt && !m.videt }); assertEquals(0, odebrano)
+        pustit = true; assertTrue(na { m.ukaz() }); assertTrue("po přidání je menu vystřídá", na { !d.panel.videt && m.videt }); na { m.zavri(hned = true) }; assertEquals(1, odebrano)
+    }
+
     /** Přes hru nebo Plex kreslí menu služba usnadnění. Klávesy bere, jen dokud svítí, a dva panely přes sebe nikdy. */
     @Test fun menuPresCiziObraz() {
         val v = Volby(c); val d = sluzba()
@@ -425,7 +440,7 @@ class NastaveniTest {
         v.menu = Volby.MENU_TV; na { d.panel.ukaz() }; assertFalse("☰ dostane hra", d.stisk(MENU)); assertTrue("a panel svítí dál", na { d.panel.videt && !d.menu.videt }); na { d.panel.schovej(hned = true) }
         // Bez ☰: podržené Domů a lístek Nastavení.
         v.menu = Volby.MENU_NIKDE; assertFalse(d.stisk(MENU))
-        na { d.panel.ukaz() }; while (na { d.panel.vyber } < na { d.panel.nabidka }.indexOf("Nastavení")) d.stisk(VPRAVO)
+        na { d.panel.ukaz() }; d.naListekNastaveni()
         d.stisk(OK); assertTrue("lístek Nastavení vysune menu", na { d.menu.videt && !d.panel.videt }); assertNull(Vpredu.obrazovka)
         // Domů menu zavře, ať patří komukoli.
         v.domu = false; assertFalse(d.stisk(KeyEvent.KEYCODE_HOME)); assertFalse(na { d.menu.videt })
@@ -441,7 +456,7 @@ class NastaveniTest {
         // Podržené Domů: panel s lístky vystřídá menu Televize.
         ovladac(MENU); na { d.panel.ukaz() }; assertTrue(na { d.panel.videt && !a.menu.videt })
         ovladac(MENU); assertTrue("☰ zase naopak", na { !d.panel.videt && a.menu.videt }); snimek("m-9-tv-po-panelu"); ovladac(MENU)
-        na { d.panel.ukaz() }; while (na { d.panel.vyber } < na { d.panel.nabidka }.indexOf("Nastavení")) d.stisk(VPRAVO); d.stisk(OK)
+        na { d.panel.ukaz() }; d.naListekNastaveni(); d.stisk(OK)
         assertTrue("lístek Nastavení na panelu nad televizí", na { a.menu.videt }); assertTrue(na { a.p!!.isPlaying }); ovladac(ZPET); assertFalse(na { a.menu.videt }); assertFalse(a.isFinishing)
     }
 
