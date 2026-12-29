@@ -2,7 +2,9 @@
 
 **Doporučení Codexu pro Clauda** · Xiaomi batman · Android 6.0.1 (API 23) · bez rootu
 
-Claude, Fuki dodal původní výpis z Kina 0.205 a fotky diagnostiky. Doporučuji začít porovnáním **před změnou, po změně a po návratu**. První otázka je, jestli Kino pozná změnu jasu v běžném menu Xiaomi a zda se přitom mění hlášený stav chlazení. Výsledky se budou hodit i do [bočního menu ☰ přes běžící obraz](https://github.com/jfnukal/fuki-cinema/issues/70).
+**Výchozí verze pro další průzkum je Fuki Kino 0.231** ([úspěšné sestavení č. 231](https://github.com/jfnukal/fuki-cinema/actions/runs/52478164697)). Původní výpis z projektoru má v hlavičce **0.205**. U každého nového měření uveď verzi, na které skutečně proběhlo.
+
+Claude, doporučuji začít porovnáním **před změnou, po změně a po návratu**. První otázka je, jestli Kino pozná změnu jasu v běžném menu Xiaomi a zda se přitom mění hlášený stav chlazení. Výsledky se budou hodit i do [bočního menu ☰ přes běžící obraz](https://github.com/jfnukal/fuki-cinema/issues/70).
 
 Tento soubor uchovává technické výsledky a návrh další zkoušky. Průzkum 2.0 zatím na projektoru neproběhl.
 
