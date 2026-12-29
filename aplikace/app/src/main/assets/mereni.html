@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="cs"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>Teploty projektoru</title>
+<style>
+:root{color-scheme:dark;--sklo:#1a212b;--cara:#323c4a;--jantar:#ffb057;--text:#f1f4f8;--tlum:#a9b3c0}
+*{box-sizing:border-box}body{margin:0 auto;background:#0a0c11;color:var(--text);font:17px/1.5 system-ui,sans-serif;padding:24px 18px 60px;max-width:620px}
+h1{font-size:30px;line-height:1.15;margin:0 0 6px;font-weight:650}h2{font-size:20px;margin:36px 0 10px;font-weight:650}p{margin:0 0 14px;color:var(--tlum)}
+input,button{font:inherit;color:inherit;border-radius:12px;border:1.5px solid var(--cara);background:var(--sklo);padding:12px 14px;min-height:48px}
+input{width:100%}button{cursor:pointer}:focus-visible{outline:3px solid var(--jantar);outline-offset:2px}
+.hl{background:var(--jantar);border-color:var(--jantar);color:#1a1105;font-weight:650}
+.dva{display:flex;flex-wrap:wrap;gap:10px}#zprava{min-height:26px;margin-top:12px;color:var(--text)}
+ul{list-style:none;margin:0;padding:0;display:grid;gap:12px}li{background:var(--sklo);border:1.5px solid var(--cara);border-radius:14px;padding:14px}
+li b{font-weight:650}li p{margin:2px 0 10px;font-size:15px}li .dva{flex-wrap:nowrap}li input{flex:1;min-width:0;background:#0f141b}
+textarea{width:100%;height:160px;margin-top:12px;border-radius:12px;border:1.5px solid var(--cara);background:var(--sklo);color:inherit;font:13px/1.4 monospace;padding:12px}
+</style></head><body>
+<h1>Teploty projektoru</h1><p>Jeden soubor se všemi měřeními. Otevře ho Excel a můžeš ho poslat Claudovi. Stránka funguje, dokud je na plátně QR kód.</p>
+<div class="dva"><button id="vse" class="hl" disabled>Stáhnout všechno</button><button id="kopie" disabled>Zkopírovat jako text</button></div>
+<div id="zprava" role="status"></div><textarea id="text" readonly hidden aria-label="Tabulka jako text"></textarea>
+<h2>Jednotlivá zapnutí</h2><p>Název přepíšeš klepnutím do pole.</p>
+<ul id="behy"></ul><datalist id="nazvy"></datalist>
+<script src="sifra.js"></script>
+<script>
+const KLIC=location.hash.slice(1),$=i=>document.getElementById(i),rekni=t=>{$('zprava').textContent=t};
+// Všechno jde zašifrované klíčem z QR kódu. Ten je za #, takže ho prohlížeč po síti neposílá.
+async function zeptej(d){
+  let r;
+  try{const z=Sifra.zavri(Sifra.klic(KLIC),'dotaz',JSON.stringify(d));r=await fetch('./',{method:'POST',body:z});if(!r.ok)throw 0;
+    r=JSON.parse(Sifra.otevri(Sifra.klic(KLIC),'odpoved '+z.slice(0,16),await r.text()))}
+  catch(e){throw Error('Projektor neodpovídá. Je na něm ještě otevřený QR kód?')}
+  if(r.chyba)throw Error(r.chyba);return r}
+async function prace(co,tlacitko){if(tlacitko)tlacitko.disabled=true;try{await co()}catch(e){rekni(e.message)}if(tlacitko)tlacitko.disabled=false}
+function uloz(jmeno,text){const u=URL.createObjectURL(new Blob([text],{type:'text/csv;charset=utf-8'})),a=document.createElement('a');a.href=u;a.download=jmeno;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000)}
+const stahni=(cislo,t)=>prace(async()=>{rekni('Čtu z projektoru…');const o=await zeptej({co:'mereniCsv',cislo});uloz(o.jmeno,o.csv);rekni('Uloženo v telefonu mezi staženými: '+o.jmeno+'. Kdyby se nic nestáhlo, použij Zkopírovat jako text.')},t);
+$('vse').onclick=()=>stahni(0,$('vse'));
+// Ukládání souboru z domácí adresy některé telefony odmítnou. Schránka s moderním zápisem tu taky nejde, proto postaru.
+$('kopie').onclick=()=>prace(async()=>{rekni('Čtu z projektoru…');const o=await zeptej({co:'mereniCsv',cislo:0}),t=$('text');t.value=o.csv.replace(/^\uFEFF/,'');t.hidden=false;t.select();t.setSelectionRange(0,t.value.length);
+  rekni(document.execCommand('copy')?'Zkopírováno. Vlož to třeba do zprávy Claudovi.':'Označ text dole a zkopíruj ho ručně.')},$('kopie'));
+function radek(b){const li=document.createElement('li'),h=document.createElement('b'),p=document.createElement('p'),d=document.createElement('div'),n=document.createElement('input'),t=document.createElement('button');
+  h.textContent=b.kdy;p.textContent=[b.doba,b.laser].filter(Boolean).join(', ');d.className='dva';
+  n.type='text';n.maxLength=40;n.value=b.nazev;n.placeholder='bez názvu';n.setAttribute('list','nazvy');n.setAttribute('aria-label','Název měření '+b.kdy);
+  n.onchange=()=>prace(async()=>{const o=await zeptej({co:'mereniNazev',cislo:b.cislo,nazev:n.value});n.value=o.nazev;rekni('Přejmenováno.')});
+  t.textContent='CSV';t.setAttribute('aria-label','Stáhnout měření '+b.kdy);t.onclick=()=>stahni(b.cislo,t);d.append(n,t);li.append(h,p,d);return li}
+zeptej({co:'mereni'}).then(o=>{$('nazvy').replaceChildren(...o.nazvy.map(n=>new Option(n,n)));$('behy').replaceChildren(...o.behy.map(radek));
+  if(o.behy.length)$('vse').disabled=$('kopie').disabled=false;else rekni('Zatím žádné měření. První přibude do minuty po zapnutí projektoru.')}).catch(e=>rekni(e.message));
+</script></body></html>

@@ -159,7 +159,7 @@ class Obrazovka : Activity() {
     /** Kontrola na pozadí obrazovce nic neříká, proto se stav čte znovu každé dvě vteřiny. */
     private val obnova = object : Runnable { override fun run() { merTeploty(); napisStav(); obnovHodnoty(); stav.postDelayed(this, 2_000) } }
 
-    override fun onResume() { super.onResume(); kresli(); obnova.run() }
+    override fun onResume() { super.onResume(); kresli(); obnova.run(); if (tady.nadpis == ZAZNAM) nactiBehy() }
     override fun onPause() { if (::stav.isInitialized) stav.removeCallbacks(obnova); super.onPause() }
 
     /**
@@ -296,6 +296,7 @@ class Obrazovka : Activity() {
         vyber("Klidová obrazovka", KLID, { "po $it min" }, { volby.klid }) { volby.klid = it },
         vyber("Zhasnout obraz", ZHASNOUT, { "po $it min" }, { volby.zhasnout }, "Černo a tlumené hodiny, video se zastaví") { volby.zhasnout = it },
         Radek(TEPLOTY, { if (cerstve) Teploty.shrnuti(teploty).slovy else "" }, "Laser, barevné kolo, procesor a ventilátor", dal = true, klic = "teploty") { startActivity(Intent(this, TeplotyObrazovka::class.java)) },
+        Radek(ZAZNAM, { if (volby.mereni) "" else "vypnuto" }, "Graf každého zapnutí, porovnání s destičkou a bez ní, tabulka do telefonu", dal = true, klic = "zaznam") { otevri(zaznamTeplot()); nactiBehy() },
         Radek("Ladění", { Stitek.ROHY.first { it.first == volby.roh }.let { if (it.first == 0) "" else "teplota ${it.second}" } }, "Teplota laseru, jas a rozlišení v rohu přes hru i film", dal = true, klic = "ladeni") { otevri(ladeni()) },
         Radek("Titulky ke hrám z telefonu", { Titulky.stav(Domu.povolena(this), volby.titulky, Domu.ziva?.titulkyPrijima) },
             "Český překlad z aplikace PlayCaption v telefonu, přes obraz z Xboxu", zmen = if (Domu.povolena(this)) { _ -> titulky() } else null, klic = "titulky") { titulky() },
@@ -352,6 +353,27 @@ class Obrazovka : Activity() {
     private fun menuProjektoru() = Stranka("Nastavení projektoru", "Obrazovky samotného projektoru. Zpátky do Kina vede Domů.") {
         MenuProjektoru.nacti(this).map { m -> Radek(m.jmeno, podpis = m.podpis, dal = true) { if (m.zprava) sendBroadcast(m.zamer) else Spousteni.system(this, m.zamer)?.let { rekni("${m.jmeno}: $it") } } }
             .ifEmpty { listOf(Radek("Projektor nic nenabízí", tlumene = true)) }
+    }
+
+    // ---- záznam teplot ----
+
+    /** Null = ještě se čte. */
+    private var behy: List<Merak.Souhrn>? = null
+    private var celkemMs = 0L
+
+    private fun nactiBehy() = vedle {
+        val vse = Merak.prehled(applicationContext)
+        runOnUiThread { behy = vse.take(BEHU); celkemMs = vse.sumOf { it.provozMs }; if (!isDestroyed && tady.nadpis == ZAZNAM) { tady.co = zaznamCo(vse.size); kresli() } }
+    }
+    private fun zaznamCo(kolik: Int) = "Dokud projektor svítí, zapíše se každou minutu, jak je teplý." + if (kolik == 0) "" else " Zatím $kolik× zapnutý, dohromady ${Mereni.doba(celkemMs)}."
+
+    private fun zaznamTeplot() = Stranka(ZAZNAM, zaznamCo(0)) { listOfNotNull(
+        vyber("Co je teď na projektoru", Mereni.NAZVY.map { it to Mereni.popis(it) }, { it }, { volby.mereniNazev }, "Název dostane tohle zapnutí a všechna další, dokud ho nezměníš") { volby.mereniNazev = it; vedle { Merak.prejmenujBezici(applicationContext); runOnUiThread { nactiBehy() } } },
+        Radek("Tabulka do telefonu", { "QR kód" }, "Soubor CSV pro Excel a pro Clauda, jde tam i napsat vlastní název", dal = true, klic = "csv") { startActivity(Intent(this, PresTelefon::class.java).putExtra(PresTelefon.MERENI, true)) },
+        prepinac("Zapisovat teploty", "Uložená měření zůstanou, i když to vypneš", { volby.mereni }) { volby.mereni = it },
+        if (volby.mereni && !Domu.povolena(this)) Radek("Při hraní se nemusí měřit", { "zapnout" }, "V Usnadnění zapni „${getString(R.string.domu)}“, ať Kino běží pořád", dal = true, klic = "sluzba") { rekni(Domu.otevriNastaveni(this) ?: "Zapni „${getString(R.string.domu)}“") } else null) +
+        (behy?.map { b -> Radek("${b.kdy}   ${Mereni.popis(b.nazev)}", { Mereni.doba(b.provozMs) }, b.laser, dal = true, klic = "beh.${b.cislo}") { GrafObrazovka.otevri(this, b.cislo) } }
+            ?.ifEmpty { listOf(Radek("Zatím žádné měření", podpis = "První přibude do minuty, když projektor teploty hlásí", tlumene = true)) } ?: listOf(Radek("Čtu uložená měření…", tlumene = true)))
     }
 
     // ---- ladění ----
@@ -1035,6 +1057,9 @@ class Obrazovka : Activity() {
 
     private companion object {
         private const val TEPLOTY = "Teploty projektoru"
+        private const val ZAZNAM = "Záznam teplot"
+        /** Kolik posledních zapnutí je v seznamu. Starší jsou v grafu (šipka vlevo) a v telefonu. */
+        private const val BEHU = 40
         /** Na téhle stránce je teplota laseru vidět taky, proto se na ní měří. */
         private const val PROJEKTOR = "Projektor"
         const val DOMU_NEBEZI = "Funguje, jen když tlačítko Domů otevírá Kino (první řádek)"

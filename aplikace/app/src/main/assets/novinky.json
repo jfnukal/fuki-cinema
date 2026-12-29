@@ -1,4 +1,10 @@
 [
+ {"cislo": 19, "kdy": "29. 12. 2026", "co": [
+    "Nastavení → Projektor → Záznam teplot: Kino si každou minutu zapíše, jak je projektor teplý.",
+    "Každé zapnutí má svůj graf, nejmíň, průměr, nejvíc a jak dlouho projektor svítil.",
+    "Zapnutí si pojmenuješ (bez destičky, s destičkou, s ventilátorem) a pak je porovnáš.",
+    "Tabulku do Excelu nebo pro Clauda si stáhneš telefonem přes QR kód."
+  ]},
  {"cislo": 18, "kdy": "28. 12. 2026", "co": [
     "Když je Kino hlavní plochou, po zapnutí i po instalaci se otevře plocha, ne nastavení.",
     "Kino naběhne dřív než Wi-Fi. Počasí, Plex a kalendář se teď načtou hned po připojení, ne až za čtvrt hodiny.",

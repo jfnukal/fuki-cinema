@@ -6,7 +6,7 @@ import android.os.Bundle
 
 /** Která obrazovka Kina je zrovna vepředu. Null = žádná: běží vstup HDMI nebo cizí aplikace. */
 class Vpredu : Application(), Application.ActivityLifecycleCallbacks {
-    override fun onCreate() { super.onCreate(); registerActivityLifecycleCallbacks(this); Zaznam.hlidejPady(this); Zaznam.pis(this, "Kino se spustilo, verze ${BuildConfig.VERSION_NAME}") }
+    override fun onCreate() { super.onCreate(); registerActivityLifecycleCallbacks(this); Zaznam.hlidejPady(this); Zaznam.pis(this, "Kino se spustilo, verze ${BuildConfig.VERSION_NAME}"); Merak.spust(this) }
 
     override fun onActivityResumed(a: Activity) { obrazovka = a.javaClass; HlavniPlocha.venku(this, false) }
     // Další obrazovka se ukáže až po téhle pauze, ale pro jistotu se maže jen to, co opravdu odchází.

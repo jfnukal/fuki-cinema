@@ -78,6 +78,8 @@ class Telefon(private val c: Context, private val pocasi: Pocasi, private val ul
 
     /** Null = projektor není v domácí síti. */
     val adresa: String? = adresaVSiti()?.let { adresa(it) }
+    /** Stránka se záznamem teplot, viz [Mereni]. Stejný klíč, jiná stránka. */
+    val adresaMereni: String? get() = adresa?.replace("/#", "/mereni#")
     internal val mistni = adresa("127.0.0.1")
     private fun adresa(ip: String) = "http://$ip:${server.localPort}/$misto/#${Base64.encodeToString(klic, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)}"
 
@@ -127,6 +129,7 @@ class Telefon(private val c: Context, private val pocasi: Pocasi, private val ul
         when ("${prvni[0]} ${cesta.substringAfter("/$misto/")}") {
             // Stránka sama nic tajného neobsahuje.
             "GET " -> odpovez(s, 200, "text/html", soubor("telefon.html"))
+            "GET mereni" -> odpovez(s, 200, "text/html", soubor("mereni.html"))
             "GET sifra.js" -> odpovez(s, 200, "text/javascript", soubor("sifra.js"))
             "POST " -> {
                 val dotaz = try { JSONObject(sifra.otevri("dotaz", telo)) } catch (e: GeneralSecurityException) { null } catch (e: IllegalArgumentException) { null } catch (e: JSONException) { null }
@@ -158,6 +161,21 @@ class Telefon(private val c: Context, private val pocasi: Pocasi, private val ul
         // Zvlášť: prohledání úložiště chvíli trvá.
         "videa" -> JSONObject().put("povoleno", Vlastni.povoleno(c)).put("vybrano", volby.vlastni)
             .put("slozky", JSONArray(Vlastni.slozky().map { JSONObject().put("cesta", it.cesta).put("pocet", it.pocet) }))
+        // Záznam teplot. Prohlédnutí všech souborů chvíli trvá, proto taky zvlášť.
+        "mereni" -> JSONObject().put("nazvy", JSONArray(Mereni.NAZVY.filter { it.isNotEmpty() }))
+            .put("behy", JSONArray(Merak.prehled(c).map { JSONObject().put("cislo", it.cislo).put("nazev", it.nazev).put("kdy", it.kdy).put("doba", Mereni.doba(it.provozMs)).put("laser", it.laser) }))
+        "mereniCsv" -> {
+            val s = Merak.slozka(c); val jen = d.optInt("cislo", 0)
+            // Od nejstaršího, jak šel čas.
+            val b = (if (jen == 0) Mereni.seznam(s).sorted() else listOf(jen)).mapNotNull { Mereni.nacti(s, it) }
+            check(b.isNotEmpty()) { "Tohle měření už v projektoru není" }
+            JSONObject().put("jmeno", if (jen == 0) "teploty-projektoru.csv" else "teploty-projektoru-$jen.csv").put("csv", Merak.csv(b))
+        }
+        "mereniNazev" -> {
+            val n = Mereni.nazev(d.optString("nazev")); val cislo = d.getInt("cislo")
+            synchronized(this) { check(!zavreno) { "Obrazovka s kódem je zavřená" }; check(Mereni.pojmenuj(Merak.slozka(c), cislo, n)) { "Tohle měření už v projektoru není" } }
+            JSONObject().put("nazev", n)
+        }
         "uloz" -> {
             synchronized(this) { check(!zavreno) { "Nastavení je zavřené" }; uloz(d.getJSONObject("data")) }
             ulozeno()

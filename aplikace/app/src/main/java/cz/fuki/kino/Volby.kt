@@ -201,6 +201,12 @@ class Volby(c: Context) {
         get() = p.getBoolean("rohJas", false)
         set(v) = p.edit().putBoolean("rohJas", v).apply()
 
+    /** Každou minutu se zapisují teploty, viz [Merak]. [mereniNazev] dostane každé nové spuštění, třeba „s destičkou“. */
+    var mereni: Boolean
+        get() = p.getBoolean("mereni", true)
+        set(v) = p.edit().putBoolean("mereni", v).apply()
+    var mereniNazev: String by Text("mereniNazev")
+
     /** Kterou cestou se přepíná na HDMI, viz [Spousteni.cestyHdmi]. Prázdné = zkouší se popořadě. */
     var hdmiCesta: String
         get() = p.getString("hdmiCesta", "").orEmpty()
