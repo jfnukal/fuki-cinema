@@ -61,7 +61,7 @@ data class Listek(val druh: String, val cil: String, val jmeno: String, val obra
 }
 
 /**
- * Jak vypadají lístky na ploše (Nastavení → Vzhled plochy). Míry jsou v bodech plátna 1920 × 1080.
+ * Jak vypadají lístky na ploše (Nastavení → Plocha a aplikace → Vzhled plochy). Míry jsou v bodech plátna 1920 × 1080.
  * [vyber]: jak se pozná vybraný lístek, viz [VYBER]. [zare]: síla světla kolem něj v procentech. [tlumit]: ostatní
  * lístky ztmavnou. [pruh]: sklo pod lístky, viz [PRUH]. [velikost]: viz [VELIKOST]. [utrzky]: když se lístky nevejdou
  * vedle sebe, zůstane jich velkých jen pár kolem vybraného a ostatní se zmenší na útržek s ikonou.
@@ -148,6 +148,10 @@ class Volby(c: Context) {
     companion object {
         /** Kdo lístky čte a hned zase ukládá, drží tenhle zámek. Jinak by si ovladač, telefon a lístek Doma přepisovali změny. */
         val LISTKY = Any()
+        /** Kde tlačítko ☰ vysune boční menu, viz [Volby.menu]. */
+        const val MENU_NIKDE = 0
+        const val MENU_TV = 1
+        const val MENU_VSUDE = 2
     }
     private val p = c.getSharedPreferences("volby", Context.MODE_PRIVATE)
 
@@ -189,6 +193,14 @@ class Volby(c: Context) {
     var panel: Boolean
         get() = p.getBoolean("panel", true)
         set(v) = p.edit().putBoolean("panel", v).apply()
+
+    /** Kde si Kino bere tlačítko ☰ a vysune jím nastavení přes obraz ([BocniMenu]). [menuKod] = které tlačítko to je. */
+    var menu: Int
+        get() = p.getInt("menu", MENU_VSUDE)
+        set(v) = p.edit().putInt("menu", v.coerceIn(MENU_NIKDE, MENU_VSUDE)).apply()
+    var menuKod: Int
+        get() = p.getInt("menuKod", android.view.KeyEvent.KEYCODE_MENU)
+        set(v) = p.edit().putInt("menuKod", v).apply()
 
     /** Kde svítí štítek s teplotou, viz [Stitek.ROHY]. Nula = nikde. [rohRozliseni] a [rohJas] = co je v něm navíc. */
     var roh: Int
@@ -303,7 +315,7 @@ class Volby(c: Context) {
 
     /** Vánoční videa, filmy a odpočet, viz [Vanoce]. */
     /**
-     * Videa, která Fuki na ploše nechce (Nastavení → Pozadí → Videa). V projektoru zůstávají. U videí z GitHubu je to
+     * Videa, která Fuki na ploše nechce (Nastavení → Pozadí a videa → Videa). V projektoru zůstávají. U videí z GitHubu je to
      * název bez přípony ([Video.popis]), u vlastních celé jméno souboru: tečka v něm je od sebe odliší.
      */
     var videaVypnuta: Set<String>

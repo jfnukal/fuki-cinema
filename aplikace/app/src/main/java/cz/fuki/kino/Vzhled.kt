@@ -48,7 +48,7 @@ class Vzhled(private val c: Context) {
     }
 
     /**
-     * Zmenšený kus plochy pro Nastavení → Vzhled plochy. Lístky kreslí stejný kód jako na ploše, takže náhled ukazuje,
+     * Zmenšený kus plochy pro Nastavení → Plocha a aplikace → Vzhled plochy. Lístky kreslí stejný kód jako na ploše, takže náhled ukazuje,
      * co tam opravdu bude. Když jsou všechny lístky celé, jsou to první tři a prostřední je vybraný. Když jsou na ploše
      * útržky, je to skutečný výřez kolem přechodu: poslední dva celé (druhý vybraný) a až tři útržky za nimi, jak na
      * ploše stojí po zapnutí. Pod pruhem je jen barevný přechod místo videa: jak moc pruh prosvítá, ukáže přibližně.

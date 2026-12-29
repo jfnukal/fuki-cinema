@@ -32,7 +32,7 @@ import android.widget.TextView
  * Jen ke čtení, nic se tu nevybírá, OK otevře záznam ([GrafObrazovka]). Měří se, dokud je obrazovka vidět. Projektoru se nedovolí usnout nejvýš [bdiMs],
  * ať zapomenutá obrazovka nenechá laser svítit celou noc.
  */
-class TeplotyObrazovka : Activity() {
+class TeplotyObrazovka : Platno() {
     private val hodiny = Handler(Looper.getMainLooper())
     private lateinit var v: Vzhled
     private lateinit var obraz: ProjektorObraz

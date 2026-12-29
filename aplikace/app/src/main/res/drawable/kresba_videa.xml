@@ -1,0 +1,9 @@
+<!-- Kresba k sekci nastavení, vlastní. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="480dp" android:height="220dp" android:viewportWidth="480" android:viewportHeight="220">
+    <path android:pathData="M76 30h328a16 16 0 0 1 16 16v128a16 16 0 0 1-16 16h-328a16 16 0 0 1-16-16v-128a16 16 0 0 1 16-16z" android:fillColor="#331F2630" />
+    <path android:pathData="M76 30h328a16 16 0 0 1 16 16v128a16 16 0 0 1-16 16h-328a16 16 0 0 1-16-16v-128a16 16 0 0 1 16-16z" android:strokeColor="#FFF4F6F8" android:strokeWidth="4" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M84 50v0.1M84 80v0.1M84 110v0.1M84 140v0.1M84 170v0.1M396 50v0.1M396 80v0.1M396 110v0.1M396 140v0.1M396 170v0.1" android:strokeColor="#66C3CBD5" android:strokeWidth="10" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M112 32V188M368 32V188" android:strokeColor="#66C3CBD5" android:strokeWidth="3" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M114 160L172 104 214 146 262 88 366 170" android:strokeColor="#FFF4F6F8" android:strokeWidth="4" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M299 72a15 15 0 1 0 30 0 15 15 0 1 0-30 0z" android:strokeColor="#FFFFB057" android:strokeWidth="5" android:strokeLineCap="round" android:strokeLineJoin="round" />
+</vector>

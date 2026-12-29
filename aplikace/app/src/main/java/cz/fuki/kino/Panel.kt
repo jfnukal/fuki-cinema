@@ -56,11 +56,15 @@ class Panel(private val c: Context, private val typOkna: Int = WindowManager.Lay
     private val tik = object : Runnable { override fun run() { if (okno != null) { kresli(); ui.postDelayed(this, 15_000) } } }
 
     val videt get() = okno != null
+    /** Lístek Nastavení na panelu otevře nastavení přes obraz. Vrací false = nejde to, otevře se velké. */
+    internal var naNastaveni: () -> Boolean = { false }
     internal val nabidka get() = listky.map { it.jmeno }
 
     /** Ukáže panel a zeptá se domácího panelu. Co bylo načtené minule, je vidět hned. Sám se po chvíli schová. */
     fun ukaz() {
         if (okno != null) return
+        // Dva panely přes sebe ne.
+        BocniMenu.zavriOtevrene()
         val v = Vzhled(c)
         odjizdi?.let(::zrus)
         // Okno sahá až k okraji plátna, ať panel přijede zpoza něj a nevynoří se z ničeho.
@@ -130,7 +134,7 @@ class Panel(private val c: Context, private val typOkna: Int = WindowManager.Lay
     private fun otevri() {
         val l = listky.getOrNull(vyber)
         schovej()
-        if (l == null) return
+        if (l == null || l.druh == "nastaveni" && naNastaveni()) return
         Spousteni.spust(c, l)?.let { android.widget.Toast.makeText(c, "${l.jmeno}: $it", android.widget.Toast.LENGTH_LONG).show() }
     }
 

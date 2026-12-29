@@ -1,0 +1,13 @@
+<!-- Kresba k sekci nastavení, vlastní. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="480dp" android:height="220dp" android:viewportWidth="480" android:viewportHeight="220">
+    <path android:pathData="M150 150L70 26H410L330 150z" android:fillColor="#1FFFF3DE" />
+    <path android:pathData="M60 22H420" android:strokeColor="#FFF4F6F8" android:strokeWidth="5" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M150 150L70 26M330 150L410 26" android:strokeColor="#66C3CBD5" android:strokeWidth="2" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M146 128h188a16 16 0 0 1 16 16v48a16 16 0 0 1-16 16h-188a16 16 0 0 1-16-16v-48a16 16 0 0 1 16-16z" android:fillColor="#FF1B2330" />
+    <path android:pathData="M146 128h188a16 16 0 0 1 16 16v48a16 16 0 0 1-16 16h-188a16 16 0 0 1-16-16v-48a16 16 0 0 1 16-16z" android:strokeColor="#FFF4F6F8" android:strokeWidth="4" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M170 152H310" android:strokeColor="#FFFFB057" android:strokeWidth="5" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M176 184h40" android:strokeColor="#66C3CBD5" android:strokeWidth="4" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M392 92a10 10 0 0 1 20 0v56a18 18 0 1 1-20 0z" android:strokeColor="#FFF4F6F8" android:strokeWidth="4" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M393 164a9 9 0 1 0 18 0 9 9 0 1 0-18 0z" android:fillColor="#FFFFB057" />
+    <path android:pathData="M402 156V118" android:strokeColor="#FFFFB057" android:strokeWidth="5" android:strokeLineCap="round" android:strokeLineJoin="round" />
+</vector>

@@ -13,7 +13,7 @@ import android.widget.TextView
  * QR kód pro nastavení z telefonu. Adresa platí, jen dokud je obrazovka vidět. Po návratu se ukáže nový kód.
  * Končí už v [onPause]: ten proběhne vždycky dřív, než se ukáže další obrazovka, [onStop] až po ní.
  */
-class PresTelefon : Activity() {
+class PresTelefon : Platno() {
     internal var telefon: Telefon? = null
         private set
 
@@ -40,7 +40,7 @@ class PresTelefon : Activity() {
 }
 
 /** Přihlášení k Plexu kódem. Heslo se zadává jen na telefonu na stránce Plexu. */
-class PresPlex : Activity() {
+class PresPlex : Platno() {
     @Volatile private var bezi = true
 
     override fun onCreate(b: Bundle?) {

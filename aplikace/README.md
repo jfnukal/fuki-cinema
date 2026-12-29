@@ -12,7 +12,12 @@ do projektoru a řekne Projectivy, že se tapeta změnila. Android 6 a novějš�
 | `Sit.kt` | stahování, navázání po přerušení, kontrola otisku, vlastní kořenové certifikáty |
 | `VyberListku.kt`, `res/xml/`, `res/drawable-nodpi/` | lístky jako sada ikon; nový lístek = obrázek, `appfilter.xml`, `drawable.xml` a `LISTKY` |
 | `Aktualizace.kt` | nová verze aplikace z vydání `aplikace`, instalaci potvrzuje člověk |
-| `Obrazovka.kt` | nastavení ovladačem, na ploše nezávislé |
+| `Obsah.kt` | **všechno, co jde nastavit:** 8 sekcí a jejich stránky. Nová volba patří sem a ukáže se ve velkém nastavení i v bočním menu |
+| `Prochazeni.kt` | chůze po stránkách nastavení: cesta, Zpět, přesouvání, otázka před odchodem od obrazu |
+| `Obrazovka.kt` | velké nastavení (vlevo sekce, vpravo obsah), na ploše nezávislé |
+| `BocniMenu.kt` | totéž nastavení jako panel zprava: v Televizi jako vrstva, jinde ho kreslí služba `Domu` |
+| `SeznamRadku.kt` | kreslení řádků a dlaždic, výběr ovladačem, fronta snímků videí |
+| `Platno.kt` | základ všech obrazovek; bez něj nevyužité ☰ otevře prázdnou nabídku Androidu a ta bere klávesy |
 | `Plakat.kt`, `Stihnu.kt` | karty v řadách filmů a výběr času „Stihnu do…“ |
 | `Plocha.kt` | plocha Kino: lístky, hodiny, počasí, dnešní události, filmy z Plexu; `Pojistka` po opakovaném pádu otevře nastavení |
 | `Vzhled.kt` | barvy, písmo, míry a kreslení lístku podle návrhu 4b |
@@ -29,6 +34,7 @@ do projektoru a řekne Projectivy, že se tapeta změnila. Android 6 a novějš�
 | `Telefon.kt`, `assets/telefon.html`, `assets/sifra.js`, `Pripojeni.kt` | nastavení z telefonu přes QR kód |
 | `Volby.kt` | co je nastavené; zůstává jen v projektoru |
 | `assets/pismo/` | Antonio, licence OFL |
+| `res/drawable/ic_*.xml`, `kresba_*.xml` | ikony ze sady Lucide (licence ISC v `IKONY-LICENCE.txt`) a vlastní kresby k sekcím |
 | `tv/projectivy/...` | rozhraní převzaté beze změny z [oficiálního vzoru](https://github.com/spocky/projectivy-plugin-wallpaper-provider) (Apache 2.0) |
 
 ## Pravidla, která nerozbít
@@ -73,6 +79,10 @@ Dostane je jen kód sloučený do `main`, z návrhu vznikne vždy zkušební APK
 ## Nastavení ovladačem a nové věci z Plexu
 - Telefon a ovladač mění stejné `Volby`. Naráz to nejde: stránka v telefonu žije, jen dokud je na plátně QR kód. Ovladač ukládá každou změnu hned a jen ji.
 - Přesun položky se uloží až po OK. Nebezpečné volby mají potvrzení a předvybrané „Nechat být“.
+- Hodnotu mění jen OK: řádek otevře nabídku možností, další OK ji uloží. Vypínač přepne rovnou. Šipkou se nezmění nic.
+- **Boční menu nesmí být další obrazovka.** `TvObrazovka.onPause()` zavírá přehrávač, takže by televize přestala hrát. Řádek, který jinam odejít musí (QR kód, graf, nastavení projektoru), se přes obraz napřed zeptá (`Radek.odchod`).
+- Pod průhledným místem pro video kreslí Android 6 jen tam, kde při rozložení něco leželo. Vrstva, která na místo teprve přijede, proto potřebuje okolí, které kreslí hned (`BocniMenu.okno`). Zkouška to hlídá na skutečném snímku plátna, ne na tom, co si myslí aplikace.
+- Které tlačítko menu otevírá, je v `Volby.menuKod`. Co ovladač opravdu posílá, ukáže Nastavení → Start a ovladač → Zkouška tlačítek.
 - **Nouzový návrat** vypne přebírání Domů a otevře Projectivy. Musí fungovat i bez plochy.
 - **Stihnu do…** (`Plex.stihnu`): neviděné a rozkoukané filmy, které skončí do zvoleného času. Čas platí, než uplyne. Řada se ukáže sama, dokud si Fuki řady neuloží.
 - **CZ a HDR** (`Plex.zjistiZnacky`) jsou jen v podrobnostech filmu, proto se doplní po plakátech, po dvaceti najednou. Seriály značky nemají.

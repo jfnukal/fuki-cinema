@@ -20,7 +20,7 @@ import android.widget.TextView
  * Ruční výběr lístku pro kartu v launcheru. Projectivy podle něj zároveň pozná, že aplikace je sada ikon.
  * Nové lístky stačí přidat sem, do drawable.xml a do appfilter.xml.
  */
-class VyberListku : Activity() {
+class VyberListku : Platno() {
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         val d = resources.displayMetrics.widthPixels

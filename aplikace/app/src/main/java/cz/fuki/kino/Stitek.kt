@@ -20,7 +20,7 @@ import android.widget.TextView
  * na popředí… a dát ji někam do rohu“). K ní volitelně rozlišení a jas laseru, viz [Signal].
  *
  * Kreslí ho služba usnadnění ([Domu]) jako titulky a panel přes hru. Na nic nesahá a klávesy pouští dál. Zapíná se
- * v Nastavení → Projektor → Ladění, běží jen, dokud je zapnutý.
+ * v Nastavení → Teploty → Údaje v rohu, běží jen, dokud je zapnutý.
  */
 internal class Stitek(private val c: Context, private val typOkna: Int = WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY) {
     private val ui = Handler(Looper.getMainLooper())
@@ -40,6 +40,18 @@ internal class Stitek(private val c: Context, private val typOkna: Int = WindowM
 
     private val tik = object : Runnable { override fun run() { mer(); kresli(); ui.postDelayed(this, OBNOVA_MS) } }
 
+    /** Pravý kraj zabírá boční menu široké [posun] bodů, štítek vpravo se postaví vedle něj. Nula = zpátky do rohu. */
+    private var posun = 0
+    fun uhni(kolik: Int) {
+        if (posun == kolik) return
+        posun = kolik
+        val o = okno ?: return
+        try { okna().updateViewLayout(o, (o.layoutParams as WindowManager.LayoutParams).apply { x = okraj() }) } catch (e: IllegalArgumentException) { /* už tam není */ }
+    }
+    private fun okraj() = Vzhled(c).px(24) + if (roh == VPRAVO_NAHORE || roh == VPRAVO_DOLE) posun else 0
+
+    /** Jak daleko od kraje štítek stojí. Pro zkoušky. */
+    internal val odKraje get() = (okno?.layoutParams as? WindowManager.LayoutParams)?.x
     val napsano get() = okno?.takeIf { it.visibility == View.VISIBLE }?.text?.toString()
 
     /** Ukáže, přesune nebo schová štítek podle nastavení. */
@@ -66,7 +78,7 @@ internal class Stitek(private val c: Context, private val typOkna: Int = WindowM
         val kde = WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, typOkna,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, PixelFormat.TRANSLUCENT).apply {
             gravity = when (roh) { VLEVO_NAHORE -> Gravity.TOP or Gravity.LEFT; VLEVO_DOLE -> Gravity.BOTTOM or Gravity.LEFT; VPRAVO_DOLE -> Gravity.BOTTOM or Gravity.RIGHT; else -> Gravity.TOP or Gravity.RIGHT }
-            x = v.px(24); y = v.px(14)
+            x = okraj(); y = v.px(14)
         }
         try { okna().addView(t, kde); okno = t }
         catch (e: RuntimeException) { android.util.Log.w("FukiKino", "Štítek: ${e.javaClass.simpleName}") }
