@@ -82,7 +82,7 @@ class Obrazovka : Platno() {
         override fun zpet(): Boolean = super.zpet().also { if (it && cesta.size < vstup) vstup = 0 }
 
         /** Sekce [n] vpravo. Ovladač zůstává, kde je. */
-        fun ukaz(n: Int) { presun = null; cesta.clear(); cesta += if (n == 0) uvitani else obsah.sekce[n - 1].stranka; prisel() }
+        fun ukaz(n: Int) { zrusPresun(); cesta.clear(); cesta += if (n == 0) uvitani else obsah.sekce[n - 1].stranka; prisel() }
         fun ok() { radky.vybrany?.let(::proved) }
         fun presouva(e: KeyEvent) = doPresunu(e)
 
@@ -302,7 +302,8 @@ class Obrazovka : Platno() {
     private fun prejdi(n: Int) { kde = n.coerceIn(menu.indices); vlevo = true; vstup = 0; kresliMenu(); chod.ukaz(kde); chod.kresliZnacky() }
 
     private fun dovnitr() {
-        if (kde == 0 && radky.prazdny) { chod.spust(HlavniPlocha.otevrit(this))?.let(chod::rekni); return }
+        // Nezáleží na tom, co je vpravo: po pádu plochy tam stojí hlášení a OK ji i tak musí zkusit otevřít.
+        if (kde == 0) { chod.spust(HlavniPlocha.otevrit(this))?.let(chod::rekni); return }
         vlevo = false
         kresliMenu(); kresliOkolo()
     }
@@ -354,7 +355,7 @@ class Obrazovka : Platno() {
         if (vlevo) when (k) {
             KeyEvent.KEYCODE_DPAD_UP -> if (kde > 0) prejdi(kde - 1)
             KeyEvent.KEYCODE_DPAD_DOWN -> if (kde < menu.size - 1) prejdi(kde + 1)
-            KeyEvent.KEYCODE_DPAD_RIGHT -> if (kde > 0 || !radky.prazdny) dovnitr()
+            KeyEvent.KEYCODE_DPAD_RIGHT -> if (kde > 0) dovnitr()
         }
         // Doleva je krok zpátky, doprava nic: hodnoty mění jen OK.
         else if (!radky.posun(k) && k == KeyEvent.KEYCODE_DPAD_LEFT) krokZpet()

@@ -48,7 +48,6 @@ internal class SeznamRadku(c: Context, private val v: Vzhled, private val uzky: 
     val vybrany: Radek? get() = if (drzi) naRadku else null
     /** Řádek, na který by ovladač přišel, i když zrovna stojí jinde. */
     val naRadku: Radek? get() = polozky.getOrNull(stranka?.misto ?: 0)?.r
-    val prazdny get() = polozky.isEmpty()
     /** Popis vybraného řádku, jak ho čtou zkoušky: „Zvuk videí: naplno“. */
     val popisVybraneho get() = (polozky.getOrNull(stranka?.misto ?: 0) as? View)?.contentDescription?.toString().orEmpty()
     /** Kde je vybraný řádek na plátně. Pro zkoušky. */

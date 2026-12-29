@@ -85,6 +85,8 @@ internal class BocniMenu(c: Context, private val misto: Misto, private val poZav
         private set
     override val zije get() = videt
     override val naPlatne get() = videt
+    override var otevreni = 0
+        private set
 
     /** Co je na panelu, pro zkoušky. */
     internal val vybrano get() = if (videt) seznam.popisVybraneho else ""
@@ -111,10 +113,10 @@ internal class BocniMenu(c: Context, private val misto: Misto, private val poZav
         if (!misto.pridej(okno, sirka)) return false
         vlozene = true
         videt = true
+        otevreni++
         otevrene = java.lang.ref.WeakReference(this)
         // Štítek s teplotou v pravém rohu uhne vedle panelu, ať je vidět i při jeho nastavování.
         Domu.ziva?.stitek?.uhni(sirka)
-        presun = null
         cesta.clear()
         otevri(hlavni)
         panel.translationX = sirka.toFloat()
@@ -131,6 +133,7 @@ internal class BocniMenu(c: Context, private val misto: Misto, private val poZav
         if (otevrene?.get() === this) otevrene = null
         ui.removeCallbacks(obnova); ui.removeCallbacks(usni)
         okDole = false; zpetDole = false
+        zrusPresun()
         Domu.ziva?.stitek?.uhni(0)
         if (hned) uklid()
         // Okno se ruší až po animaci a mimo ni, rušit ho uprostřed kreslení Android nesnese.

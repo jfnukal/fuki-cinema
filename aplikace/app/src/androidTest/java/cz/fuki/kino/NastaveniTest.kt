@@ -56,7 +56,7 @@ class NastaveniTest {
     @After fun uklid() {
         na { BocniMenu.zavriOtevrene(); sluzba?.onDestroy(); televize?.finish() }
         Tv.zdroj = null; Zaznamy.zdroj = null; Zaznamy.nyni = null; Zaznamy.zdrojDne = null; TvObrazovka.panelMs = 3_500; TvObrazovka.programMs = 60_000; TvObrazovka.tikMs = 10_000
-        Aktualizace.zdroj = null; Znamky.zdroj = null; Nase.instalace = null
+        Aktualizace.zdroj = null; Znamky.zdroj = null; Nase.instalace = null; Nase.zdroj = null; Nase.instalator = null
         Domu.typOkna = WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY; Domu.ziva = null; Domu.spusteno = 0; Spousteni.posledni = null; BocniMenu.dobaMs = 3 * 60_000L; Teploty.sys = File("/sys")
         c.getSharedPreferences("volby", Context.MODE_PRIVATE).edit().clear().commit()
     }
@@ -164,6 +164,21 @@ class NastaveniTest {
             assertTrue("i boční menu: $prosle", prosle.any { "Nouzový návrat" in it } && prosle.size > 38)
         } finally { i.removeMonitor(jinam) }
         assertTrue("uříznuté texty (${vadne.size}):\n${vadne.joinToString("\n")}", vadne.isEmpty())
+    }
+
+    /**
+     * Kontrola Codexu u #72: po opakovaném pádu plochy stojí vpravo hlášení a OK na „Otevřít plochu Kino“ přitom vedlo
+     * na něj, ne na plochu. Jediné OK ji musí zkusit otevřít, hlášení je vidět i bez něj a šipka nic nespustí.
+     */
+    @Test fun poPaduPlochyJdeZnovuOtevrit() {
+        val o = i.startActivitySync(Intent(c, Obrazovka::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(Pojistka.PROC, "NullPointerException")) as Obrazovka
+        i.waitForIdleSync()
+        val plocha = Instrumentation.ActivityMonitor(null as android.content.IntentFilter?, null, true).also { i.addMonitor(it) }
+        try {
+            assertEquals("Otevřít plochu Kino", o.kde()); assertTrue("důvod je vidět hned: ${o.napsano()}", o.napsano().any { it.startsWith("NullPointerException.") } && "Plocha se nerozběhla" in o.napsano())
+            klavesa(VPRAVO); assertEquals("šipka nic nespustí", 0, plocha.hits); assertEquals("Otevřít plochu Kino", o.kde())
+            klavesa(OK); assertEquals("jedno OK, jeden pokus", 1, plocha.hits); assertTrue(o.napsano().any { it.startsWith("NullPointerException.") })
+        } finally { i.removeMonitor(plocha); na { o.finish() } }
     }
 
     /** Hodnota se mění až OK. Nabídka začíná na tom, co platí, a Zpět ji zavře beze změny. */
@@ -324,6 +339,68 @@ class NastaveniTest {
         } finally { i.removeMonitor(telefon) }
     }
 
+    /**
+     * Kontrola Codexu u #72: menu zavřené uprostřed přesouvání lístku si nechalo rozdělané pořadí a po otevření ho dál
+     * ukazovalo jako přesun, který už neposlouchal.
+     */
+    @Test fun zavreniUprostredPresunuNicNenecha() {
+        val v = Volby(c); val pred = Spousteni.listky(c); val a = tv(); cekej("hraje") { na { a.p?.isPlaying == true } }
+        fun napsano() = na { texty(a.menu.pohled) }
+        val zavreni = listOf<Pair<String, () -> Unit>>("☰" to { klavesa(MENU) }, "Domů a panel" to { na { BocniMenu.zavriOtevrene() } },
+            "čas" to { BocniMenu.dobaMs = 300; klavesa(NAHORU); cekej("samo se zavřelo") { !na { a.menu.videt } }; BocniMenu.dobaMs = 60_000 })
+        for ((jak, zavri) in zavreni) {
+            klavesa(MENU); a.menuNaRadek("Plocha a aplikace"); klavesa(OK); a.menuNaRadek("Lístky na ploše"); klavesa(OK)
+            assertTrue("$jak: ${a.kde()}", a.kde().startsWith("1.  Xbox")); klavesa(OK); a.menuNaRadek("Přesunout"); klavesa(OK); klavesa(DOLU)
+            assertTrue("$jak: přesouvá se: ${napsano()}", napsano().any { "přesouváš" in it })
+            zavri(); assertFalse(jak, na { a.menu.videt }); assertEquals("$jak: nic se neuložilo", pred, Spousteni.listky(c))
+            klavesa(MENU); a.menuNaRadek("Plocha a aplikace"); klavesa(OK); a.menuNaRadek("Lístky na ploše"); klavesa(OK)
+            assertTrue("$jak: původní pořadí: ${napsano()}", "1.  Xbox" in napsano() && "Přidat lístek" in napsano() && napsano().none { "přesouv" in it })
+            klavesa(DOLU); assertTrue("$jak: šipky zase vybírají: ${a.kde()}", a.kde().startsWith("2.  Aplikace")); klavesa(MENU)
+        }
+        assertEquals(pred, Spousteni.listky(c)); assertTrue(na { a.p!!.isPlaying }); assertNotNull(v)
+    }
+
+    /**
+     * Kontrola Codexu u #72: instalace potvrzená v menu, které člověk mezitím zavřel a otevřel znovu, nesmí přerušit
+     * televizi. Stažený soubor počká na další vědomé OK.
+     */
+    @Test fun instalaceZMinulehoOtevreniNeprerusiTelevizi() {
+        c.getSharedPreferences("nase", Context.MODE_PRIVATE).edit().clear().commit()
+        Nase.instalace = { "0.20.1-fuki53" }; Nase.zdroj = { 56 }
+        val pust = java.util.concurrent.CountDownLatch(1); var stazeno = 0
+        Nase.instalator = { pust.await(30, java.util.concurrent.TimeUnit.SECONDS); stazeno++; Intent(c, VsechnyAplikace::class.java) }
+        val a = tv(); cekej("hraje") { na { a.p?.isPlaying == true } }; val prehravac = na { a.p }
+        val okna = i.addMonitor(VsechnyAplikace::class.java.name, null, false)
+        fun napsano() = na { texty(a.menu.pohled) }
+        fun potvrd() { a.menuNaRadek("TitulkyCZ: nainstalovat"); klavesa(OK); a.menuNaRadek("Odejít a otevřít"); klavesa(OK) }
+        try {
+            klavesa(MENU); a.menuNaRadek("Telefon a aktualizace"); klavesa(OK); cekej("řádek je: ${napsano()}") { "TitulkyCZ: nainstalovat novou verzi" in napsano() }
+            cekej("hledání verze doběhlo") { napsano().none { it.startsWith("Hledám") } }; potvrd(); cekej("stahuje: ${napsano()}") { napsano().any { it.startsWith("Stahuji TitulkyCZ") } }
+            klavesa(MENU); assertFalse(na { a.menu.videt }); klavesa(MENU); a.menuNaRadek("Teploty"); klavesa(OK)
+            pust.countDown(); cekej("řekne, že je staženo: ${napsano()}") { napsano().any { it.startsWith("Nová verze TitulkyCZ je stažená") } }
+            SystemClock.sleep(500); assertEquals("instalátor se sám neotevřel", 0, okna.hits); assertSame("a hraje totéž", prehravac, na { a.p }); assertTrue(na { a.menu.videt && a.p!!.isPlaying })
+            klavesa(ZPET); a.menuNaRadek("Telefon a aktualizace"); klavesa(OK); potvrd(); cekej("po dalším OK ano") { okna.hits == 1 && okna.lastActivity != null }; assertEquals(2, stazeno)
+            na { okna.lastActivity.finish() }
+        } finally { pust.countDown(); i.removeMonitor(okna); Nase.instalator = null }
+    }
+
+    /** Kontrola Codexu u #72: ventilátor a jas, které se ozvou až napodruhé, se na stránce doplní, a staré číslo nezůstane. */
+    @Test fun cidlaSeDoplniAZestarnou() {
+        val sys = cidla(); val laser = File(sys, "class/projector/laser-projector"); val teploty = laser.listFiles()!!.filter { it.name.startsWith("projector-") }; val soc = File(sys, "class/thermal")
+        val stranou = File(c.filesDir, "sys-stranou").apply { deleteRecursively(); mkdirs() }
+        for (f in teploty + soc + File(laser, "fan_level")) assertTrue(f.renameTo(File(stranou, f.name)))
+        val a = tv(); fun napsano() = na { texty(a.menu.pohled) }
+        try {
+            klavesa(MENU); a.menuNaRadek("Teploty"); klavesa(OK); a.menuNaRadek("Všechna čidla"); klavesa(OK)
+            cekej("prázdné první měření to řekne: ${napsano()}") { "Projektor žádnou teplotu neukázal" in napsano() }
+            assertTrue(File(stranou, "fan_level").renameTo(File(laser, "fan_level"))); cekej("samotný ventilátor přibyl: ${napsano()}") { napsano().containsAll(listOf("Ventilátor", "stupeň 5")) }
+            File(laser, "projector-bl").mkdirs(); File(laser, "projector-bl/brightness_max").writeText("200\n"); File(laser, "projector-bl/brightness").writeText("150\n"); cekej("a jas taky: ${napsano()}") { napsano().containsAll(listOf("Jas laseru", "75 %")) }
+            File(laser, "fan_level").delete(); cekej("řádek zůstane a řekne, že neměří: ${napsano()}") { napsano().containsAll(listOf("Ventilátor", "neměří")) }
+            val skok = java.util.concurrent.atomic.AtomicLong(SystemClock.elapsedRealtime()); Teploty.hodiny = { skok.addAndGet(20_000) }
+            cekej("staré číslo nezůstane: ${napsano()}") { napsano().let { "75 %" !in it && it.count { t -> t == "…" } == 2 } }
+        } finally { Teploty.hodiny = { SystemClock.elapsedRealtime() }; stranou.deleteRecursively(); sys.deleteRecursively() }
+    }
+
     // ---- boční menu přes cizí obraz ----
 
     private fun sluzba(): Domu = na { Domu() }.also { d ->
@@ -344,6 +421,8 @@ class NastaveniTest {
         // Panel s lístky menu vystřídá a naopak.
         na { d.panel.ukaz() }; assertTrue(na { d.panel.videt && !d.menu.videt }); assertTrue(d.stisk(MENU)); assertTrue(na { !d.panel.videt && d.menu.videt })
         assertTrue(d.stisk(MENU)); assertFalse(na { d.menu.videt }); assertFalse("a hra má ovladač zpátky", d.stisk(OK))
+        // Kontrola Codexu u #72: „jen v Televizi“ nechá ☰ hře, takže ani panel s lístky nesmí zmizet.
+        v.menu = Volby.MENU_TV; na { d.panel.ukaz() }; assertFalse("☰ dostane hra", d.stisk(MENU)); assertTrue("a panel svítí dál", na { d.panel.videt && !d.menu.videt }); na { d.panel.schovej(hned = true) }
         // Bez ☰: podržené Domů a lístek Nastavení.
         v.menu = Volby.MENU_NIKDE; assertFalse(d.stisk(MENU))
         na { d.panel.ukaz() }; while (na { d.panel.vyber } < na { d.panel.nabidka }.indexOf("Nastavení")) d.stisk(VPRAVO)

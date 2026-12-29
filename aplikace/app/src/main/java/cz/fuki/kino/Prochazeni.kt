@@ -44,7 +44,11 @@ internal class Stranka(var nadpis: String, var co: String = "", val klic: String
 internal class Sekce(val klic: String, val skupina: String, val jmeno: String, val ikona: Int, val kresba: Int, val stranka: Stranka)
 
 /** Rozdělaný přesun řádku: šipky hýbou položkou, OK ji položí a Zpět vrátí. */
-internal interface Presun { fun klavesa(k: Int) }
+internal interface Presun {
+    fun klavesa(k: Int)
+    /** Nastavení se zavírá uprostřed přesunu: zahodit rozdělané, nic neukládat ani nekreslit. */
+    fun zrus()
+}
 
 /**
  * Společný chod velkého nastavení a bočního menu: která stránka je otevřená, co je pod ní a co se zrovna říká. Co na
@@ -68,6 +72,12 @@ internal abstract class Prochazeni(val c: Context, val pres: Boolean) {
     /** Je to teď vidět? Kdo odešel jinam, tomu se nic samo neotevře. */
     abstract val naPlatne: Boolean
 
+    /**
+     * Kolikáté otevření to je. Boční menu je pořád jeden objekt: kdo ho zavřel a otevřel znovu, ten s instalací, kterou
+     * potvrdil předtím, už nepočítá, i když je menu zase vidět.
+     */
+    open val otevreni = 0
+
     /** Nakreslí všechno kromě řádků: nadpis, popis, čísla, větu dole. */
     protected abstract fun kresliOkolo()
     open fun predRadky() {}
@@ -81,6 +91,8 @@ internal abstract class Prochazeni(val c: Context, val pres: Boolean) {
     fun obnov() { if (cesta.isEmpty()) return; seznam.obnov(); kresliOkolo() }
     fun rekni(t: String) { zprava = t; if (cesta.isNotEmpty()) kresliOkolo() }
 
+    protected fun zrusPresun() { presun?.zrus(); presun = null }
+
     fun otevri(s: Stranka) { s.misto = 0; s.vybrane = s.stoji?.invoke(); cesta += s; prisel() }
     /** O stránku výš. Vrací false, když už výš není kam. */
     open fun zpet(): Boolean { if (cesta.size < 2) return false; cesta.removeAt(cesta.size - 1); prisel(); return true }
@@ -90,9 +102,15 @@ internal abstract class Prochazeni(val c: Context, val pres: Boolean) {
     protected fun proved(r: Radek) {
         if (!pres || !r.odchod) { r.ok(); obnov(); return }
         otevri(Stranka("Odejít od obrazu?", "${r.popis} se otevře přes celé plátno a to, co teď běží, se přeruší.") { listOf(
-            Radek("Zůstat", ikona = R.drawable.ic_undo_2) { zpet() },
-            Radek("Odejít a otevřít", ikona = r.ikona) { zpet(); r.ok(); if (zprava.isEmpty()) odesel() }) })
+            Radek("Zůstat", ikona = R.drawable.ic_undo_2) { zavriOtazku() },
+            Radek("Odejít a otevřít", ikona = r.ikona) { zavriOtazku(); r.ok(); if (zprava.isEmpty()) odesel() }) })
     }
+
+    /**
+     * Zpátky na stránku, ze které se otázka otevřela. Není to nový příchod: Telefon a aktualizace by při něm začaly
+     * hledat verzi a právě potvrzená instalace by se kvůli tomu nespustila.
+     */
+    private fun zavriOtazku() { cesta.removeAt(cesta.size - 1); zprava = ""; kresli() }
 
     /** Otevře obrazovku Kina nebo projektoru. Vrátí null, když se to povedlo, jinak větu pro člověka. */
     fun spust(z: Intent): String? = try { c.startActivity(if (c is Activity) z else z.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); null }

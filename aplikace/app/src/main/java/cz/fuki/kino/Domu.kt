@@ -61,9 +61,8 @@ class Domu : AccessibilityService() {
         val v = Volby(this)
         val prvni = e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0
         val jeMenu = e.keyCode == v.menuKod && v.menu != Volby.MENU_NIKDE
-        // Panel s lístky nastavení vystřídá, přes sebe se nekreslí.
-        if (prvni && jeMenu && panel.videt) panel.schovej(hned = true)
         var vzal = lineMenu.isInitialized() && menu.klavesa(e)
+        // Panel s lístky schová až menu, které se opravdu otevřelo ([BocniMenu.ukaz]). Když ☰ patří hře, panel zůstane.
         // Je-li vepředu obrazovka Kina, dostane klávesu ona: Televize má menu vlastní a jinde by se otevřelo dvakrát.
         if (!vzal && prvni && jeMenu && v.menu == Volby.MENU_VSUDE && Vpredu.obrazovka == null) vzal = menu.ukaz()
         if (prvni && vzal) pohlceno += e.keyCode

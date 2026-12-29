@@ -331,7 +331,7 @@ internal class Obsah(private val p: Prochazeni) {
         if (Domu.povolena(c)) vyber("Zobrazit teplotu", Stitek.ROHY, { "" }, { volby.roh }, "Teplejší z obou laserů, obnovuje se po dvou vteřinách", R.drawable.ic_thermometer) { volby.roh = it; Domu.ziva?.stitek?.nastav() }
         else Radek("Zobrazit teplotu", { "zapnout službu" }, "Přes obraz smí kreslit jen služba usnadnění", R.drawable.ic_thermometer, dal = true, odchod = true) { volby.roh = Stitek.VPRAVO_NAHORE; usnadneni("V Usnadnění zapni ${jmenoSluzby()}") },
         prepinac("Přidat rozlišení", "Vstup puštěný z Kina ukáže celý signál, třeba 3840 × 2160  60 Hz  HDR. Jinak velikost videa.", R.drawable.ic_monitor, "", { volby.rohRozliseni }) { volby.rohRozliseni = it; Domu.ziva?.stitek?.nastav() },
-        prepinac("Přidat jas laseru", "Jak silně projektor zrovna svítí", R.drawable.ic_sun_medium, "", { volby.rohJas }) { volby.rohJas = it; Domu.ziva?.stitek?.nastav() })
+        prepinac("Přidat jas laseru", JAS_OVLADACE, R.drawable.ic_sun_medium, "", { volby.rohJas }) { volby.rohJas = it; Domu.ziva?.stitek?.nastav() })
     }
 
     // ---- zařízení: teploty ----
@@ -340,6 +340,11 @@ internal class Obsah(private val p: Prochazeni) {
     private var teploty: List<Teploty.Udaj> = emptyList()
     private var ventilator: Int? = null
     private var jas: Signal.Jas? = null
+    /** Ozvaly se už někdy? Řádek pak zůstane, i když jedno čtení selže, a napíše, že teď neměří. */
+    private var bylVentilator = false
+    private var bylJas = false
+    /** Které řádky stránka Všechna čidla má. Prázdná se liší podle toho, jestli už nějaké měření přišlo. */
+    private fun radkyCidel() = teploty.map { it.klic } + listOf("$bylVentilator", "$bylJas", "${zmereno == 0L}")
     private var meri = false
     /** Kdy přišlo poslední měření podle [Teploty.hodiny]. Nula = ještě žádné. */
     private var zmereno = 0L
@@ -354,9 +359,12 @@ internal class Obsah(private val p: Prochazeni) {
             p.ui.post {
                 meri = false
                 if (!p.zije) return@post
-                val jine = t.map { it.klic } != teploty.map { it.klic }
+                val pred = radkyCidel()
                 teploty = t; ventilator = f; jas = j; zmereno = Teploty.hodiny()
-                // Přibylo čidlo: řádky na stránce Všechna čidla se staví znovu. Jinak se mění jen čísla.
+                if (f != null) bylVentilator = true
+                if (j != null) bylJas = true
+                val jine = radkyCidel() != pred
+                // Přibyl jiný řádek: řádky na stránce Všechna čidla se staví znovu. Jinak se mění jen čísla.
                 if (jine && p.tady.klic == "cidla") p.kresli() else p.obnov()
             }
         }
@@ -385,8 +393,8 @@ internal class Obsah(private val p: Prochazeni) {
     /** Totéž co [TeplotyObrazovka], jen jako řádky: v bočním menu se kvůli teplotám od obrazu neodchází. */
     private fun cidla() = Stranka("Všechna čidla", "Obnovuje se po dvou vteřinách.", klic = "cidla", teploty = true) {
         teploty.map { u -> Radek(u.jmeno, { if (!cerstve) "…" else teploty.firstOrNull { it.klic == u.klic }?.takeIf { it.stupne != null }?.hodnota ?: "neměří" }, ikona = R.drawable.ic_thermometer, klic = u.klic) } +
-            listOfNotNull(ventilator?.let { Radek("Ventilátor", { ventilator?.let { "stupeň $it" } ?: "neměří" }, ikona = R.drawable.ic_activity, klic = "ventilator") },
-                jas?.let { Radek("Jas laseru", { jas?.slovy ?: "neměří" }, ikona = R.drawable.ic_sun_medium, klic = "jas") })
+            listOfNotNull(if (bylVentilator) Radek("Ventilátor", { if (!cerstve) "…" else ventilator?.let { "stupeň $it" } ?: "neměří" }, ikona = R.drawable.ic_activity, klic = "ventilator") else null,
+                if (bylJas) Radek("Jas laseru", { if (!cerstve) "…" else jas?.slovy ?: "neměří" }, JAS_OVLADACE, R.drawable.ic_sun_medium, klic = "jas") else null)
                 .ifEmpty { if (teploty.isEmpty()) listOf(Radek(if (zmereno == 0L) "Čtu čidla…" else "Projektor žádnou teplotu neukázal", tlumene = true)) else emptyList() }
     }
 
@@ -468,9 +476,9 @@ internal class Obsah(private val p: Prochazeni) {
         exportMereni("Telefon"),
         Radek("Zkontrolovat nová videa a verzi", podpis = "Videa v projektoru: " + Kino.videa(c).joinToString { Video.popis(it.lastPathSegment!!) }.ifEmpty { "zatím žádná" }, ikona = R.drawable.ic_refresh_cw, oddil = VERZE, klic = "kontrola") {
             prace("Kontroluji GitHub…", hledani = true) { Kino.zkontroluj(c.applicationContext); hledejNovou() } },
-        nabidka?.let { n -> Radek("Nainstalovat novou verzi 0.${n.cislo}", podpis = "Kino ji stáhne a otevře instalaci Androidu", ikona = R.drawable.ic_download, oddil = VERZE, odchod = true, klic = "instalace") { prace("Stahuji novou verzi…") {
+        nabidka?.let { n -> Radek("Nainstalovat novou verzi 0.${n.cislo}", podpis = "Kino ji stáhne a otevře instalaci Androidu", ikona = R.drawable.ic_download, oddil = VERZE, odchod = true, klic = "instalace") { val souhlas = p.otevreni; prace("Stahuji novou verzi…") {
             val okno = Aktualizace.priprav(c.applicationContext, n)
-            p.ui.post { instaluj(okno, "Nová verze") }
+            p.ui.post { instaluj(okno, "Nová verze", souhlas) }
         } } },
         *nase(),
         Radek("Novinky", podpis = "Co přibylo v posledních verzích", ikona = R.drawable.ic_sparkles, oddil = VERZE, dal = true, klic = "novinky") { p.otevri(novinky()) })
@@ -487,9 +495,10 @@ internal class Obsah(private val p: Prochazeni) {
      */
     private fun nase() = Nase.stav(c).map { s ->
         if (s.nova) Radek("${s.a.jmeno}: nainstalovat novou verzi", { s.popis }, "Kino ji stáhne a otevře instalaci. Je velká, chvíli to potrvá.", R.drawable.ic_download, VERZE, odchod = true, klic = "nase.${s.a.balicek}") {
+            val souhlas = p.otevreni
             prace("Stahuji ${s.a.jmeno}, chvíli to potrvá…") {
                 val okno = Nase.priprav(c.applicationContext, s.a)
-                p.ui.post { instaluj(okno, "Nová verze ${s.a.jmeno}") }
+                p.ui.post { instaluj(okno, "Nová verze ${s.a.jmeno}", souhlas) }
             }
         } else Radek(s.a.jmeno, { s.popis }, "Naše aplikace v projektoru. OK ji otevře.", R.drawable.ic_package, VERZE, odchod = true, klic = "nase.${s.a.balicek}") {
             // Stejnou cestou jako lístek, ať Domů i panel vědí, kam se odešlo.
@@ -499,10 +508,11 @@ internal class Obsah(private val p: Prochazeni) {
 
     /**
      * Okno instalátoru Androidu. Stahování trvá: kdo mezitím odešel (třeba na Xbox), tomu instalátor do hry nevyskočí.
-     * Stažený a ověřený soubor zůstane a příští OK ho použije hned.
+     * Stažený a ověřený soubor zůstane a příští OK ho použije hned. [souhlas] = při kterém otevření menu člověk instalaci
+     * potvrdil. Zavřené a znovu otevřené menu je nové rozhodnutí, televizi mu instalátor přerušit nesmí.
      */
-    private fun instaluj(okno: Intent, co: String) {
-        if (!p.zije || !p.naPlatne) { p.rekni("$co je stažená. Instalaci pustíš dalším OK."); return }
+    private fun instaluj(okno: Intent, co: String, souhlas: Int) {
+        if (!p.zije || !p.naPlatne || souhlas != p.otevreni) { p.rekni("$co je stažená. Instalaci pustíš dalším OK."); return }
         try { c.startActivity(if (c is Activity) okno else okno.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); p.odesel() }
         catch (e: android.content.ActivityNotFoundException) { p.rekni("Instalaci nejde otevřít, projektor na to nic nemá") }
         catch (e: SecurityException) { p.rekni("Instalaci projektor nedovolil") }
@@ -551,7 +561,8 @@ internal class Obsah(private val p: Prochazeni) {
 
     /** [hledani] = když to skončí jen proto, že projektor není na internetu, zkusí se to za chvilku znovu. */
     private fun prace(popis: String, hledani: Boolean = false, co: () -> Unit) {
-        if (pracuje) return
+        // Na OK má člověk dostat odpověď, i když předchozí stahování ještě běží (třeba od minulého otevření menu).
+        if (pracuje) { if (!hledani) p.rekni("Předchozí práce ještě běží, zkus to za chvilku."); return }
         pracuje = true
         p.rekni(popis)
         Thread {
@@ -787,11 +798,14 @@ internal class Obsah(private val p: Prochazeni) {
             }
         }
 
+        override fun zrus() { p.tady.misto = odkud; prac = null }
+
         fun konec(co: String) { prac = null; p.presun = null; p.kresli(); p.rekni(co) }
     }
 
     companion object {
         private const val KINO = "Kino"
+        private const val JAS_OVLADACE = "Kolik hlásí ovladač projektoru. Jestli to sedí s jasem na plátně, ověřené není."
         private const val OVLADANI = "Ovládání"
         private const val ZARIZENI = "Zařízení"
         private const val LISTKY = "Lístky"
