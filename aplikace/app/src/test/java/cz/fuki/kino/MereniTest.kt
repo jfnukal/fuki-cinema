@@ -100,10 +100,22 @@ class MereniTest {
         assertEquals(Mereni.NEJVYS, v.size); assertTrue("pojmenovaná zůstala", 1 in v && 2 in v); assertFalse(3 in v); assertTrue(4 in v)
     }
 
+    /** Popisky „1 h 15 min“ a „1 h 30 min“ se na první verzi grafu psaly přes sebe. */
+    @Test fun popiskyOsySeNeprekryvaji() {
+        for (minut in 10L..1_500L) for (delka in listOf(500f, 860f)) {
+            val o = Mereni.osa(minut * MIN, delka, 20f) { it.length * 11f }
+            val videt = o.filter { it.text != null }
+            assertTrue("$minut min: ${videt.size}", videt.size >= 2 && o.size <= 8)
+            for ((a, b) in videt.zipWithNext()) assertTrue("$minut min: ${a.text} a ${b.text}", a.vlevo + a.text!!.length * 11 + 20 <= b.vlevo)
+            assertTrue("$minut min přečnívá", videt.last().let { it.vlevo + it.text!!.length * 11 <= delka + 0.01f })
+        }
+        assertEquals(listOf("zapnutí", "30 min", "1 h", "1 h 30 min", "2 h"), Mereni.osa(134 * MIN, 860f, 20f) { it.length * 11f }.map { it.text })
+    }
+
     @Test fun dobaAOsy() {
         assertEquals("necelá minuta", Mereni.doba(0)); assertEquals("48 min", Mereni.doba(48 * MIN)); assertEquals("2 h", Mereni.doba(120 * MIN)); assertEquals("2 h 14 min", Mereni.doba(134 * MIN))
         assertEquals("59 a tři čtvrtě minuty je hodina", "1 h", Mereni.doba(60 * MIN - 15_000))
-        assertEquals(5L, Mereni.krokCasu(10 * MIN)); assertEquals(30L, Mereni.krokCasu(4 * 60 * MIN)); assertEquals(120L, Mereni.krokCasu(9 * 60 * MIN)); assertEquals(1_440L, Mereni.krokCasu(200 * 60 * MIN))
+        assertEquals(5L, Mereni.krokCasu(10 * MIN)); assertEquals(60L, Mereni.krokCasu(4 * 60 * MIN)); assertEquals(120L, Mereni.krokCasu(9 * 60 * MIN)); assertEquals(1_440L, Mereni.krokCasu(200 * 60 * MIN))
         assertEquals(30..80, Mereni.rozsah(listOf(38.0, 77.0))); assertEquals("chvění o stupeň nemá vyplnit graf", 70..90, Mereni.rozsah(listOf(71.0, 72.0))); assertEquals("okraj na desítce", 30..90, Mereni.rozsah(listOf(40.0, 80.0)))
     }
 }

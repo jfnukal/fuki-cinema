@@ -255,12 +255,10 @@ internal class GrafTeplot(c: Context) : View(c) {
         p.style = Paint.Style.STROKE; p.strokeWidth = maxOf(1f, 1.5f * u); p.color = 0x24FFFFFF
         pismo.textAlign = Paint.Align.RIGHT
         for (t in rozsah.first..rozsah.last step 10) { k.drawLine(vlevo, y(t.toDouble()), vpravo, y(t.toDouble()), p); k.drawText("$t °", vlevo - 14 * u, y(t.toDouble()) + 9 * u, pismo) }
-        val krok = Mereni.krokCasu(doKdy) * 60_000
-        for (ms in 0..doKdy step krok) {
-            // Poslední popisek by přečníval přes okraj.
-            pismo.textAlign = if (ms == 0L) Paint.Align.LEFT else if (x(ms) > vpravo - 60 * u) Paint.Align.RIGHT else Paint.Align.CENTER
-            k.drawLine(x(ms), dole, x(ms), dole + 8 * u, p)
-            k.drawText(if (ms == 0L) "zapnutí" else Mereni.doba(ms), x(ms), height - 10 * u, pismo)
+        pismo.textAlign = Paint.Align.LEFT
+        for (z in Mereni.osa(doKdy, vpravo - vlevo, 24 * u) { pismo.measureText(it) }) {
+            k.drawLine(x(z.ms), dole, x(z.ms), dole + 8 * u, p)
+            z.text?.let { k.drawText(it, vlevo + z.vlevo, height - 10 * u, pismo) }
         }
 
         p.strokeWidth = 4 * u; p.strokeJoin = Paint.Join.ROUND; p.strokeCap = Paint.Cap.ROUND

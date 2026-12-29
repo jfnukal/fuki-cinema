@@ -167,8 +167,20 @@ internal object Mereni {
 
     // ---- osy grafu ----
 
-    /** Po kolika minutách jsou značky na časové ose, ať jich je nejvýš osm. */
-    fun krokCasu(ms: Long): Long = longArrayOf(5, 10, 15, 30, 60, 120, 180, 240, 360, 720).firstOrNull { ms / 60_000 / it <= 8 } ?: 1_440
+    /** Po kolika minutách jsou značky na časové ose, ať jich je nejvýš šest. */
+    fun krokCasu(ms: Long): Long = longArrayOf(5, 10, 15, 30, 60, 120, 180, 240, 360, 720).firstOrNull { ms <= it * 6 * 60_000 } ?: 1_440
+    /** Popisek časové osy: ke které značce patří a kde začíná. Text null = na tenhle už není místo, zbude jen čárka. */
+    class Znacka(val ms: Long, val text: String?, val vlevo: Float)
+    /** Časová osa od zapnutí do [ms], dlouhá [delka]. Popisky nepřečnívají přes kraje a nepřekrývají se, [sirka] je měří. */
+    fun osa(ms: Long, delka: Float, mezera: Float, sirka: (String) -> Float): List<Znacka> {
+        val v = ArrayList<Znacka>(); var volno = 0f
+        for (t in 0..ms step krokCasu(ms) * 60_000) {
+            val text = if (t == 0L) "zapnutí" else doba(t); val w = sirka(text)
+            val vlevo = if (t == 0L) 0f else (delka * t / ms - w / 2).coerceIn(0f, maxOf(0f, delka - w))
+            if (vlevo < volno) v += Znacka(t, null, vlevo) else { v += Znacka(t, text, vlevo); volno = vlevo + w + mezera }
+        }
+        return v
+    }
     /** Od kolika do kolika stupňů je graf. Celé desítky, nejmíň dvacet stupňů, ať drobné chvění nevypadá jako výkyv. */
     fun rozsah(hodnoty: List<Double>): IntRange {
         if (hodnoty.isEmpty()) return 20..80
