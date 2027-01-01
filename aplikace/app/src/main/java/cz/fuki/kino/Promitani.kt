@@ -102,7 +102,11 @@ internal class Napis(c: Context, private val v: Vzhled) : View(c) {
     private val odkud = Rect()
     private val kam = RectF()
     private val barva = Paint(Paint.FILTER_BITMAP_FLAG)
-    private val pismo = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Vzhled.BILA; typeface = Vzhled.pismo(c, true); setShadowLayer(v.px(18).toFloat(), 0f, v.px(4).toFloat(), 0x90000000.toInt()) }
+    private val rez = Vzhled.pismo(c, true)
+    /** Jména lístků nakreslená předem, viz [priprav]. */
+    private val hotova = java.util.concurrent.ConcurrentHashMap<String, Slovo>()
+    internal val pripravena: Set<String> get() = hotova.keys.toSet()
+    private fun pero() = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Vzhled.BILA; typeface = rez; setShadowLayer(v.px(18).toFloat(), 0f, v.px(4).toFloat(), 0x90000000.toInt()) }
     /** Místo kolem písmen, ať se neuřízne jejich stín. */
     private val okraj = v.px(OKRAJ)
 
@@ -116,7 +120,7 @@ internal class Napis(c: Context, private val v: Vzhled) : View(c) {
         beh?.cancel()
         // Kdo lístky rychle přejíždí, vidí odjíždět jen to jméno, které bylo naposledy.
         stare = nove
-        nove = if (co.isEmpty()) null else nakresli(co)
+        nove = if (co.isEmpty()) null else hotova[co] ?: nakresli(co)
         val celkem = maxOf(DOLU_MS + (nove?.kraje?.size ?: 0) * PO_MS, NAHORU_MS + (stare?.kraje?.size ?: 0) * PRYC_MS)
         beh = ValueAnimator.ofFloat(0f, celkem).apply {
             duration = celkem.toLong(); interpolator = null
@@ -125,14 +129,21 @@ internal class Napis(c: Context, private val v: Vzhled) : View(c) {
         }
     }
 
-    /** Hned v konečném stavu, bez pohybu. */
-    fun dokonci() { beh?.end(); stare = null; invalidate() }
+    /**
+     * Nakreslí jména lístků předem a mimo hlavní vlákno. Velké písmo se stínem se kreslí desítky milisekund a při
+     * přejíždění lístků by o ně pohyb škubl (Fuki 1. 1.: „jednou jsem zaznamenal vyložený sek“).
+     */
+    fun priprav(jmena: List<String>) {
+        hotova.keys.retainAll(jmena.toSet())
+        for (j in jmena) if (j.isNotEmpty() && !hotova.containsKey(j)) hotova[j] = nakresli(j)
+    }
 
     private fun nakresli(co: String): Slovo {
         val m = Rect()
+        val pismo = pero()
         pismo.textSize = v.px(PISMO).toFloat()
         pismo.getTextBounds(co, 0, co.length, m)
-        val misto = width.takeIf { it > 0 } ?: v.px(SIRKA)
+        val misto = v.px(SIRKA)
         // Dlouhé jméno a háčky nad velkým písmenem se zmenší, neuříznou.
         val k = minOf(1f, (misto - 2f * okraj) / pismo.measureText(co).coerceAtLeast(1f), (v.px(VYSKA) - 2f * okraj) / m.height().coerceAtLeast(1))
         if (k < 1f) { pismo.textSize *= k; pismo.getTextBounds(co, 0, co.length, m) }
@@ -168,10 +179,11 @@ internal class Napis(c: Context, private val v: Vzhled) : View(c) {
 
     companion object {
         const val SIRKA = 1660
-        const val VYSKA = 430
+        const val VYSKA = 360
         /** O kolik bodů od levé a spodní hrany prvku stojí písmo. Je to místo na stín. */
         const val OKRAJ = 24
-        private const val PISMO = 310
+        /** Fuki na plátně 1. 1.: z původních 310 „bych zmenšil o cca 15 až 20 procent“. */
+        private const val PISMO = 255
         private const val DOLU_MS = 520f
         private const val PO_MS = 18f
         private const val NAHORU_MS = 260f
@@ -189,7 +201,9 @@ internal class Svetlo(c: Context) : View(c) {
     private fun prebarvi() {
         if (width == 0) return
         val b = barva and 0xFFFFFF
-        zare.shader = RadialGradient(width * .18f, height * 1.06f, width * .5f, intArrayOf(b or (0x3C shl 24), b or (0x16 shl 24), b), floatArrayOf(0f, .5f, 1f), Shader.TileMode.CLAMP)
+        // Ležatý ovál za lístky, který ke kraji obrazu zhasne. Světlo až do rohu na plátně obkreslilo hranu promítaného obrazu.
+        zare.shader = RadialGradient(0f, 0f, 1f, intArrayOf(b or (0x40 shl 24), b or (0x1C shl 24), b), floatArrayOf(0f, .5f, 1f), Shader.TileMode.CLAMP).apply {
+            setLocalMatrix(Matrix().apply { setScale(width * SIRE, height * VYSE); postTranslate(width * SIRE, height * (1f - VYSE)) }) }
     }
 
     override fun onSizeChanged(s: Int, v: Int, a: Int, b: Int) {
@@ -200,8 +214,10 @@ internal class Svetlo(c: Context) : View(c) {
     override fun hasOverlappingRendering() = false
     override fun onDraw(k: Canvas) {
         k.drawRect(0f, 0f, width * .62f, height.toFloat(), tma)
-        k.drawRect(0f, height * 1.06f - width * .5f, width * .7f, height.toFloat(), zare)
+        k.drawRect(0f, height * (1f - 2 * VYSE), width * 2 * SIRE, height.toFloat(), zare)
     }
+
+    private companion object { const val SIRE = .34f; const val VYSE = .24f }
 }
 
 /**
