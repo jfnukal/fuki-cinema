@@ -56,8 +56,9 @@ class Panel(private val c: Context, private val typOkna: Int = WindowManager.Lay
     private val tik = object : Runnable { override fun run() { if (okno != null) { kresli(); ui.postDelayed(this, 15_000) } } }
 
     val videt get() = okno != null
-    /** Lístek Nastavení na panelu otevře nastavení přes obraz. Vrací false = nejde to, otevře se velké. */
-    internal var naNastaveni: () -> Boolean = { false }
+    /** Jak dopadl lístek Nastavení: vysunulo se přes obraz, patří sem velké, nebo Android okno odmítl. */
+    internal enum class Nastaveni { PRES_OBRAZ, VELKE, ODMITNUTO }
+    internal var naNastaveni: () -> Nastaveni = { Nastaveni.VELKE }
     internal val nabidka get() = listky.map { it.jmeno }
 
     /** Ukáže panel a zeptá se domácího panelu. Co bylo načtené minule, je vidět hned. Sám se po chvíli schová. */
@@ -133,8 +134,19 @@ class Panel(private val c: Context, private val typOkna: Int = WindowManager.Lay
 
     private fun otevri() {
         val l = listky.getOrNull(vyber)
+        // Panel se zavírá, až když je jasné, co přijde místo něj. Velké nastavení by člověka po odmítnutém okně odvedlo ze hry.
+        if (l?.druh == "nastaveni") when (naNastaveni()) {
+            Nastaveni.PRES_OBRAZ -> { schovej(); return }
+            Nastaveni.ODMITNUTO -> {
+                okDole = false
+                ui.removeCallbacks(schovat); ui.postDelayed(schovat, dobaMs)
+                android.widget.Toast.makeText(c, "Nastavení se teď přes obraz otevřít nedalo. Zkus OK ještě jednou.", android.widget.Toast.LENGTH_LONG).show()
+                return
+            }
+            Nastaveni.VELKE -> Unit
+        }
         schovej()
-        if (l == null || l.druh == "nastaveni" && naNastaveni()) return
+        if (l == null) return
         Spousteni.spust(c, l)?.let { android.widget.Toast.makeText(c, "${l.jmeno}: $it", android.widget.Toast.LENGTH_LONG).show() }
     }
 
