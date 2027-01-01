@@ -50,6 +50,20 @@ class Plocha : Platno() {
     internal lateinit var znamky: LinearLayout
     private lateinit var odpocet: TextView
     private lateinit var panel: LinearLayout
+    /** Vzhled „Promítání“, viz [Promitani]: velké jméno lístku, věta pod ním, světlo podle videa a sklo karty Dnes. */
+    internal lateinit var napis: Napis
+    internal lateinit var veta: TextView
+    internal lateinit var dodatek: TextView
+    internal lateinit var svetlo: Svetlo
+    private lateinit var podJmenem: LinearLayout
+    private val skloDnes by lazy { SkloVidea(v, v.px(96), v.px(64), resources.displayMetrics.widthPixels, vyska) }
+    private val tmaveSklo by lazy { v.sklo(28) }
+    private var promitani: Boolean? = null
+    private var den: Dnes.Den? = null
+    private var videoVidet: String? = null
+    private var program: Map<String, Tv.Radek> = emptyMap()
+    private var jmenaAplikaci = emptyList<String>()
+    private var teploty = emptyList<Teploty.Udaj>()
     private var vybranyTitul: Titul? = null
     private var uvod: Uvod? = null
     /** Karta s novinkami po nové verzi. Null = není co ukázat nebo už ji člověk zavřel. */
@@ -105,6 +119,9 @@ class Plocha : Platno() {
             napisRadek()
             procistiStihnu()
             vyberCasu?.obnov()
+            // Teploty stárnou, s každou minutou se čtou znovu. I konec pořadu v televizi se mění s časem.
+            zmerTeploty()
+            napisVetu()
             casovac.postDelayed(this, 60_000 - System.currentTimeMillis() % 60_000)
         }
     }
@@ -143,7 +160,8 @@ class Plocha : Platno() {
 
     private fun sestav(): View {
         koren = FrameLayout(this).apply { clipChildren = false; setBackgroundColor(Color.BLACK) }
-        video = VideoPozadi(this)
+        video = VideoPozadi(this).apply { videtVideo = { obarvi(Video.popis(it.lastPathSegment.orEmpty())) } }
+        svetlo = Svetlo(this)
         fotka = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; alpha = 0f }
         koren.addView(video, MATCH_PARENT, MATCH_PARENT)
         koren.addView(fotka, MATCH_PARENT, MATCH_PARENT)
@@ -154,6 +172,7 @@ class Plocha : Platno() {
         koren.addView(View(this).apply { background = GradientDrawable().apply { gradientType = GradientDrawable.RADIAL_GRADIENT; gradientRadius = v.px(1150).toFloat(); setGradientCenter(1f, 0f); colors = intArrayOf(0xB8000000.toInt(), 0x70000000, 0) } },
             FrameLayout.LayoutParams(v.px(1400), v.px(760), Gravity.TOP or Gravity.END))
 
+        koren.addView(svetlo, MATCH_PARENT, MATCH_PARENT)
         obsah = FrameLayout(this).apply { clipChildren = false; clipToPadding = false }
         koren.addView(obsah, FrameLayout.LayoutParams(MATCH_PARENT, vyska * 2))
         obsah.addView(prvniStrana(), FrameLayout.LayoutParams(MATCH_PARENT, vyska))
@@ -181,6 +200,12 @@ class Plocha : Platno() {
 
     private fun prvniStrana() = FrameLayout(this).apply {
         clipChildren = false
+        napis = Napis(context, v)
+        addView(napis, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.BOTTOM or Gravity.START).apply { leftMargin = v.px(96 - Napis.OKRAJ); bottomMargin = v.px(PATA_JMENA - Napis.OKRAJ) })
+        veta = v.text(38, Vzhled.BILA, true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END; maxWidth = v.px(1150) }
+        dodatek = v.text(30, Vzhled.TLUMENA).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END; maxWidth = v.px(520) }
+        podJmenem = LinearLayout(context).apply { gravity = Gravity.BOTTOM; addView(veta); addView(dodatek) }
+        addView(podJmenem, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.BOTTOM or Gravity.START).apply { leftMargin = v.px(98); bottomMargin = v.px(354) })
         listky = LinearLayout(context).apply { clipChildren = false; clipToPadding = false; setPadding(v.px(34), v.px(32), v.px(34), v.px(32)) }
         val posuv = HorizontalScrollView(context).apply {
             isHorizontalScrollBarEnabled = false
@@ -227,6 +252,7 @@ class Plocha : Platno() {
         // Lístek TV přibude po aktualizaci sám, jednou.
         Tv.nabidni(this)
         nakresliListky()
+        nastavPromitani()
         if (strana == 0) ukazOdlozene()
         video.stoji = false
         video.stridani = volby.stridani
@@ -249,10 +275,19 @@ class Plocha : Platno() {
         casovac.postDelayed({ Pojistka.vporadku(this); PoZapnuti.povedloSe(this, cislo) }, drziMs)
     }
 
-    private fun spust(l: Listek) {
+    /** OK na lístku: útržek se utrhne a z lístku se rozevře to, co otevírá. Spuštění se tím nezdrží ani o okamžik. */
+    private fun spustZ(w: ListekView) {
+        if (promitani != true || w.width == 0) return spust(w.listek)
+        w.utrhni()
+        spust(w.listek, android.app.ActivityOptions.makeClipRevealAnimation(w, 0, 0, w.width, w.height).toBundle())
+    }
+    private fun zacelListky() { for (i in 0 until listky.childCount) (listky.getChildAt(i) as ListekView).zacel() }
+
+    private fun spust(l: Listek, jak: Bundle? = null) {
         // Televize potřebuje dekodér hned. Pozadí se proto zavře před jejím otevřením, ne až plocha zmizí z plátna.
         if (l.druh == "tv") video.stoji = true
-        Spousteni.spust(this, l)?.let { t ->
+        Spousteni.spust(this, l, jak)?.let { t ->
+            zacelListky()
             if (!zhasnuto) video.stoji = false
             Toast.makeText(this, "${l.jmeno}: $t", Toast.LENGTH_LONG).show()
         }
@@ -264,7 +299,21 @@ class Plocha : Platno() {
         naPopredi = android.os.SystemClock.uptimeMillis()
         if (vpreduOd == 0L) vpreduOd = naPopredi
         pauzaOd = 0
-        if (::obsah.isInitialized && !zhasnuto) video.stoji = false
+        if (!::obsah.isInitialized) return
+        zacelListky()
+        if (!zhasnuto) video.stoji = false
+    }
+
+    /**
+     * Po čerstvém zapnutí si Android může myslet, že se ovládá dotykem, a výběr při zobrazení plochy zruší. Žádný lístek
+     * by pak nesvítil až do prvního stisku. Výběr se proto vrátí na lístek, na kterém byl.
+     */
+    override fun onWindowFocusChanged(ano: Boolean) {
+        super.onWindowFocusChanged(ano)
+        if (!ano || !::obsah.isInitialized) return
+        listky.post {
+            if (currentFocus == null && strana == 0) (0 until listky.childCount).map(listky::getChildAt).let { l -> l.firstOrNull { (it as ListekView).listek == jmenovany } ?: l.firstOrNull() }?.requestFocusFromTouch()
+        }
     }
 
     override fun onPause() { naPopredi = 0; pauzaOd = android.os.SystemClock.uptimeMillis(); super.onPause() }
@@ -318,7 +367,7 @@ class Plocha : Platno() {
         Pojistka.vporadku(this)
         PoZapnuti.povedloSe(this, pokus)
     }
-    override fun onDestroy() { super.onDestroy(); prace.shutdownNow(); hledani.shutdownNow(); if (::obrazky.isInitialized) obrazky.konec() }
+    override fun onDestroy() { super.onDestroy(); prace.shutdownNow(); hledani.shutdownNow(); mereni.shutdownNow(); if (::obrazky.isInitialized) obrazky.konec() }
 
     private fun nakresliListky() {
         val nove = Spousteni.listky(this)
@@ -342,7 +391,7 @@ class Plocha : Platno() {
             val ikona = if (l.druh == "app") try { packageManager.getApplicationIcon(l.cil) } catch (e: android.content.pm.PackageManager.NameNotFoundException) { null } else null
             listky.addView(ListekView(this, l, ikona, podoba).apply {
                 maly = i >= velkych
-                setOnClickListener { spust(l) }
+                setOnClickListener { spustZ(this) }
                 // Podržené OK: nastavení právě tohohle lístku. Kde není co nastavit, zůstává to obyčejné OK.
                 setOnLongClickListener { Spousteni.poPodrzeni(l)?.let { kam -> startActivity(Intent(this@Plocha, Obrazovka::class.java).putExtra(Spousteni.KAM, kam).putExtra(Spousteni.KTERY, i)); true } ?: false }
             }, LinearLayout.LayoutParams(v.px(if (i < velkych) podoba.sirka else podoba.utrzek), v.px(podoba.vyska)).apply { if (i < nove.size - 1) rightMargin = v.px(podoba.mezera) })
@@ -382,6 +431,93 @@ class Plocha : Platno() {
         })
     }
 
+    // ---- Promítání: velké jméno lístku, co v něm je a barva podle videa ----
+
+    /** Přepnutí z nastavení platí hned po návratu na plochu, nic se kvůli němu neotvírá znovu. */
+    private fun nastavPromitani() {
+        val ano = volby.promitani
+        if (ano == promitani) return
+        promitani = ano
+        fun velikost(t: TextView, px: Int) = t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, v.px(px).toFloat())
+        velikost(hodiny, if (ano) 150 else 96); velikost(datum, if (ano) 34 else 32); velikost(pocasi, if (ano) 30 else 28)
+        datum.setTextColor(if (ano) Vzhled.BILA else Vzhled.DATUM)
+        for (w in listOf(napis, podJmenem, svetlo)) w.visibility = if (ano) View.VISIBLE else View.GONE
+        dnes.background = if (ano) skloDnes else tmaveSklo
+        dnes.setPadding(v.px(32), v.px(24), v.px(36), v.px(26))
+        if (ano) { obarvi(videoVidet); jmenovany?.let { napis.ukaz(it.jmeno); napisVetu() } }
+        ukazDnes(den)
+    }
+
+    private fun obarvi(jmeno: String?) {
+        videoVidet = jmeno
+        if (promitani != true) return
+        skloDnes.obraz(Promitani.obrazek(this, jmeno))
+        val nova = Promitani.barva(jmeno)
+        if (nova == svetlo.barva) return
+        svetlo.barva = nova
+        den?.let(::ukazDnes)
+    }
+
+    /** Světlo a ztmavení patří k lístkům. Nad filmy a v klidu jen překážejí. */
+    private fun rozsvit(ms: Long) { svetlo.animate().alpha(if (strana == 0 && !vKlidu) 1f else 0f).setDuration(ms).start() }
+
+    private var jmenovany: Listek? = null
+    private fun ukazJmeno(l: Listek) {
+        if (l == jmenovany) return
+        jmenovany = l
+        if (promitani != true) return
+        napis.ukaz(l.jmeno)
+        zmerTeploty()
+        napisVetu()
+        podJmenem.animate().cancel()
+        podJmenem.alpha = 0f
+        podJmenem.animate().alpha(1f).setDuration(300).setStartDelay(120).start()
+    }
+
+    private fun napisVetu() {
+        val l = jmenovany ?: return
+        if (promitani != true) return
+        val ted = System.currentTimeMillis()
+        fun prvni(druh: String) = ukazane.rady.firstOrNull { it.first.druh == druh }?.second?.firstOrNull()
+        val s = if (l.druh == "tv") Tv.podleOznaceni(volby.tvStanice, if (volby.tvPrima) Tv.NA_POROVNANI else emptyList()) else null
+        val x = Promitani.veta(l, Promitani.Data(prvni("rozkoukane"), prvni("nove"), s?.jmeno.orEmpty(), Tv.popis(program[s?.id], ted), Znamky.doma, jmenaAplikaci, teploty), ted)
+        veta.text = x.hlavni
+        dodatek.text = x.vedle
+        dodatek.setPadding(if (x.hlavni.isEmpty()) 0 else v.px(28), 0, 0, v.px(2))
+    }
+
+    /** Čte soubory ovladače, proto mimo hlavní vlákno, a jen když je co ukázat. */
+    private fun zmerTeploty() {
+        if (promitani != true || jmenovany?.druh != "nastaveni" || vKlidu || hledani.isShutdown) return
+        zkus { mereni.execute { val t = Teploty.nacti(); runOnUiThread { teploty = t; napisVetu() } } }
+    }
+    private val mereni = Executors.newSingleThreadExecutor()
+
+    /** Co běží v televizi a jaké aplikace v projektoru jsou. Ptá se jen kvůli lístkům, které na ploše opravdu jsou. Mimo hlavní vlákno. */
+    private fun doplnVety() {
+        if (!volby.promitani) return
+        val druhy = Spousteni.listky(this).map { it.druh }
+        val p = if ("tv" in druhy) zkus { Tv.program(this) }?.associateBy { it.stanice.id } else null
+        val a = if ("vse" in druhy) SeznamAplikaci.rozdel(Spousteni.aplikace(this), volby.aplikaceHlavni, volby.aplikaceSkryte).let { it.hlavni + it.ostatni }.take(5).map { it.jmeno } else emptyList()
+        runOnUiThread { p?.let { program = it }; jmenaAplikaci = a; napisVetu() }
+    }
+
+    /** Karta Dnes nad velkým jménem: čas v barvě videa a vedle, co se děje. */
+    private fun ukazDnesKratce(u: Dnes.Den) {
+        dnes.addView(LinearLayout(this).apply {
+            addView(v.text(30, tucne = true, co = u.nadpis))
+            if (u.svatek.isNotEmpty()) addView(v.text(28, Vzhled.TLUMENA, co = u.svatek), mezera().apply { leftMargin = v.px(20) })
+        })
+        val radky = Promitani.dnes(u)
+        val casy = radky.map { (cas, _) -> v.text(30, if (cas == "zítra") Vzhled.TLUMENA else svetlo.barva, true, cas) }
+        // Časy pod sebou jsou stejně široké, ať názvy začínají v jedné čáře.
+        val sirka = casy.filter { it.text.isNotEmpty() }.maxOfOrNull { it.paint.measureText("${it.text}") }?.let { Math.ceil(it.toDouble()).toInt() + v.px(20) } ?: 0
+        for ((i, r) in radky.withIndex()) dnes.addView(LinearLayout(this).apply {
+            addView(casy[i], LinearLayout.LayoutParams(sirka, WRAP_CONTENT))
+            addView(v.text(30, if (r.first.isEmpty() || r.first == "zítra") Vzhled.TLUMENA else Vzhled.BILA, co = r.second).apply { maxLines = 1; maxWidth = v.px(560); ellipsize = TextUtils.TruncateAt.END })
+        }, mezera(nahore = if (i == 0) 12 else 8))
+    }
+
     /** Podle toho, co je vybrané, se mění strana, popis i pozadí. */
     private fun vybrano(co: View) {
         if (co is ListekView) listky.indexOfChild(co).takeIf { it >= 0 }?.let(::rozdelListky)
@@ -389,6 +525,7 @@ class Plocha : Platno() {
         (co as? Karta)?.let { naRadu(it.rada) }
         naStranu(if (co is Karta) 1 else if (co is ListekView) 0 else return)
         casovac.removeCallbacksAndMessages(SCENA)
+        if (co is ListekView) ukazJmeno(co.listek)
         if (co is KartaCasu) return popisCasu()
         if (t != null) {
             vybranyTitul = t; nazev.text = t.nazev; napisRadek(); popis.text = t.popis
@@ -430,6 +567,7 @@ class Plocha : Platno() {
         if (s == strana) return
         strana = s
         video.ticho = vKlidu || s == 1
+        rozsvit(320)
         obsah.animate().translationY(-s * vyska.toFloat()).setDuration(320).start()
         // Až plakáty odjedou z obrazovky.
         if (s == 0) casovac.postDelayed({ if (strana == 0) { ukazOdlozene(); procistiStihnu() } }, 400)
@@ -462,7 +600,9 @@ class Plocha : Platno() {
             val u = Dnes.nacti(this)
             runOnUiThread { ukazDnes(u) }
             val z = zkus { Znamky.zjisti(this) }.orEmpty()
-            runOnUiThread { ukazZnamky(z) }
+            runOnUiThread { ukazZnamky(z); napisVetu() }
+            // Vedle, ať pomalá odpověď televize nezdrží filmy.
+            zkus { mereni.execute { doplnVety() } }
             if (plex.prihlasen) {
                 val r = volby.rady.toMutableList()
                 // V prosinci přibude sama: hned za rozkoukané, jinak první.
@@ -505,9 +645,11 @@ class Plocha : Platno() {
     private fun <T> zkus(co: () -> T): T? = try { co() } catch (e: Exception) { android.util.Log.w("FukiKino", e.javaClass.simpleName); null }
 
     private fun ukazDnes(u: Dnes.Den?) {
+        den = u
         dnes.visibility = if (u == null) View.GONE else View.VISIBLE
         if (u == null) return
         dnes.removeAllViews()
+        if (promitani == true) return ukazDnesKratce(u)
         dnes.addView(v.text(26, Vzhled.DATUM, co = u.nadpis))
         if (u.svatek.isNotEmpty()) dnes.addView(v.text(26, Vzhled.TLUMENA, co = u.svatek), mezera(nahore = 8))
         if (u.udalosti.isEmpty()) dnes.addView(v.text(32, co = u.prazdno), mezera(nahore = 14))
@@ -534,6 +676,7 @@ class Plocha : Platno() {
         odlozene = n.takeIf { strana == 1 && it != ukazane }
         if (strana == 1 || n == ukazane) return
         ukazane = n
+        napisVetu()
         val t = n.rady
         rady.removeAllViews()
         radaStihnu = null
@@ -672,9 +815,12 @@ class Plocha : Platno() {
         if (ano) zavriVyber()
         obsah.animate().alpha(if (ano) 0f else 1f).setDuration(if (ano) 1_200 else 200).start()
         if (strana == 1) fotka.animate().alpha(if (ano) 0f else 1f).setDuration(600).start()
+        rozsvit(if (ano) 1_200 else 200)
+        // Hodiny v Promítání jsou větší už na ploše. V klidu mají být velké stejně jako dřív.
+        val krat = if (promitani == true) KLID_PROMITANI else KLID
         panel.pivotX = panel.width.toFloat()
         panel.pivotY = 0f
-        panel.animate().scaleX(if (ano) KLID else 1f).scaleY(if (ano) KLID else 1f).setDuration(if (ano) 1_200 else 200).start()
+        panel.animate().scaleX(if (ano) krat else 1f).scaleY(if (ano) krat else 1f).setDuration(if (ano) 1_200 else 200).start()
     }
 
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
@@ -746,6 +892,9 @@ class Plocha : Platno() {
         private const val RADA = 344
         /** Kolikrát se v klidu zvětší hodiny. */
         private const val KLID = 1.9f
+        private const val KLID_PROMITANI = 1.35f
+        /** Jak vysoko nad spodkem plátna stojí velké jméno. */
+        private const val PATA_JMENA = 424
         /** Odkud shora začíná název filmu. */
         private const val NAHORE = 48
     }

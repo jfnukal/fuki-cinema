@@ -34,6 +34,8 @@ class VideoPozadi(c: Context) : FrameLayout(c), SurfaceHolder.Callback {
      */
     internal var ukazka: Uri? = null
         private set
+    /** Nové video je právě vidět. Podle něj má plocha barvu, viz [Promitani]. */
+    internal var videtVideo: (Uri) -> Unit = {}
     private var vadnych = 0
     private var hrajeUri: Uri? = null
     private val dalsi = Runnable { vystridej() }
@@ -144,6 +146,7 @@ class VideoPozadi(c: Context) : FrameLayout(c), SurfaceHolder.Callback {
                 if (!platne) return
                 hodiny.removeCallbacksAndMessages(SNIMEK)
                 tma.animate().alpha(0f).setDuration(700).start()
+                videtVideo(v)
                 // První snímek nestačí. V pořádku je video, až když chvíli vydrží hrát.
                 za(stabilniMs, STABILNI) { vadnych = 0; restartu = 0 }
             }

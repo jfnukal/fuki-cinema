@@ -1,4 +1,11 @@
 [
+ {"cislo": 22, "kdy": "1. 1. 2027", "co": [
+    "Plocha má nový vzhled Promítání: velké jméno lístku přes video a větší hodiny.",
+    "Pod jménem je, co v lístku čeká: rozkoukaný film, pořad v televizi, nákup nebo teplota laserů.",
+    "Karta Dnes je skleněná a časy v ní mají barvu podle videa.",
+    "Po OK se lístek utrhne a další obrazovka se rozevře z jeho místa.",
+    "Chceš původní plochu? Nastavení → Vzhled plochy → Plocha."
+  ]},
  {"cislo": 21, "kdy": "29. 12. 2026", "co": [
     "Nastavení má nový vzhled: vlevo osm oblastí, vpravo hned vidíš, co v nich je.",
     "Při televizi zmáčkni ☰ a nastavení se vysune z boku. Obraz i zvuk běží dál. Mělo by jít i přes hru a Plex.",
