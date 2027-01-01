@@ -161,6 +161,8 @@ object Spousteni {
     private fun otevri(c: Context, z: Intent, jak: Bundle? = null): String? = try {
         // Nový výběr platí víc než předchozí Domů. Jinak by rychlé Domů a Xbox skočilo zpátky do Kina.
         Domu.stisk = 0
-        c.startActivity(z.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), jak); null
+        z.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (jak == null) c.startActivity(z) else c.startActivity(z, jak)
+        null
     } catch (e: ActivityNotFoundException) { "Nejde otevřít" } catch (e: SecurityException) { "Projektor to nedovolil" }
 }

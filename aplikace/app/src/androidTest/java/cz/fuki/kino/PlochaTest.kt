@@ -178,6 +178,8 @@ class PlochaTest {
     /** Fuki 1. 1. 2027: „Promítání, ALE spodní lišta naše… a udělat to jako možnost nastavit.“ */
     @Test fun promitani() {
         videa("More", "Kinosal", "Tunel")
+        // Skutečná videa má jen pokus se snímky. Jinde je nahradí přehrávač, který řekne, že je video vidět.
+        if (!File("/data/local/tmp/fuki-videa/Tunel.mp4").canRead()) nahradni { it.u.pripraveno(); it.u.videt() }
         karty("complexappandroid" to "Kinosal", "hdmi3" to "Tunel")
         val v = Volby(c)
         v.domaZna = true

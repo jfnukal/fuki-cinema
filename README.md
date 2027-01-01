@@ -27,11 +27,11 @@ Jen jedna tapeta: v `nastaveni.json` napiš `"jen": "Storm"`. Zpět na všechny:
 Menší verze pro vypnuté 4K (nepovinná): `Storm-1080p.mp4`.
 
 Video ke konkrétní kartě: `"karty": { "HDMI 3": "Tunel" }`. Klíč je název karty nebo balíček aplikace, hodnota název videa bez přípony.
-
-Barva podle videa ve vzhledu Promítání: nové video potřebuje v aplikaci barvu (`BARVY` v `Promitani.kt`) a malý rozmazaný obrázek `aplikace/app/src/main/assets/sceny/<Název>.jpg` (96 × 54). Bez nich zůstane jantarová a karta Dnes tmavá.
 Na ploše Kino se takové video pustí hned po vybrání lístku a pak se střídají všechna. V Projectivy hraje, jen když je karta vybraná. Platí pro aplikaci Fuki Kino, Overflight ho střídá s ostatními.
 
 Video jen na část roku: `"obdobi": { "Zima": "12-01/01-06" }` (měsíc-den od/do). Ukazuje ho jen aplikace Fuki Kino, Overflight ne.
+
+Barva podle videa ve vzhledu Promítání: nové video potřebuje v aplikaci barvu (`BARVY` v `Promitani.kt`) a malý rozmazaný obrázek `aplikace/app/src/main/assets/sceny/<Název>.jpg` (96 × 54). Bez nich zůstane jantarová a karta Dnes tmavá.
 
 Zvuk: na ploše Kino hraje, když ho video má (hlasitost v Nastavení → Pozadí a videa). V klidové obrazovce a u řad filmů je ticho.
 
