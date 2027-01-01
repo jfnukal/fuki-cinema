@@ -246,6 +246,37 @@ class PlochaTest {
         Teploty.sys = File("/sys"); sys.deleteRecursively()
     }
 
+    /** Kontrola Codexu u #74: po probuzení nesmí být vidět staré teploty a pomalý program televize je nesmí zdržet. */
+    @Test fun teplotyPoProbuzeniJsouCerstve() {
+        videa()
+        val v = Volby(c); v.domaZna = true; v.listky = listOf(devet[2], devet[8])
+        val sys = File(c.cacheDir, "promitani-sys"); Teploty.sys = sys
+        fun lasery(vararg t: Int) { for ((i, x) in t.withIndex()) File(sys, "class/projector/laser-projector/projector-${i + 2}-temp").run { mkdirs(); File(this, "temp").writeText("${x}000") } }
+        val pust = CountDownLatch(1); val zacal = CountDownLatch(1); val dotazu = java.util.concurrent.atomic.AtomicInteger()
+        Tv.zdrojProgramu = { dotazu.incrementAndGet(); zacal.countDown(); pust.await(40, TimeUnit.SECONDS); emptyList() }
+        try {
+            lasery(76, 77)
+            val p = otevri()
+            assertTrue("program ČT se stahuje a neodpovídá", zacal.await(10, TimeUnit.SECONDS))
+            while (vybrane(p) != "Nastavení") klavesa(KeyEvent.KEYCODE_DPAD_RIGHT)
+            fun veta() = na { "${p.veta.text}" }
+            cekej("první odečet: ${veta()}") { veta() == "Lasery 76 a 77 °C" }
+            na { p.klid(true) }
+            lasery(60, 61)
+            assertEquals("hned po probuzení staré číslo není", "", na { p.klid(false); "${p.veta.text}" })
+            cekej("nový odečet: ${veta()}") { veta() == "Lasery 60 a 61 °C" }
+            // Totéž po návratu z jiné obrazovky.
+            na { i.callActivityOnStop(p) }; lasery(50, 51)
+            assertEquals("", na { i.callActivityOnStart(p); "${p.veta.text}" })
+            cekej("po návratu: ${veta()}") { veta() == "Lasery 50 a 51 °C" }
+            // Žádosti o program se za zadržený dotaz neřadí: po něm přijde jeden další, ne pět.
+            na { repeat(5) { p.nactiNovinky() } }; SystemClock.sleep(1_500)
+            assertEquals("program ČT celou dobu neodpověděl", 1L, pust.count); assertEquals(1, dotazu.get())
+            pust.countDown(); cekej("dotaz po uvolnění") { dotazu.get() == 2 }; SystemClock.sleep(700); assertEquals(2, dotazu.get())
+            na { p.finish() }
+        } finally { pust.countDown(); Teploty.sys = File("/sys"); sys.deleteRecursively() }
+    }
+
     /** Fuki: „Škoda, že si nemůžu vybrat, jakou sekci mi bude ukazovat.“ */
     @Test fun vybraneRadyZPlexu() {
         videa()

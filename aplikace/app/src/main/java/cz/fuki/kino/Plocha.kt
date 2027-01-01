@@ -253,6 +253,7 @@ class Plocha : Platno() {
         Tv.nabidni(this)
         nakresliListky()
         nastavPromitani()
+        cerstveTeploty()
         if (strana == 0) ukazOdlozene()
         video.stoji = false
         video.stridani = volby.stridani
@@ -367,7 +368,7 @@ class Plocha : Platno() {
         Pojistka.vporadku(this)
         PoZapnuti.povedloSe(this, pokus)
     }
-    override fun onDestroy() { super.onDestroy(); prace.shutdownNow(); hledani.shutdownNow(); mereni.shutdownNow(); if (::obrazky.isInitialized) obrazky.konec() }
+    override fun onDestroy() { super.onDestroy(); prace.shutdownNow(); hledani.shutdownNow(); mereni.konec(); vety.konec(); if (::obrazky.isInitialized) obrazky.konec() }
 
     private fun nakresliListky() {
         val nove = Spousteni.listky(this)
@@ -467,7 +468,7 @@ class Plocha : Platno() {
         jmenovany = l
         if (promitani != true) return
         napis.ukaz(l.jmeno)
-        zmerTeploty()
+        cerstveTeploty()
         napisVetu()
         podJmenem.animate().cancel()
         podJmenem.alpha = 0f
@@ -486,12 +487,25 @@ class Plocha : Platno() {
         dodatek.setPadding(if (x.hlavni.isEmpty()) 0 else v.px(28), 0, 0, v.px(2))
     }
 
-    /** Čte soubory ovladače, proto mimo hlavní vlákno, a jen když je co ukázat. */
-    private fun zmerTeploty() {
-        if (promitani != true || jmenovany?.druh != "nastaveni" || vKlidu || hledani.isShutdown) return
-        zkus { mereni.execute { val t = Teploty.nacti(); runOnUiThread { teploty = t; napisVetu() } } }
+    /** Čte soubory ovladače, proto mimo hlavní vlákno, a jen když je co ukázat. Na síť ani na nic jiného nečeká. */
+    private fun zmerTeploty() { if (promitani == true && jmenovany?.druh == "nastaveni" && !vKlidu) mereni.spust() }
+    /** Kolikrát se staré údaje zahodily. Odečet, který začal dřív, už se neukáže. */
+    @Volatile private var zahozeno = 0
+    private val mereni = Jednou {
+        val platne = zahozeno
+        val t = Teploty.nacti()
+        runOnUiThread { if (platne == zahozeno) { teploty = t; napisVetu() } }
     }
-    private val mereni = Executors.newSingleThreadExecutor()
+
+    /** Po návratu, probuzení a novém výběru: číslo z dřívějška by vypadalo jako dnešní. Radši chvilku nic. */
+    private fun cerstveTeploty() {
+        zahozeno++
+        teploty = emptyList()
+        napisVetu()
+        zmerTeploty()
+    }
+
+    private val vety = Jednou { doplnVety() }
 
     /** Co běží v televizi a jaké aplikace v projektoru jsou. Ptá se jen kvůli lístkům, které na ploše opravdu jsou. Mimo hlavní vlákno. */
     private fun doplnVety() {
@@ -602,7 +616,7 @@ class Plocha : Platno() {
             val z = zkus { Znamky.zjisti(this) }.orEmpty()
             runOnUiThread { ukazZnamky(z); napisVetu() }
             // Vedle, ať pomalá odpověď televize nezdrží filmy.
-            zkus { mereni.execute { doplnVety() } }
+            vety.spust()
             if (plex.prihlasen) {
                 val r = volby.rady.toMutableList()
                 // V prosinci přibude sama: hned za rozkoukané, jinak první.
@@ -812,7 +826,7 @@ class Plocha : Platno() {
         // Klidová a zhasnutá plocha nemá svítit textem. Karta se jen schová: přečtená je, až ji člověk zavře.
         novinky?.visibility = if (ano) View.GONE else View.VISIBLE
         video.ticho = ano || strana == 1
-        if (ano) zavriVyber()
+        if (ano) zavriVyber() else cerstveTeploty()
         obsah.animate().alpha(if (ano) 0f else 1f).setDuration(if (ano) 1_200 else 200).start()
         if (strana == 1) fotka.animate().alpha(if (ano) 0f else 1f).setDuration(600).start()
         rozsvit(if (ano) 1_200 else 200)
