@@ -19,6 +19,9 @@ object Znamky {
     /** Zkoušky dosazují, co má u hodin svítit. Na síť se pak nesahá. */
     @Volatile internal var zdroj: ((Context) -> List<Druh>)? = null
 
+    /** Co panel naposledy odpověděl, pro větu u lístku Doma. Null = neodpověděl nebo není připojený. */
+    @Volatile internal var doma: Doma.Stav? = null
+
     private fun pamet(c: Context) = c.getSharedPreferences("znamky", Context.MODE_PRIVATE)
 
     /** Co je nového proti tomu, co už člověk viděl. Výpadek panelu ([doma] null) nic neohlásí. [titulky] = naše aplikace titulků má venku novější verzi. */
@@ -53,6 +56,7 @@ object Znamky {
     fun zjisti(c: Context): List<Druh> {
         zdroj?.let { return it(c) }
         val doma = if (Doma.pripojeno(c)) try { Doma.nacti(c) } catch (e: java.io.IOException) { null } else null
+        this.doma = doma
         if (doma != null && pamet(c).getStringSet("nakup", null) == null) videl(c, doma)
         return co(pamet(c).getInt("verze", 0), BuildConfig.VERSION_CODE, doma, videl(c), Nase.stav(c).any { it.a === Nase.TITULKY && it.nova })
     }

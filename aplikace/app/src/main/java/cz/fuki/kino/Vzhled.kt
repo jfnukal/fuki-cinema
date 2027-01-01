@@ -1,5 +1,6 @@
 package cz.fuki.kino
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -217,6 +218,19 @@ class ListekView(c: Context, val listek: Listek, ikona: Drawable?, internal val 
         stav(false)
     }
 
+    /** Kam až se útržek po OK utrhl: 0 = drží jako u každého vybraného lístku, 1 = je pryč. */
+    internal var utrzeno = 0f
+        private set(v) { if (field != v) { field = v; postInvalidateOnAnimation() } }
+    private var trhani: ValueAnimator? = null
+
+    /** Po OK se útržek utrhne a spadne. Spuštění na to nečeká, lístek se vrátí do pořádku sám při návratu, viz [zacel]. */
+    fun utrhni() {
+        if (!podoba.natrzeny) return
+        trhani?.cancel()
+        trhani = ValueAnimator.ofFloat(0f, 1f).apply { duration = 280; interpolator = android.view.animation.AccelerateInterpolator(1.4f); addUpdateListener { utrzeno = it.animatedValue as Float }; start() }
+    }
+    fun zacel() { trhani?.cancel(); trhani = null; utrzeno = 0f }
+
     private fun stav(hned: Boolean) {
         val v = vybrany
         val z = if (v) podoba.zvetseni else 1f
@@ -232,7 +246,13 @@ class ListekView(c: Context, val listek: Listek, ikona: Drawable?, internal val 
         if (v && podoba.sila > 0f) {
             val z = zare ?: vykresliZar().also { zare = it }
             val o = OKRAJ * m
-            k.drawBitmap(z, null, RectF(-o, -o, SIRKA * m + o, height + o), plocha)
+            val kam = RectF(-o, -o, SIRKA * m + o, height + o)
+            if (utrzeno == 0f) k.drawBitmap(z, null, kam, plocha) else {
+                // S útržkem zmizí i jeho světlo. Jinak by po něm na pruhu zbyla prázdná zářící skvrna.
+                fun cast(od: Float, po: Float) { k.save(); k.clipRect(od, -o, po, height + o); k.drawBitmap(z, null, kam, plocha); k.restore() }
+                cast(UTRZEK * m, SIRKA * m + o)
+                plocha.alpha = ((1f - utrzeno) * 255).roundToInt(); cast(-o, UTRZEK * m); plocha.alpha = 255
+            }
         }
         k.save()
         k.scale(m, m)
@@ -270,10 +290,13 @@ class ListekView(c: Context, val listek: Listek, ikona: Drawable?, internal val 
     private fun roztrhni(k: Canvas) {
         val p = vypln()
         k.drawPath(TELO, p)
+        if (utrzeno >= 1f) return
         k.save()
+        if (utrzeno > 0f) { k.translate(-170f * utrzeno, 330f * utrzeno); k.rotate(-26f * utrzeno, UTRZEK / 2, VYSKA / 2); p.alpha = ((1f - utrzeno) * 255).roundToInt() }
         utrhni(k)
         k.drawPath(KUS, p)
         k.restore()
+        p.alpha = 255
     }
 
     private fun nakresli(k: Canvas) {

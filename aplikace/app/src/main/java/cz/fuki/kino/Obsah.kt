@@ -50,7 +50,7 @@ internal class Obsah(private val p: Prochazeni) {
 
     private fun plocha() = Stranka("Plocha a aplikace", "Co je vidět na úvodní obrazovce. U lístku pro HDMI, Televize a Plexu stačí na ploše podržet OK.", klic = "plocha") { listOf(
         Radek("Lístky na ploše", { pocet(Spousteni.listky(c).size, "lístek", "lístky", "lístků") }, "Pořadí, přidat, odebrat a vstup HDMI", R.drawable.ic_ticket, LISTKY, dal = true, klic = "listky") { p.otevri(listky.stranka) },
-        Radek("Vzhled plochy", { Podoba.VYBER.first { it.first == volby.podoba.vyber }.second }, "Vybraný lístek, záře, velikost a rozložení lístků", R.drawable.ic_palette, LISTKY, dal = true, klic = "vzhled") { p.otevri(vzhled()) },
+        Radek("Vzhled plochy", { Podoba.VYBER.first { it.first == volby.podoba.vyber }.second }, "Promítání nebo původní plocha, záře a velikost lístků", R.drawable.ic_palette, LISTKY, dal = true, klic = "vzhled") { p.otevri(vzhled()) },
         Radek("Seznam aplikací", { seznamAplikaci().let { s -> listOfNotNull(s.hlavni.size.takeIf { it > 0 }?.let { pocet(it, "hlavní", "hlavní", "hlavních") }, s.skryte.size.takeIf { it > 0 }?.let { pocet(it, "skrytá", "skryté", "skrytých") }).joinToString(", ") } },
             "Které aplikace jsou v lístku Aplikace první a které vůbec", R.drawable.ic_app_window, "Aplikace", dal = true, klic = "aplikace") { p.otevri(aplikaceVse()) },
         naDalku("Město", "Počasí na ploše. Data dává Open-Meteo.com.", R.drawable.ic_map_pin, { volby.mesto.substringBefore(',') }, { volby.mesto = ""; volby.poloha = "" }),
@@ -661,6 +661,7 @@ internal class Obsah(private val p: Prochazeni) {
             vyber(popis, moznosti, { "$it %" }, { cti(volby.podoba) }, podpis, ikona, podoba = { uprav(volby.podoba, it) }) { volby.podoba = uprav(volby.podoba, it) }
         fun prepni(popis: String, hodnota: (Podoba) -> String, podpis: String, ikona: Int, uprav: (Podoba) -> Podoba) = Radek(popis, { hodnota(volby.podoba) }, podpis, ikona) { volby.podoba = uprav(volby.podoba); p.rekni(""); p.kresli() }
         listOf(
+            Radek("Plocha", { if (volby.promitani) "promítání" else "původní" }, if (volby.promitani) "Velké jméno lístku a pod ním, co v něm je. OK vrátí plochu, jaká byla." else "Jen lístky a menší hodiny, jak to bylo dřív. OK zapne promítání.", R.drawable.ic_monitor) { volby.promitani = !volby.promitani; p.rekni(""); p.kresli() },
             volba("Vybraný lístek", Podoba.VYBER, { it.vyber }, "Jak poznáš, na kterém stojíš", R.drawable.ic_ticket) { p, x -> p.copy(vyber = x) },
             if (podoba.vyber == Podoba.NATRZENY) Radek("Síla záře", { "bez záře" }, "Světlo kolem vybraného lístku", R.drawable.ic_sparkles, tlumene = true, klic = "zare") { p.rekni("Záři má jen volba „natržený a záře“ a „rámeček a záře“") }
             else volba("Síla záře", Podoba.ZARE.map { it to "$it %" }, { it.zare }, "Světlo kolem vybraného lístku", R.drawable.ic_sparkles) { p, x -> p.copy(zare = x) },
@@ -674,7 +675,7 @@ internal class Obsah(private val p: Prochazeni) {
                 !podoba.vejdouSe(listku) -> "Teď: ${pocet(velkych, "velký", "velké", "velkých")}, ostatní jako útržek. Ani tak se všechny nevejdou, řada se posouvá."
                 else -> "Teď: ${pocet(velkych, "velký", "velké", "velkých")}, ostatní jako útržek s ikonou. Na kterém stojíš, ten se zvětší."
             }, R.drawable.ic_app_window) { it.copy(utrzky = !it.utrzky) },
-            Radek("Vrátit výchozí vzhled", ikona = R.drawable.ic_undo_2) { volby.podoba = Podoba(); p.kresli(); p.rekni("Vzhled je zase výchozí") })
+            Radek("Vrátit výchozí vzhled", ikona = R.drawable.ic_undo_2) { volby.podoba = Podoba(); volby.promitani = true; p.kresli(); p.rekni("Vzhled je zase výchozí") })
     }
 
     // ---- společné kusy ----

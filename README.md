@@ -31,6 +31,8 @@ Na ploše Kino se takové video pustí hned po vybrání lístku a pak se stří
 
 Video jen na část roku: `"obdobi": { "Zima": "12-01/01-06" }` (měsíc-den od/do). Ukazuje ho jen aplikace Fuki Kino, Overflight ne.
 
+Barva podle videa ve vzhledu Promítání: nové video potřebuje v aplikaci barvu (`BARVY` v `Promitani.kt`) a malý rozmazaný obrázek `aplikace/app/src/main/assets/sceny/<Název>.jpg` (96 × 54). Bez nich zůstane jantarová a karta Dnes tmavá.
+
 Zvuk: na ploše Kino hraje, když ho video má (hlasitost v Nastavení → Pozadí a videa). V klidové obrazovce a u řad filmů je ticho.
 
 Co je hotové a co se chystá: [`PLAN.md`](PLAN.md).

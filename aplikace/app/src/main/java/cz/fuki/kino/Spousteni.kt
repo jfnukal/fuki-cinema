@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.media.tv.TvContract
 import android.media.tv.TvInputInfo
 import android.media.tv.TvInputManager
+import android.os.Bundle
 
 /** Co se stane po stisku lístku. */
 object Spousteni {
@@ -68,24 +69,24 @@ object Spousteni {
      */
     @Volatile internal var posledni: Listek? = null
 
-    /** Vrátí null, když se povedlo, jinak větu pro člověka. */
-    fun spust(c: Context, l: Listek): String? = pust(c, l).also { if (it == null && l.druh in setOf("app", "hdmi", "tv") && l.cil != Kino.PROJECTIVY) posledni = l }
+    /** Vrátí null, když se povedlo, jinak větu pro člověka. [jak] = odkud se má nová obrazovka rozevřít. */
+    fun spust(c: Context, l: Listek, jak: Bundle? = null): String? = pust(c, l, jak).also { if (it == null && l.druh in setOf("app", "hdmi", "tv") && l.cil != Kino.PROJECTIVY) posledni = l }
 
-    private fun pust(c: Context, l: Listek): String? = when (l.druh) {
-        "app" -> aplikaci(c, l.cil)
-        "hdmi" -> hdmi(c, l.cil.toInt())
-        "vse" -> otevri(c, Intent(c, VsechnyAplikace::class.java))
-        "doma" -> otevri(c, Intent(c, DomaObrazovka::class.java))
+    private fun pust(c: Context, l: Listek, jak: Bundle?): String? = when (l.druh) {
+        "app" -> aplikaci(c, l.cil, jak)
+        "hdmi" -> hdmi(c, l.cil.toInt(), jak)
+        "vse" -> otevri(c, Intent(c, VsechnyAplikace::class.java), jak)
+        "doma" -> otevri(c, Intent(c, DomaObrazovka::class.java), jak)
         // Kdo se dívá na televizi, ten si z plochy něco pustil: probuzení projektoru mu ji plochou nepřekryje.
-        "tv" -> otevri(c, Intent(c, TvObrazovka::class.java)).also { if (it == null) odchod(c) }
-        else -> otevri(c, Intent(c, Obrazovka::class.java))
+        "tv" -> otevri(c, Intent(c, TvObrazovka::class.java), jak).also { if (it == null) odchod(c) }
+        else -> otevri(c, Intent(c, Obrazovka::class.java), jak)
     }
 
-    fun aplikaci(c: Context, balicek: String): String? {
+    fun aplikaci(c: Context, balicek: String, jak: Bundle? = null): String? {
         val pm = c.packageManager
         val z = pm.getLeanbackLaunchIntentForPackage(balicek) ?: pm.getLaunchIntentForPackage(balicek)
             ?: return "Aplikace v projektoru není"
-        return otevri(c, z).also {
+        return otevri(c, z, jak).also {
             if (it != null) return@also
             // Jinou plochu si člověk otevřel schválně, takže ho z ní služba [Domu] nevyhodí.
             if (balicek == Kino.PROJECTIVY || balicek == HlavniPlocha.XIAOMI) Domu.nechat = true
@@ -112,9 +113,9 @@ object Spousteni {
      * Vstup HDMI. Jednotný způsob na Androidu 6 není, proto se zkouší postupně: ten, který si Fuki vybral, pak zkratka
      * Projectivy, televizní rozhraní Androidu a přehrávač Xiaomi.
      */
-    fun hdmi(c: Context, cislo: Int): String? {
+    fun hdmi(c: Context, cislo: Int, jak: Bundle? = null): String? {
         val vybrana = Volby(c).hdmiCesta
-        for (z in cestyHdmi(c, cislo).sortedByDescending { it.klic == vybrana }) if (otevri(c, z.zamer) == null) { odchod(c); return null }
+        for (z in cestyHdmi(c, cislo).sortedByDescending { it.klic == vybrana }) if (otevri(c, z.zamer, jak) == null) { odchod(c); return null }
         return "Vstup HDMI $cislo se nepovedlo otevřít"
     }
 
@@ -157,9 +158,11 @@ object Spousteni {
         return v
     }
 
-    private fun otevri(c: Context, z: Intent): String? = try {
+    private fun otevri(c: Context, z: Intent, jak: Bundle? = null): String? = try {
         // Nový výběr platí víc než předchozí Domů. Jinak by rychlé Domů a Xbox skočilo zpátky do Kina.
         Domu.stisk = 0
-        c.startActivity(z.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); null
+        z.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (jak == null) c.startActivity(z) else c.startActivity(z, jak)
+        null
     } catch (e: ActivityNotFoundException) { "Nejde otevřít" } catch (e: SecurityException) { "Projektor to nedovolil" }
 }

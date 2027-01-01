@@ -79,7 +79,9 @@ class PlochaTest {
         // Karta s novinkami má vlastní zkoušku. Jinde by spolkla první stisk.
         Novinky.zdroj = { emptyList() }; Novinky.aktualizovano = null
         // Značky u hodin mají vlastní zkoušku. Jinde se na domácí panel kvůli nim neptá.
-        Znamky.zdroj = { emptyList() }
+        Znamky.zdroj = { emptyList() }; Znamky.doma = null
+        // Lístek Televize se pro větu pod velkým jménem ptá na program. Zkoušky na internet nesahají.
+        Tv.zdrojProgramu = { emptyList() }
         // Naše další aplikace v emulátoru nejsou. Zkouška, která je potřebuje, si je dosadí.
         Nase.instalace = { null }; Nase.zdroj = null
         Spousteni.posledni = null; Panel.dobaMs = 30_000; Domu.nechat = false; HlavniPlocha.navraty = HlavniPlocha.Navraty()
@@ -95,7 +97,7 @@ class PlochaTest {
         }
     }
 
-    @After fun uklid() { domov.close(); Aktualizace.zdroj = null; Znamky.zdroj = null; Nase.instalace = null; Nase.zdroj = null; Nase.instalator = null }
+    @After fun uklid() { domov.close(); Aktualizace.zdroj = null; Znamky.zdroj = null; Znamky.doma = null; Tv.zdrojProgramu = null; Nase.instalace = null; Nase.zdroj = null; Nase.instalator = null }
 
     private fun uvod(uzByl: Boolean) = c.getSharedPreferences("uvod", Context.MODE_PRIVATE).edit().putLong("uvodStart", if (uzByl) System.currentTimeMillis() - SystemClock.elapsedRealtime() else 0).commit()
 
@@ -140,6 +142,8 @@ class PlochaTest {
         videa("More", "Kinosal", "Dest", "Tunel")
         karty("complexappandroid" to "Kinosal", "hdmi3" to "Tunel")
         val v = Volby(c)
+        // Původní plocha, jak jde vrátit v nastavení. Promítání má vlastní zkoušku.
+        v.promitani = false
         v.kalendar = "${domov.adresa}/kal.ics"
         v.mesto = "Brno"
         v.plexKlic = "tajny-klic"
@@ -167,6 +171,110 @@ class PlochaTest {
         assertTrue("klíč musí jít v hlavičce", domov.klice.toList().all { it == "serverovy-klic" } && domov.klice.isNotEmpty())
         assertTrue("klíč nesmí být v adrese", domov.cesty.toList().none { "klic" in it })
         na { p.finish() }
+    }
+
+    private val LASERY = listOf(2 to "76100", 3 to "77000")
+
+    /** Fuki 1. 1. 2027: „Promítání, ALE spodní lišta naše… a udělat to jako možnost nastavit.“ */
+    @Test fun promitani() {
+        videa("More", "Kinosal", "Tunel")
+        // Skutečná videa má jen pokus se snímky. Jinde je nahradí přehrávač, který řekne, že je video vidět.
+        if (!File("/data/local/tmp/fuki-videa/Tunel.mp4").canRead()) nahradni { it.u.pripraveno(); it.u.videt() }
+        karty("complexappandroid" to "Kinosal", "hdmi3" to "Tunel")
+        val v = Volby(c)
+        v.domaZna = true
+        v.listky = listOf(devet[0], Listek("hdmi", "3", "Xbox", "xbox"), devet[2], Listek("doma", "", "Doma", "doma"), devet[7], devet[8])
+        v.kalendar = "${domov.adresa}/panel#klic-panelu"
+        v.plexKlic = "tajny-klic"
+        v.plexServer = Plex.Server("stroj", "Doma", domov.adresa, null, "serverovy-klic").json()
+        v.tvStanice = Tv.VSECHNY[0].id
+        val ted = System.currentTimeMillis()
+        Tv.zdrojProgramu = { listOf(Tv.Radek(Tv.VSECHNY[0], Tv.Porad("Lyžování", ted - 60_000, ted + 3_600_000), null)) }
+        Znamky.doma = Doma.Stav(emptyList(), 5, emptyList(), "Ema", "", 0)
+        val sys = File(c.cacheDir, "promitani-sys"); Teploty.sys = sys
+        for ((n, t) in LASERY) File(sys, "class/projector/laser-projector/projector-$n-temp").run { mkdirs(); File(this, "temp").writeText(t) }
+        val p = otevri()
+        fun videt() = na { "${p.napis.text}|${p.veta.text}|${p.dodatek.text}" }
+        fun je(ma: String) = cekej("čekal jsem „$ma“, je „${videt()}“") { videt() == ma }
+        fun misto(w: View) = na { IntArray(2).also(w::getLocationOnScreen).let { android.graphics.Rect(it[0], it[1], it[0] + w.width, it[1] + w.height) } }
+        cekej("rozkoukaný film: ${videt()}") { videt().startsWith("Plex|Rozkoukané: Noční směna|") }
+        cekej("barva podle videa") { na { p.svetlo.barva } == Promitani.barva("Kinosal") }
+        assertTrue("karta Dnes má zítřek na jednom řádku: ${na { texty(p.window.decorView) }}", na { texty(p.window.decorView) }.contains("zítra"))
+        // Pruh s lístky zůstal, kde a jaký byl. Věta pod jménem do něj nezasahuje a nic neleží přes sebe.
+        val pruh = misto(p.pruh)
+        assertTrue("věta ${misto(p.veta)} nad pruhem $pruh", misto(p.veta).bottom <= pruh.top)
+        assertEquals(Vzhled(c).px(96 - v.podoba.vlevo), pruh.left)
+        snimek("60-promitani-plex")
+        val cela = na { android.graphics.Rect().also { p.veta.getGlobalVisibleRect(it) } }
+        assertEquals("věta je vidět celá", misto(p.veta).width(), cela.width()); assertEquals(misto(p.veta).height().toFloat(), cela.height().toFloat(), 1f)
+        klavesa(KeyEvent.KEYCODE_DPAD_RIGHT); je("Xbox|Vstup HDMI 3|Podržené OK mění vstup")
+        cekej("barva tunelu") { na { p.svetlo.barva } == Promitani.barva("Tunel") }
+        snimek("61-promitani-xbox")
+        klavesa(KeyEvent.KEYCODE_DPAD_RIGHT); cekej("pořad: ${videt()}") { videt().startsWith("Televize|${Tv.VSECHNY[0].jmeno}: Lyžování  ·  do ") }
+        snimek("62-promitani-televize")
+        klavesa(KeyEvent.KEYCODE_DPAD_RIGHT); je("Doma|V nákupu: 5 věcí|Myčka: Ema"); snimek("63-promitani-doma")
+        klavesa(KeyEvent.KEYCODE_DPAD_RIGHT); assertEquals("Aplikace", videt().substringBefore('|')); snimek("64-promitani-aplikace")
+        klavesa(KeyEvent.KEYCODE_DPAD_RIGHT); je("Nastavení|Lasery 76 a 77 °C|"); snimek("65-promitani-nastaveni")
+        // Nad filmy a v klidu světlo nesvítí, po návratu zase ano.
+        klavesa(KeyEvent.KEYCODE_DPAD_DOWN); cekej("světlo zhaslo") { na { p.svetlo.alpha } == 0f }; snimek("66-promitani-filmy")
+        klavesa(KeyEvent.KEYCODE_BACK); cekej("světlo zase svítí") { na { p.svetlo.alpha } == 1f }
+        na { p.klid(true) }; cekej("v klidu zhaslo") { na { p.svetlo.alpha } == 0f }; snimek("67-promitani-klid")
+        na { p.klid(false) }; cekej("a zpátky") { na { p.svetlo.alpha } == 1f }
+
+        // OK utrhne lístek a otevře, co má. Po návratu je lístek zase celý.
+        repeat(3) { klavesa(KeyEvent.KEYCODE_DPAD_RIGHT) }
+        while (vybrane(p) != "Aplikace") klavesa(KeyEvent.KEYCODE_DPAD_RIGHT)
+        fun utrzeno() = na { (p.currentFocus as? ListekView)?.utrzeno ?: -1f }
+        assertEquals(0f, utrzeno(), 0f)
+        val hlidac = i.addMonitor(VsechnyAplikace::class.java.name, null, false)
+        klavesa(OK)
+        val vse = i.waitForMonitorWithTimeout(hlidac, 10_000); assertNotNull("otevřely se Aplikace", vse)
+        cekej("útržek je pryč") { utrzeno() == 1f }
+        na { vse.finish() }
+        cekej("po návratu je lístek celý") { utrzeno() == 0f }
+        assertEquals("Aplikace", vybrane(p))
+
+        // V nastavení jde vrátit původní plocha a platí hned po návratu, na stejné otevřené ploše.
+        v.promitani = false
+        na { i.callActivityOnStop(p); i.callActivityOnStart(p) }
+        assertEquals(View.GONE, na { p.napis.visibility }); assertEquals(View.GONE, na { p.svetlo.visibility })
+        snimek("68-puvodni-plocha")
+        v.promitani = true
+        na { i.callActivityOnStop(p); i.callActivityOnStart(p) }
+        assertEquals(View.VISIBLE, na { p.napis.visibility }); assertEquals("Aplikace", na { p.napis.text })
+        na { p.finish() }
+        Teploty.sys = File("/sys"); sys.deleteRecursively()
+    }
+
+    /** Kontrola Codexu u #74: po probuzení nesmí být vidět staré teploty a pomalý program televize je nesmí zdržet. */
+    @Test fun teplotyPoProbuzeniJsouCerstve() {
+        videa()
+        val v = Volby(c); v.domaZna = true; v.listky = listOf(devet[2], devet[8])
+        val sys = File(c.cacheDir, "promitani-sys"); Teploty.sys = sys
+        fun lasery(vararg t: Int) { for ((i, x) in t.withIndex()) File(sys, "class/projector/laser-projector/projector-${i + 2}-temp").run { mkdirs(); File(this, "temp").writeText("${x}000") } }
+        val pust = CountDownLatch(1); val zacal = CountDownLatch(1); val dotazu = java.util.concurrent.atomic.AtomicInteger()
+        Tv.zdrojProgramu = { dotazu.incrementAndGet(); zacal.countDown(); pust.await(40, TimeUnit.SECONDS); emptyList() }
+        try {
+            lasery(76, 77)
+            val p = otevri()
+            assertTrue("program ČT se stahuje a neodpovídá", zacal.await(10, TimeUnit.SECONDS))
+            while (vybrane(p) != "Nastavení") klavesa(KeyEvent.KEYCODE_DPAD_RIGHT)
+            fun veta() = na { "${p.veta.text}" }
+            cekej("první odečet: ${veta()}") { veta() == "Lasery 76 a 77 °C" }
+            na { p.klid(true) }
+            lasery(60, 61)
+            assertEquals("hned po probuzení staré číslo není", "", na { p.klid(false); "${p.veta.text}" })
+            cekej("nový odečet: ${veta()}") { veta() == "Lasery 60 a 61 °C" }
+            // Totéž po návratu z jiné obrazovky.
+            na { i.callActivityOnStop(p) }; lasery(50, 51)
+            assertEquals("", na { i.callActivityOnStart(p); "${p.veta.text}" })
+            cekej("po návratu: ${veta()}") { veta() == "Lasery 50 a 51 °C" }
+            // Žádosti o program se za zadržený dotaz neřadí: po něm přijde jeden další, ne pět.
+            na { repeat(5) { p.nactiNovinky() } }; SystemClock.sleep(1_500)
+            assertEquals("program ČT celou dobu neodpověděl", 1L, pust.count); assertEquals(1, dotazu.get())
+            pust.countDown(); cekej("dotaz po uvolnění") { dotazu.get() == 2 }; SystemClock.sleep(700); assertEquals(2, dotazu.get())
+            na { p.finish() }
+        } finally { pust.countDown(); Teploty.sys = File("/sys"); sys.deleteRecursively() }
     }
 
     /** Fuki: „Škoda, že si nemůžu vybrat, jakou sekci mi bude ukazovat.“ */
@@ -240,6 +348,7 @@ class PlochaTest {
         fun scen() = Kino.pozadi(c).map { Video.popis(it.lastPathSegment!!) }
         val v = Volby(c)
         v.vanoce = true
+        v.promitani = false
         Vanoce.dnes = { GregorianCalendar(2026, Calendar.JULY, 1) }; assertEquals(listOf("More"), scen())
         Vanoce.dnes = { GregorianCalendar(2026, Calendar.DECEMBER, 17, 18, 0) }; assertEquals(listOf("More", "Zima"), scen().sorted())
         v.plexKlic = "tajny-klic"
@@ -2045,6 +2154,8 @@ class PlochaTest {
         assertEquals(listOf(1f, 1.06f, 1f), nahled { n -> n.map { it.scaleX } })
         assertEquals("náhled je poloviční", Vzhled(c).px(276 * Vzhled.NAHLED), nahled { it[0].width })
         snimek("40-vzhled")
+        // Promítání, nebo původní plocha.
+        naRadek("Plocha: promítání"); klavesa(OK); assertEquals("Plocha: původní", vyber(o)); assertFalse(v.promitani); klavesa(OK); assertTrue(v.promitani)
         // V nabídce ukazuje náhled každou možnost, na které ovladač stojí. Uloží se až po OK.
         naRadek("Vybraný lístek"); assertEquals("Vybraný lístek: natržený a záře", vyber(o)); klavesa(OK); assertEquals("natržený a záře: vybráno", vyber(o))
         val moznosti = Podoba.VYBER.map { it.second }
