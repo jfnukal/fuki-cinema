@@ -71,10 +71,11 @@ class Domu : AccessibilityService() {
     }
 
     /** Lístek Nastavení na panelu s lístky: vede sem i bez tlačítka ☰. V ostatních obrazovkách Kina je velké nastavení po ruce. */
-    private fun nastaveniPresObraz(): Boolean = when (Vpredu.obrazovka) {
-        null -> menu.ukaz()
-        TvObrazovka::class.java -> TvObrazovka.ziva?.get()?.otevriMenu() ?: false
-        else -> false
+    private fun nastaveniPresObraz(): Panel.Nastaveni = when (Vpredu.obrazovka) {
+        null -> if (menu.ukaz()) Panel.Nastaveni.PRES_OBRAZ else Panel.Nastaveni.ODMITNUTO
+        // Televize je obrazovka Kina: když menu zrovna vysunout nejde, velké nastavení nikoho ze hry neodvede.
+        TvObrazovka::class.java -> if (TvObrazovka.ziva?.get()?.otevriMenu() == true) Panel.Nastaveni.PRES_OBRAZ else Panel.Nastaveni.VELKE
+        else -> Panel.Nastaveni.VELKE
     }
 
     private fun proved(co: Tlacitko.Co) {

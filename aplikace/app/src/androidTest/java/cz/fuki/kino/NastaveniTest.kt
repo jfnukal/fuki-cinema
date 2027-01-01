@@ -424,6 +424,22 @@ class NastaveniTest {
         pustit = true; assertTrue(na { m.ukaz() }); assertTrue("po přidání je menu vystřídá", na { !d.panel.videt && m.videt }); na { m.zavri(hned = true) }; assertEquals(1, odebrano)
     }
 
+    /** Kontrola Codexu u #73: totéž přes podržené Domů → lístek Nastavení → OK. Velké nastavení by hráče odvedlo ze hry. */
+    @Test fun odmitnuteOknoPresListekNeodvedeZeHry() {
+        c.startActivity(Intent(android.provider.Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); cekej("Kino není vepředu") { Vpredu.obrazovka == null }; SystemClock.sleep(800)
+        val velke = i.addMonitor(Obrazovka::class.java.name, null, true); val smi = Domu.typOkna
+        try {
+            val d = sluzba(); na { d.panel.ukaz() }
+            // Okno aplikace bez obrazovky Android opravdu odmítne, panel už svítí v povoleném.
+            Domu.typOkna = WindowManager.LayoutParams.TYPE_APPLICATION
+            d.naListekNastaveni(); assertTrue("OK patří panelu", d.stisk(OK)); SystemClock.sleep(600)
+            assertTrue("lístky svítí dál a menu ne", na { d.panel.videt && !d.menu.videt }); assertEquals("velké nastavení se neotevřelo", 0, velke.hits); assertNull("hra je pořád vepředu", Vpredu.obrazovka)
+            assertTrue("a OK jde zkusit znovu", d.stisk(OK)); assertTrue(na { d.panel.videt }); assertEquals(0, velke.hits)
+            // Zpět panel zavře a hra má ovladač zpátky.
+            d.stisk(KeyEvent.KEYCODE_BACK); assertFalse(na { d.panel.videt }); assertFalse(d.stisk(OK))
+        } finally { Domu.typOkna = smi; i.removeMonitor(velke) }
+    }
+
     /** Přes hru nebo Plex kreslí menu služba usnadnění. Klávesy bere, jen dokud svítí, a dva panely přes sebe nikdy. */
     @Test fun menuPresCiziObraz() {
         val v = Volby(c); val d = sluzba()
