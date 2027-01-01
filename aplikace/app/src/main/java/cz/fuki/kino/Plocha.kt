@@ -56,6 +56,7 @@ class Plocha : Platno() {
     internal lateinit var dodatek: TextView
     internal lateinit var svetlo: Svetlo
     private lateinit var podJmenem: LinearLayout
+    internal lateinit var rozevreni: Rozevreni
     private val skloDnes by lazy { SkloVidea(v, v.px(96), v.px(64), resources.displayMetrics.widthPixels, vyska) }
     private val tmaveSklo by lazy { v.sklo(28) }
     private var promitani: Boolean? = null
@@ -168,9 +169,10 @@ class Plocha : Platno() {
         // Ztmavení dole pod lístky a nahoře pod hodinami, aby šlo číst na každém videu.
         koren.addView(View(this).apply { background = GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(0xB0000000.toInt(), 0x30000000, 0, 0)) }, MATCH_PARENT, MATCH_PARENT)
         koren.addView(View(this).apply { background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x90000000.toInt(), 0)) }, MATCH_PARENT, v.px(340))
-        // Pravý horní roh je místo pro hodiny a počasí, musí být čitelný i přes světlé video.
+        // Pravý horní roh je místo pro hodiny a počasí, musí být čitelný i přes světlé video. Vrstva je vysoká jako celé
+        // ztmavení: nižší ho dole usekla a na světlém videu byla vidět čára.
         koren.addView(View(this).apply { background = GradientDrawable().apply { gradientType = GradientDrawable.RADIAL_GRADIENT; gradientRadius = v.px(1150).toFloat(); setGradientCenter(1f, 0f); colors = intArrayOf(0xB8000000.toInt(), 0x70000000, 0) } },
-            FrameLayout.LayoutParams(v.px(1400), v.px(760), Gravity.TOP or Gravity.END))
+            FrameLayout.LayoutParams(v.px(1400), v.px(1150), Gravity.TOP or Gravity.END))
 
         koren.addView(svetlo, MATCH_PARENT, MATCH_PARENT)
         obsah = FrameLayout(this).apply { clipChildren = false; clipToPadding = false }
@@ -190,6 +192,8 @@ class Plocha : Platno() {
             addView(datum, mezera(nahore = 10)); addView(pocasi, mezera(nahore = 14)); addView(odpocet, mezera(nahore = 14))
         }
         koren.addView(panel, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP or Gravity.END).apply { topMargin = v.px(64); rightMargin = v.px(96) })
+        rozevreni = Rozevreni(this, v)
+        koren.addView(rozevreni, MATCH_PARENT, MATCH_PARENT)
         // Novinky jsou pod tmou i pod úvodem: zhasnutá plocha je černá celá a po úvodu se ukážou samy.
         Novinky.neprectene(this).takeIf { it.isNotEmpty() }?.let { nove -> novinky = Novinky.karta(this, v, nove) { zavriNovinky() }.also { koren.addView(it, MATCH_PARENT, MATCH_PARENT) } }
         noc = v.text(150, NOC).apply { setBackgroundColor(Color.BLACK); gravity = Gravity.CENTER; setShadowLayer(0f, 0f, 0f, 0); alpha = 0f; visibility = View.GONE }
@@ -253,6 +257,7 @@ class Plocha : Platno() {
         Tv.nabidni(this)
         nakresliListky()
         nastavPromitani()
+        if (promitani == true) jmena.spust()
         cerstveTeploty()
         if (strana == 0) ukazOdlozene()
         video.stoji = false
@@ -276,19 +281,43 @@ class Plocha : Platno() {
         casovac.postDelayed({ Pojistka.vporadku(this); PoZapnuti.povedloSe(this, cislo) }, drziMs)
     }
 
-    /** OK na lístku: útržek se utrhne a z lístku se rozevře to, co otevírá. Spuštění se tím nezdrží ani o okamžik. */
+    /** OK na lístku: útržek se utrhne a z lístku vyroste karta přes celé plátno. Spouští se za ní, necelou půlvteřinu po stisku. */
     private fun spustZ(w: ListekView) {
         if (promitani != true || w.width == 0) return spust(w.listek)
+        if (rozevreni.drzi) return
+        // Pojistky z minulého otevření patřily jemu. Tuhle kartu by zavřely uprostřed a nic by se nespustilo.
+        casovac.removeCallbacks(nestihlo); casovac.removeCallbacks(uklidit)
+        val l = w.listek
+        val vlastni = l.druh in VLASTNI
+        val m = IntArray(2).also(w::getLocationInWindow); val n = IntArray(2).also(koren::getLocationInWindow)
+        val x = (m[0] - n[0]).toFloat(); val y = (m[1] - n[1]).toFloat()
         w.utrhni()
-        spust(w.listek, android.app.ActivityOptions.makeClipRevealAnimation(w, 0, 0, w.width, w.height).toBundle())
+        rozevreni.otevri(android.graphics.RectF(x, y, x + w.width * w.scaleX, y + w.height * w.scaleY), if (vlastni) "" else l.jmeno) {
+            // Domů, zhasnutí projektoru nebo jiná obrazovka mezitím: co si člověk už nepřeje, to se neotevře.
+            if (zastavena || isFinishing || naPopredi == 0L) return@otevri rozevreni.schovej()
+            if (vlastni) Platno.zListkuV = android.os.SystemClock.uptimeMillis()
+            spust(l, android.app.ActivityOptions.makeCustomAnimation(this, 0, 0).toBundle())
+            // Aplikace, která se neotevřela ani po chvíli, nesmí nechat plochu zakrytou.
+            if (rozevreni.drzi) casovac.postDelayed(nestihlo, cekaMs)
+        }
     }
+    /** Karta se vrátí do lístku. Pojistka ji odklidí, i kdyby se pohyb z jakéhokoli důvodu nerozběhl: nic nesmí zůstat zakryté. */
+    private fun odkryj() {
+        casovac.removeCallbacks(nestihlo)
+        zacelListky()
+        if (!rozevreni.drzi) return
+        rozevreni.schovej()
+        casovac.postDelayed(uklidit, 1_200)
+    }
+    private val nestihlo = Runnable { if (naPopredi != 0L) odkryj() }
+    private val uklidit = Runnable { if (!rozevreni.drzi) rozevreni.zhasni() }
     private fun zacelListky() { for (i in 0 until listky.childCount) (listky.getChildAt(i) as ListekView).zacel() }
 
     private fun spust(l: Listek, jak: Bundle? = null) {
         // Televize potřebuje dekodér hned. Pozadí se proto zavře před jejím otevřením, ne až plocha zmizí z plátna.
         if (l.druh == "tv") video.stoji = true
         Spousteni.spust(this, l, jak)?.let { t ->
-            zacelListky()
+            odkryj()
             if (!zhasnuto) video.stoji = false
             Toast.makeText(this, "${l.jmeno}: $t", Toast.LENGTH_LONG).show()
         }
@@ -301,7 +330,7 @@ class Plocha : Platno() {
         if (vpreduOd == 0L) vpreduOd = naPopredi
         pauzaOd = 0
         if (!::obsah.isInitialized) return
-        zacelListky()
+        odkryj()
         if (!zhasnuto) video.stoji = false
     }
 
@@ -343,6 +372,7 @@ class Plocha : Platno() {
         val co = poDomu(naPlose, vKlidu, bezi != null, novinky != null, vyberCasu != null, volby.domuZpet, kam)
         klid(false)
         hlidejKlid()
+        if (rozevreni.drzi) return odkryj()
         when (co) {
             PoDomu.UVOD -> bezi?.zavri()
             PoDomu.NOVINKY -> zavriNovinky()
@@ -368,7 +398,7 @@ class Plocha : Platno() {
         Pojistka.vporadku(this)
         PoZapnuti.povedloSe(this, pokus)
     }
-    override fun onDestroy() { super.onDestroy(); prace.shutdownNow(); hledani.shutdownNow(); mereni.konec(); vety.konec(); if (::obrazky.isInitialized) obrazky.konec() }
+    override fun onDestroy() { super.onDestroy(); prace.shutdownNow(); hledani.shutdownNow(); mereni.konec(); vety.konec(); jmena.konec(); if (::obrazky.isInitialized) obrazky.konec() }
 
     private fun nakresliListky() {
         val nove = Spousteni.listky(this)
@@ -506,6 +536,7 @@ class Plocha : Platno() {
     }
 
     private val vety = Jednou { doplnVety() }
+    private val jmena = Jednou { napis.priprav(Spousteni.listky(this).map { it.jmeno }) }
 
     /** Co běží v televizi a jaké aplikace v projektoru jsou. Ptá se jen kvůli lístkům, které na ploše opravdu jsou. Mimo hlavní vlákno. */
     private fun doplnVety() {
@@ -841,6 +872,11 @@ class Plocha : Platno() {
         if (!::obsah.isInitialized) return super.dispatchKeyEvent(e)
         if (e.action == KeyEvent.ACTION_DOWN) ukazka = null
         hlidejKlid()
+        // Karta z lístku zakrývá plochu a něco se otevírá. Zpět to vzdá, ostatní klávesy nemají co ovládat.
+        if (rozevreni.drzi) {
+            if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0 && e.keyCode == KeyEvent.KEYCODE_BACK) { odkryj(); spolknout = e.keyCode }
+            return true
+        }
         uvod?.takeIf { !it.konci }?.let { if (e.action == KeyEvent.ACTION_DOWN) { it.zavri(); spolknout = e.keyCode }; return true }
         // První stisk jen probudí plochu, nesmí nic omylem spustit. Spolkne se i jeho puštění.
         if (vKlidu || spolknout == e.keyCode) {
@@ -907,6 +943,10 @@ class Plocha : Platno() {
         /** Kolikrát se v klidu zvětší hodiny. */
         private const val KLID = 1.9f
         private const val KLID_PROMITANI = 1.35f
+        /** Obrazovky Kina, které na kartu z lístku naváží stejným pozadím. Televize má své černé plátno. */
+        private val VLASTNI = setOf("doma", "vse", "nastaveni")
+        /** Jak dlouho se čeká, že spuštěná aplikace plochu vystřídá. */
+        internal var cekaMs = 4_000L
         /** Jak vysoko nad spodkem plátna stojí velké jméno. */
         private const val PATA_JMENA = 424
         /** Odkud shora začíná název filmu. */

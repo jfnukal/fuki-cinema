@@ -197,6 +197,7 @@ class PlochaTest {
         fun videt() = na { "${p.napis.text}|${p.veta.text}|${p.dodatek.text}" }
         fun je(ma: String) = cekej("čekal jsem „$ma“, je „${videt()}“") { videt() == ma }
         fun misto(w: View) = na { IntArray(2).also(w::getLocationOnScreen).let { android.graphics.Rect(it[0], it[1], it[0] + w.width, it[1] + w.height) } }
+        cekej("jména lístků jsou nakreslená předem: ${p.napis.pripravena}") { p.napis.pripravena == setOf("Plex", "Xbox", "Televize", "Doma", "Aplikace", "Nastavení") }
         cekej("rozkoukaný film: ${videt()}") { videt().startsWith("Plex|Rozkoukané: Noční směna|") }
         cekej("barva podle videa") { na { p.svetlo.barva } == Promitani.barva("Kinosal") }
         assertTrue("karta Dnes má zítřek na jednom řádku: ${na { texty(p.window.decorView) }}", na { texty(p.window.decorView) }.contains("zítra"))
@@ -226,13 +227,22 @@ class PlochaTest {
         while (vybrane(p) != "Aplikace") klavesa(KeyEvent.KEYCODE_DPAD_RIGHT)
         fun utrzeno() = na { (p.currentFocus as? ListekView)?.utrzeno ?: -1f }
         assertEquals(0f, utrzeno(), 0f)
-        val hlidac = i.addMonitor(VsechnyAplikace::class.java.name, null, false)
-        klavesa(OK)
-        val vse = i.waitForMonitorWithTimeout(hlidac, 10_000); assertNotNull("otevřely se Aplikace", vse)
-        cekej("útržek je pryč") { utrzeno() == 1f }
-        na { vse.finish() }
-        cekej("po návratu je lístek celý") { utrzeno() == 0f }
-        assertEquals("Aplikace", vybrane(p))
+        // Jednou se na obrazovku podívá, podruhé ji zavře dřív, než se stihla vykreslit (rychlé Zpět).
+        var minule: android.app.Activity? = null
+        for (podivaSe in listOf(true, false)) {
+            // Dokud Android starou obrazovku neodklidí, hlídač by mohl vrátit ji místo nové.
+            minule?.let { stara -> cekej("minulé Aplikace jsou odklizené") { na { stara.isDestroyed } } }
+            val hlidac = i.addMonitor(VsechnyAplikace::class.java.name, null, false)
+            fun cas(co: String) = android.util.Log.i("FukiCas", "$podivaSe $co")
+            cas("OK"); klavesa(OK)
+            val vse = i.waitForMonitorWithTimeout(hlidac, 10_000); assertNotNull("otevřely se Aplikace", vse); cas("vytvořené"); assertNotSame(minule, vse); minule = vse
+            cekej("útržek je pryč") { utrzeno() == 1f }
+            if (podivaSe) { cekej("Aplikace jsou vidět") { na { vse.hasWindowFocus() } }; cas("vidět"); SystemClock.sleep(1_200) }
+            na { vse.finish() }; cas("zavřené")
+            cekej("po návratu je lístek celý") { utrzeno() == 0f }; cas("lístek celý")
+            cekej("a karta pryč") { na { p.rozevreni.visibility } == View.GONE }; cas("karta pryč")
+            assertEquals("Aplikace", vybrane(p))
+        }
 
         // V nastavení jde vrátit původní plocha a platí hned po návratu, na stejné otevřené ploše.
         v.promitani = false
@@ -244,6 +254,41 @@ class PlochaTest {
         assertEquals(View.VISIBLE, na { p.napis.visibility }); assertEquals("Aplikace", na { p.napis.text })
         na { p.finish() }
         Teploty.sys = File("/sys"); sys.deleteRecursively()
+    }
+
+    /** Fuki 1. 1.: „Neumíme to obejit? Je to škoda, ztrácí to to kouzlo nového.“ Karta z lístku nesmí nikdy nechat plochu zakrytou. */
+    @Test fun kartaZListkuPlochuNezakryje() {
+        videa()
+        val v = Volby(c); v.domaZna = true; v.listky = listOf(Listek("app", "cz.neni.takova", "Pryč", "filmy"), devet[7], devet[8])
+        val p = otevri()
+        fun zakryto() = na { p.rozevreni.visibility == View.VISIBLE }
+        // Aplikace, která v projektoru není: karta se hned schová a ovladač funguje dál.
+        klavesa(OK); cekej("po chybě je plocha odkrytá") { !zakryto() && !na { p.rozevreni.drzi } }
+        // Pojistka z nepovedeného spuštění se nesmí ozvat později a zavřít kartu jiného lístku.
+        val ceka = Plocha.cekaMs; Plocha.cekaMs = 400
+        klavesa(OK); cekej("i podruhé") { !zakryto() && !na { p.rozevreni.drzi } }
+        na { p.rozevreni.otevri(android.graphics.RectF(1f, 1f, 9f, 9f), "") {} }; SystemClock.sleep(1_500)
+        assertTrue("cizí pojistka kartu nezavřela", na { p.rozevreni.drzi }); na { p.rozevreni.zhasni() }; Plocha.cekaMs = ceka
+        klavesa(KeyEvent.KEYCODE_DPAD_RIGHT); assertEquals("Aplikace", vybrane(p))
+        // Zpět během otevírání ho vzdá a nic se nespustí.
+        val hlidac = i.addMonitor(VsechnyAplikace::class.java.name, null, true)
+        var spusteno = 0
+        try {
+            na { p.rozevreni.otevri(android.graphics.RectF(100f, 800f, 400f, 950f), "Zkouška") { spusteno++ } }
+            assertTrue("karta drží plochu", na { p.rozevreni.drzi }); assertTrue(zakryto())
+            klavesa(KeyEvent.KEYCODE_DPAD_RIGHT); assertEquals("šipky pod kartou nic nemění", "Aplikace", vybrane(p))
+            klavesa(KeyEvent.KEYCODE_BACK); cekej("Zpět kartu schová") { !zakryto() }; assertFalse(p.isFinishing)
+            // Zrušená karta své spuštění zapomene.
+            val pred = spusteno; na { p.rozevreni.otevri(android.graphics.RectF(1f, 1f, 9f, 9f), "") { spusteno += 100 }; p.rozevreni.zhasni() }; SystemClock.sleep(600)
+            assertTrue("$pred → $spusteno", spusteno == pred || spusteno == pred + 100); assertFalse(zakryto())
+            // OK spustí právě jednou a po návratu je plocha odkrytá a lístek celý.
+            klavesa(OK); cekej("spustilo se") { hlidac.hits == 1 }; SystemClock.sleep(500); assertEquals(1, hlidac.hits)
+            na { i.callActivityOnPause(p); i.callActivityOnResume(p) }
+            cekej("po návratu odkryto") { !zakryto() }; assertEquals(0f, na { (p.currentFocus as ListekView).utrzeno }, 0f)
+            // Původní plocha spouští rovnou, bez karty.
+            v.promitani = false; na { i.callActivityOnStop(p); i.callActivityOnStart(p); i.callActivityOnResume(p) }
+            klavesa(OK); assertFalse(zakryto()); cekej("i původní spouští") { hlidac.hits == 2 }
+        } finally { i.removeMonitor(hlidac); na { p.finish() } }
     }
 
     /** Kontrola Codexu u #74: po probuzení nesmí být vidět staré teploty a pomalý program televize je nesmí zdržet. */

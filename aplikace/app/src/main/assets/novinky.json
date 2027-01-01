@@ -1,4 +1,10 @@
 [
+ {"cislo": 23, "kdy": "1. 1. 2027", "co": [
+    "Po OK vyroste z lístku karta přes celé plátno a po návratu se do něj zase schová.",
+    "Velké jméno lístku je o 18 % menší.",
+    "Jména se kreslí předem, ať se při přejíždění lístků nic nezadrhne.",
+    "Zmizela slabá čára pod hodinami a světlo vlevo dole už neobkresluje roh obrazu."
+  ]},
  {"cislo": 22, "kdy": "1. 1. 2027", "co": [
     "Plocha má nový vzhled Promítání: velké jméno lístku přes video a větší hodiny.",
     "Pod jménem je, co v lístku čeká: rozkoukaný film, pořad v televizi, nákup nebo teplota laserů.",
