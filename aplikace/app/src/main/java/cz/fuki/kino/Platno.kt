@@ -21,7 +21,7 @@ open class Platno : Activity() {
         zListkuV = 0
         if (!zListku || b != null || isFinishing) return
         zKarty = true
-        val karta = View(this).apply { setBackgroundResource(R.drawable.nahradni); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
+        val karta = View(this).apply { background = Styl.pozadi(context); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
         addContentView(karta, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         karta.animate().alpha(0f).setDuration(260).withEndAction { (karta.parent as? ViewGroup)?.removeView(karta) }.start()
     }

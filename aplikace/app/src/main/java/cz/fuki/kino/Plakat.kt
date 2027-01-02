@@ -15,6 +15,14 @@ import android.widget.LinearLayout
 /** Karta v řadě filmů. [rada] = kolikátá řada odshora. */
 internal abstract class Karta(c: Context, protected val v: Vzhled, val rada: Int) : FrameLayout(c) {
     private val ramecek = View(c)
+    private val kraj = GradientDrawable().apply { cornerRadius = v.px(14).toFloat(); setStroke(v.px(4), Vzhled.JANTAR) }
+    private val zare by lazy { Zarici(v, 14) }
+
+    /** Vzhled společný s plochou Promítání, viz [Styl]: vybraný plakát září jako lístek, ostatní jsou ztlumené. */
+    var styl = false
+        set(ano) { if (field != ano) { field = ano; clipChildren = !ano; ramecek.background = if (ano) zare else kraj; ztlum() } }
+    /** Jen tmavá vrstva. Průhlednost celé karty by projektor počítal u každého plakátu zvlášť. */
+    private fun ztlum() { vnitrek.foreground = if (styl && !isFocused) android.graphics.drawable.ColorDrawable(0x50000000) else null }
     protected val vnitrek = FrameLayout(c)
 
     init {
@@ -25,7 +33,7 @@ internal abstract class Karta(c: Context, protected val v: Vzhled, val rada: Int
         vnitrek.outlineProvider = object : ViewOutlineProvider() { override fun getOutline(w: View, o: Outline) = o.setRoundRect(0, 0, w.width, w.height, r) }
         vnitrek.clipToOutline = true
         addView(vnitrek, MATCH_PARENT, MATCH_PARENT)
-        ramecek.background = GradientDrawable().apply { cornerRadius = r; setStroke(v.px(4), Vzhled.JANTAR) }
+        ramecek.background = kraj
         ramecek.alpha = 0f
         addView(ramecek, MATCH_PARENT, MATCH_PARENT)
     }
@@ -33,6 +41,7 @@ internal abstract class Karta(c: Context, protected val v: Vzhled, val rada: Int
     override fun onFocusChanged(g: Boolean, d: Int, r: android.graphics.Rect?) {
         super.onFocusChanged(g, d, r)
         ramecek.alpha = if (g) 1f else 0f
+        ztlum()
         animate().scaleX(if (g) 1.06f else 1f).scaleY(if (g) 1.06f else 1f).setDuration(140).start()
     }
 }

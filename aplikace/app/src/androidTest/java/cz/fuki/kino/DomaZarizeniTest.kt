@@ -49,7 +49,38 @@ class DomaZarizeniTest {
         val videl = c.getSharedPreferences("znamky", Context.MODE_PRIVATE)
         assertEquals(setOf("Chleba", "Mléko"), videl.getStringSet("nakup", null)); assertEquals(14, videl.getInt("zbyva", 0)); assertEquals(plna.vzkazy[0].kdy, videl.getLong("vzkaz", 0))
         // „včera“ nebo den v týdnu, podle toho, v kolik zkouška běží.
-        assertEquals("Na řadě je Táta\n\nNaposledy Máma, " + Doma.kdy(plna.mylKdy, System.currentTimeMillis()), sloupec(a, 2))
+        assertEquals("Na řadě je\nTáta\n\nNaposledy Máma, " + Doma.kdy(plna.mylKdy, System.currentTimeMillis()), sloupec(a, 2))
+    }
+
+    /** Vzhled vypnutý v nastavení: obrazovka vypadá a mluví jako dřív. */
+    @Test fun puvodniVzhled() {
+        Volby(c).promitani = false
+        val a = otevri()
+        cekej("načte se: ${stav(a)}") { stav(a).startsWith("načteno v ") }
+        assertEquals("Vynést koše\nMáma, před 5 min\n\nZalít kytky", sloupec(a, 0)); assertEquals("Chleba\nMléko\na 12 dalších", sloupec(a, 1))
+        assertTrue(sloupec(a, 2).startsWith("Na řadě je Táta\n\nNaposledy Máma"))
+    }
+
+    /** Snímek pro člověka a k tomu: dlouhé jméno u myčky zůstane na jednom řádku a listovat jde, jen když je čím. */
+    @Test fun novyVzhled() {
+        val t = System.currentTimeMillis()
+        odpoved = Doma.Stav(listOf(Doma.Vzkaz("Máma", "Vyzvednout balík na poště, zavírají v šest", t - 25 * 60_000), Doma.Vzkaz("Ema", "Můžu dneska vybrat film já?", t - 3 * 3_600_000), Doma.Vzkaz("Táta", "Zalít kytky na schodech", t - 27 * 3_600_000)),
+            7, listOf("Chleba", "Mléko", "Jablka", "Máslo", "Prášek do myčky"), "Maximiliána", "Táta", t - 26 * 3_600_000)
+        Styl.video = "Kinosal"
+        val a = otevri()
+        cekej("načte se: ${stav(a)}") { stav(a).startsWith("načteno v ") }
+        i.waitForIdleSync()
+        // Čas se zalomil podle kratšího data a poslední číslice nebyla vidět.
+        fun hodiny(w: android.view.View): HodinyVRohu? = w as? HodinyVRohu ?: (w as? android.view.ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { hodiny(g.getChildAt(it)) } }
+        na { hodiny(a.window.decorView)!!.cas.run { assertEquals("čas je celý na jednom řádku", 1, lineCount); assertTrue("$text", layout.getLineWidth(0) <= width) } }
+        na { a.sloupce[2].layout.let { l -> assertEquals("jméno na jednom řádku", "Maximiliána", l.text.subSequence(l.getLineStart(1), l.getLineEnd(1)).toString().trim()) } }
+        assertFalse("krátké vzkazy není čím listovat", na { a.posuvy[0].isFocusable })
+        SystemClock.sleep(1_000)
+        val s = java.io.File(c.filesDir, "snimky").apply { mkdirs() }
+        i.uiAutomation.takeScreenshot()?.let { b -> java.io.File(s, "91-doma.png").outputStream().use { b.compress(android.graphics.Bitmap.CompressFormat.PNG, 90, it) } }
+        odpoved = Doma.Stav(List(5) { Doma.Vzkaz("Ema", "Dlouhý vzkaz, který se na kartu nevejde celý, protože je v něm opravdu hodně slov a pokračuje ještě dál $it", t) }, 0, emptyList(), "", "", 0)
+        na { a.nacti() }
+        cekej("dlouhé vzkazy dostanou ovladač") { na { a.posuvy[0].isFocused } }
     }
 
     @Test fun prazdnaNastenkaNeniChyba() {
@@ -71,7 +102,7 @@ class DomaZarizeniTest {
         odpoved = null
         na { a.nacti() }
         cekej("přizná starší stav: ${stav(a)}") { stav(a) == "Panel teď neodpovídá, tohle je starší stav" }
-        assertTrue("co bylo vidět, zůstalo", sloupec(a, 1).startsWith("Chleba")); assertTrue(sloupec(a, 2).startsWith("Na řadě je Táta"))
+        assertTrue("co bylo vidět, zůstalo", sloupec(a, 1).startsWith("Chleba")); assertTrue(sloupec(a, 2).startsWith("Na řadě je\nTáta"))
         assertFalse((0..2).joinToString { sloupec(a, it) }.plus(stav(a)).contains("priklad"))
     }
 

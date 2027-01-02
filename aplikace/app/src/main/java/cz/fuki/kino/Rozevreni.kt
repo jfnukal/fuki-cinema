@@ -40,6 +40,7 @@ internal class Rozevreni(c: Context, private val v: Vzhled) : View(c) {
     /** [co] = jméno doprostřed karty, prázdné u obrazovek Kina, které naváží samy. [potom] se zavolá, až je karta celá. */
     fun otevri(z: RectF, co: String, potom: () -> Unit) {
         zhasni()
+        pripravVypln()
         odkud.set(z); jmeno = co; k = 0f; stav = Stav.ROSTE
         visibility = VISIBLE
         pohyb(0f, 1f, ROSTE_MS, 0) { stav = Stav.CELE; potom() }
@@ -73,15 +74,23 @@ internal class Rozevreni(c: Context, private val v: Vzhled) : View(c) {
         beh?.start()
     }
 
-    override fun onSizeChanged(s: Int, d: Int, a: Int, b: Int) {
-        if (s == 0 || d == 0) return
-        // Stejné pozadí jako obrazovky Kina, ať mezi kartou a novou obrazovkou není vidět předěl. Přechod stačí čtvrtinový.
+    /** Jaké pozadí je teď ve výplni. Mění se s videem na ploše a se vzhledem. */
+    private var nakresleno: Any? = null
+
+    /** Stejné pozadí jako obrazovky Kina, ať mezi kartou a novou obrazovkou není vidět předěl. Přechod stačí čtvrtinový. */
+    private fun pripravVypln() {
+        val klic = Triple(width, Styl.zapnuty(context), Styl.video)
+        if (klic == nakresleno || width == 0 || height == 0) return
+        nakresleno = klic
+        val s = width; val d = height
         val m = Bitmap.createBitmap(maxOf(1, s / 4), maxOf(1, d / 4), Bitmap.Config.ARGB_8888)
-        context.getDrawable(R.drawable.nahradni)?.run { setBounds(0, 0, s, d); draw(Canvas(m).apply { scale(m.width / s.toFloat(), m.height / d.toFloat()) }) }
+        Styl.pozadi(context).run { setBounds(0, 0, m.width, m.height); draw(Canvas(m)) }
         vypln.shader = BitmapShader(m, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply { setLocalMatrix(Matrix().apply { setScale(s / m.width.toFloat(), d / m.height.toFloat()) }) }
     }
 
     override fun onDraw(p: Canvas) {
+        // Prvek mohl ještě nemít velikost, když se karta otevírala.
+        if (vypln.shader == null) pripravVypln()
         kde.set(odkud.left * (1 - k), odkud.top * (1 - k), odkud.right + (width - odkud.right) * k, odkud.bottom + (height - odkud.bottom) * k)
         val r = v.px(20) * (1 - k)
         // Na začátku karta z lístku teprve vystupuje, ne aby ho rovnou přelepila.

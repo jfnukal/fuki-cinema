@@ -661,7 +661,7 @@ internal class Obsah(private val p: Prochazeni) {
             vyber(popis, moznosti, { "$it %" }, { cti(volby.podoba) }, podpis, ikona, podoba = { uprav(volby.podoba, it) }) { volby.podoba = uprav(volby.podoba, it) }
         fun prepni(popis: String, hodnota: (Podoba) -> String, podpis: String, ikona: Int, uprav: (Podoba) -> Podoba) = Radek(popis, { hodnota(volby.podoba) }, podpis, ikona) { volby.podoba = uprav(volby.podoba); p.rekni(""); p.kresli() }
         listOf(
-            Radek("Plocha", { if (volby.promitani) "promítání" else "původní" }, if (volby.promitani) "Velké jméno lístku a pod ním, co v něm je. OK vrátí plochu, jaká byla." else "Jen lístky a menší hodiny, jak to bylo dřív. OK zapne promítání.", R.drawable.ic_monitor) { volby.promitani = !volby.promitani; p.rekni(""); p.kresli() },
+            Radek("Plocha", { if (volby.promitani) "promítání" else "původní" }, if (volby.promitani) "Velká jména a pozadí z videa, tady i na ostatních obrazovkách Kina. OK vrátí původní vzhled." else "Celé Kino vypadá, jak to bylo dřív. OK zapne promítání.", R.drawable.ic_monitor) { volby.promitani = !volby.promitani; p.rekni(""); p.kresli() },
             volba("Vybraný lístek", Podoba.VYBER, { it.vyber }, "Jak poznáš, na kterém stojíš", R.drawable.ic_ticket) { p, x -> p.copy(vyber = x) },
             if (podoba.vyber == Podoba.NATRZENY) Radek("Síla záře", { "bez záře" }, "Světlo kolem vybraného lístku", R.drawable.ic_sparkles, tlumene = true, klic = "zare") { p.rekni("Záři má jen volba „natržený a záře“ a „rámeček a záře“") }
             else volba("Síla záře", Podoba.ZARE.map { it to "$it %" }, { it.zare }, "Světlo kolem vybraného lístku", R.drawable.ic_sparkles) { p, x -> p.copy(zare = x) },

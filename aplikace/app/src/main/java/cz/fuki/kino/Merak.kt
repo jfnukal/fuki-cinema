@@ -139,7 +139,7 @@ class GrafObrazovka : Platno() {
         }
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundResource(R.drawable.nahradni)
+            background = Styl.pozadi(context)
             setPadding(v.px(90), v.px(56), v.px(90), v.px(48))
             addView(nadpis)
             addView(kdy, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = v.px(12) })
