@@ -52,6 +52,7 @@ internal class SeznamRadku(c: Context, private val v: Vzhled, private val uzky: 
             field = ano
             // Záře jde přes okraj řádku. Ořezává ji až okraj seznamu, proto se seznam o kousek rozšíří a řádky zůstanou, kde byly.
             sloupec.clipChildren = !ano
+            sloupec.clipToPadding = !ano
             sloupec.setPadding(if (ano) v.px(ZARE) else 0, v.px(4), if (ano) v.px(ZARE) else 0, v.px(24))
             (layoutParams as? android.view.ViewGroup.MarginLayoutParams)?.let { it.leftMargin = if (ano) -v.px(ZARE) else 0; it.rightMargin = it.leftMargin; layoutParams = it }
             for (p in polozky) p.prekresli()

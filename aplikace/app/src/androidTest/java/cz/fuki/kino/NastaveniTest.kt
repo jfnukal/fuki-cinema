@@ -168,6 +168,7 @@ class NastaveniTest {
 
     /** Přepínač vzhledu platí v otevřeném nastavení hned a stránka, na které člověk stojí, se nehne. */
     @Test fun vzhledSePrepneNaMiste() {
+        Styl.video = "More"
         val o = velke()
         klavesa(VPRAVO); while (!o.kde().startsWith("Vzhled plochy")) klavesa(DOLU)
         klavesa(OK); assertEquals("Plocha: promítání", o.kde()); snimek("95-nastaveni-nove")

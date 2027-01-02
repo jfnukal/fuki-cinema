@@ -66,9 +66,13 @@ class DomaZarizeniTest {
         val t = System.currentTimeMillis()
         odpoved = Doma.Stav(listOf(Doma.Vzkaz("Máma", "Vyzvednout balík na poště, zavírají v šest", t - 25 * 60_000), Doma.Vzkaz("Ema", "Můžu dneska vybrat film já?", t - 3 * 3_600_000), Doma.Vzkaz("Táta", "Zalít kytky na schodech", t - 27 * 3_600_000)),
             7, listOf("Chleba", "Mléko", "Jablka", "Máslo", "Prášek do myčky"), "Maximiliána", "Táta", t - 26 * 3_600_000)
+        Styl.video = "Kinosal"
         val a = otevri()
         cekej("načte se: ${stav(a)}") { stav(a).startsWith("načteno v ") }
         i.waitForIdleSync()
+        // Čas se zalomil podle kratšího data a poslední číslice nebyla vidět.
+        fun hodiny(w: android.view.View): HodinyVRohu? = w as? HodinyVRohu ?: (w as? android.view.ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { hodiny(g.getChildAt(it)) } }
+        na { hodiny(a.window.decorView)!!.cas.run { assertEquals("čas je celý na jednom řádku", 1, lineCount); assertTrue("$text", layout.getLineWidth(0) <= width) } }
         na { a.sloupce[2].layout.let { l -> assertEquals("jméno na jednom řádku", "Maximiliána", l.text.subSequence(l.getLineStart(1), l.getLineEnd(1)).toString().trim()) } }
         assertFalse("krátké vzkazy není čím listovat", na { a.posuvy[0].isFocusable })
         SystemClock.sleep(1_000)

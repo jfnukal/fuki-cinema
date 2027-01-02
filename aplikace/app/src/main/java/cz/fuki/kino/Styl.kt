@@ -183,27 +183,56 @@ internal class Roztazeny(private val b: Bitmap) : Drawable() {
 }
 
 /**
- * Jantarový rámeček se září, jakou má vybraný lístek. Záře jsou tahy slábnoucí směrem ven a kreslí se i za okraj, rodiče
- * proto nesmějí ořezávat. Skutečné rozostření by se pro každou velikost muselo počítat zvlášť. [vypln] 0 = jen rámeček.
+ * Jantarový rámeček se září, jakou má vybraný lístek. Záře se kreslí jen ven za okraj, rodiče proto nesmějí ořezávat.
+ * Rozostření se počítá jednou pro malý čtverec a na velikost rámečku se pak jen roztáhnou jeho strany. [vypln] 0 = jen rámeček.
  */
-internal class Zarici(private val v: Vzhled, polomer: Number, private val vypln: Int = 0) : Drawable() {
+internal class Zarici(private val v: Vzhled, private val polomer: Number, private val vypln: Int = 0) : Drawable() {
     private val r = v.px(polomer).toFloat()
     private val kam = RectF()
-    private val tah = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val tah = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = Vzhled.JANTAR; strokeWidth = v.px(4).toFloat() }
     private val plocha = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = vypln }
+    private val obraz = Paint(Paint.FILTER_BITMAP_FLAG)
+    /** Záře přesahuje ven o [ven], roh sahá dovnitř rámečku o [roh]. */
+    private val ven = v.px(VEN)
+    private val roh = maxOf(v.px(polomer), v.px(ROH))
+    private val zare = HOTOVE.getOrPut("$ven $roh $r") {
+        val cely = 2 * (ven + roh) + 2
+        // Poloviční stačí, rozmazaný okraj jemnost nepotřebuje. Hardwarové plátno rozostřit neumí, obrázek ano.
+        Bitmap.createBitmap(cely / 2, cely / 2, Bitmap.Config.ARGB_8888).also { b -> Canvas(b).apply {
+            scale(b.width / cely.toFloat(), b.height / cely.toFloat())
+            drawRoundRect(RectF(ven.toFloat(), ven.toFloat(), (cely - ven).toFloat(), (cely - ven).toFloat()), r, r, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = 0xD0FFA646.toInt(); maskFilter = android.graphics.BlurMaskFilter(ven * .62f, android.graphics.BlurMaskFilter.Blur.OUTER) })
+        } }
+    }
+    private val odkud = Rect(); private val sem = Rect()
+
     override fun draw(k: Canvas) {
-        kam.set(bounds)
-        for ((sirka, sila) in TAHY) { tah.strokeWidth = v.px(sirka).toFloat(); tah.color = (sila shl 24) or 0xFFA646; k.drawRoundRect(kam, r, r, tah) }
+        val b = bounds
+        // Roh, strana, roh: z obrázku se na délku roztáhne jen jeho prostředek.
+        val rohX = minOf(roh, b.width() / 2); val rohY = minOf(roh, b.height() / 2)
+        val x = intArrayOf(b.left - ven, b.left + rohX, b.right - rohX, b.right + ven)
+        val y = intArrayOf(b.top - ven, b.top + rohY, b.bottom - rohY, b.bottom + ven)
+        val n = zare.width; val kraj = (ven + roh) / 2
+        val z = intArrayOf(0, kraj, n - kraj, n)
+        for (i in 0..2) for (j in 0..2) if (i != 1 || j != 1) {
+            odkud.set(z[i], z[j], maxOf(z[i] + 1, z[i + 1]), maxOf(z[j] + 1, z[j + 1])); sem.set(x[i], y[j], x[i + 1], y[j + 1])
+            if (!sem.isEmpty) k.drawBitmap(zare, odkud, sem, obraz)
+        }
+        kam.set(b)
         if (vypln != 0) k.drawRoundRect(kam, r, r, plocha)
-        val o = v.px(4)
-        tah.strokeWidth = o.toFloat(); tah.color = Vzhled.JANTAR
-        kam.inset(o / 2f, o / 2f)
-        k.drawRoundRect(kam, r - o / 2f, r - o / 2f, tah)
+        val o = tah.strokeWidth / 2
+        kam.inset(o, o)
+        k.drawRoundRect(kam, r - o, r - o, tah)
     }
     override fun setAlpha(a: Int) = Unit
     override fun setColorFilter(f: ColorFilter?) = Unit
     @Deprecated("Android 6 to chce") override fun getOpacity() = PixelFormat.TRANSLUCENT
-    private companion object { val TAHY = listOf(46 to 14, 36 to 18, 26 to 26, 17 to 38, 9 to 60) }
+    private companion object {
+        const val VEN = 26
+        const val ROH = 30
+        /** Hotové záře, jsou jen tři nebo čtyři různé. Používá se z hlavního vlákna. */
+        val HOTOVE = HashMap<String, Bitmap>()
+    }
 }
 
 /** Hodiny a datum vpravo nahoře, jako je má plocha, jen menší. Běží, dokud jsou na obrazovce. */
@@ -220,7 +249,8 @@ internal class HodinyVRohu(c: Context, v: Vzhled) : LinearLayout(c) {
     init {
         orientation = VERTICAL
         gravity = Gravity.END
-        addView(cas)
+        // Šířku má každý svou: výchozí je šířka rodiče a delší čas by se podle kratšího data zalomil.
+        addView(cas, LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
         addView(datum, LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = v.px(2) })
     }
     override fun onAttachedToWindow() { super.onAttachedToWindow(); tik.run() }

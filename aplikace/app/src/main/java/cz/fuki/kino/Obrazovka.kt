@@ -261,7 +261,7 @@ class Obrazovka : Platno() {
         val dvaRadky = co.paint.measureText(popis) > v.px(sirka) * .98f
         val nejvic = if (dvaRadky) 80 else 106
         Styl.vejdi(nadpis, v, s.nadpis, nejvic, 66, sirka)
-        (co.layoutParams as LinearLayout.LayoutParams).let { l -> v.px(2).let { if (l.topMargin != it) { l.topMargin = it; co.layoutParams = l } } }
+        (co.layoutParams as LinearLayout.LayoutParams).let { l -> v.px(if (dvaRadky) 2 else 10).let { if (l.topMargin != it) { l.topMargin = it; co.layoutParams = l } } }
     }
 
     private fun kresliOkolo() {

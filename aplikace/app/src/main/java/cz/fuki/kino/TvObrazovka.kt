@@ -314,6 +314,7 @@ class TvObrazovka : Platno() {
         velke = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(velkeJmeno); addView(velkaVeta); addView(velkePak, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = v.px(12) }) }
         // Záře vybraného řádku jde přes jeho okraj. Seznam je proto o kousek širší než řádky v něm.
         radkySeznamu.clipChildren = false
+        radkySeznamu.clipToPadding = false
         radkySeznamu.setPadding(v.px(26), v.px(22), v.px(26), v.px(22))
         posuv.isVerticalFadingEdgeEnabled = true
         posuv.setFadingEdgeLength(v.px(40))
@@ -839,7 +840,7 @@ class TvObrazovka : Platno() {
                 background = ramecek(x.vybrana)
                 addView(LinearLayout(context).apply {
                     gravity = Gravity.CENTER_VERTICAL
-                    addView(v.text(if (x.oddil.isEmpty()) 37 else 31, if (x.tlumena) POPISEK else SVETLA, true, x.nadpis).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+                    addView(v.text(if (x.oddil.isEmpty()) 37 else 31, if (x.tlumena) POPISEK else Vzhled.BILA, true, x.nadpis).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
                     if (vpravo) addView(v.text(24, Vzhled.JANTAR, co = x.stav), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { leftMargin = v.px(16) })
                 })
                 for ((t, barva) in listOf((if (vpravo) "" else x.stav) to Vzhled.JANTAR, x.prvni to Vzhled.TLUMENA)) if (t.isNotEmpty())
@@ -888,7 +889,7 @@ class TvObrazovka : Platno() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(v.px(20), v.px(10), v.px(20), v.px(12))
             background = if (x.vybrana) ramecek(true) else null
-            val barva = if (x.tlumena) POPISEK else SVETLA
+            val barva = if (x.tlumena) POPISEK else if (styl) Vzhled.BILA else SVETLA
             addView(v.text(28, if (x.tlumena) POPISEK else VEDLEJSI, co = x.stav), LinearLayout.LayoutParams(v.px(92), WRAP_CONTENT))
             addView(LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL

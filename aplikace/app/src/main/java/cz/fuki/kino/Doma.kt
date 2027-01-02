@@ -245,7 +245,7 @@ class DomaObrazovka : Platno() {
         dodatek.visibility = if (s.naRade.isBlank()) View.GONE else View.VISIBLE
         val vzkazy = Pis(this, v)
         for ((i, z) in s.vzkazy.withIndex()) {
-            if (i > 0) { vzkazy.kus("\n", 33); if (i == 1) vzkazy.kus("\n", 46, vic = Cara(v)) else vzkazy.kus("\n", 20) }
+            if (i > 0) { vzkazy.kus("\n", 26); if (i == 1) vzkazy.kus("\n", 46, vic = Cara(v)) else vzkazy.kus("\n", 20) }
             vzkazy.kus(z.text, if (i == 0) 42 else 33, tucne = i == 0)
             val kdo = listOf(z.kdo, Doma.kdy(z.kdy, ted)).filter { it.isNotEmpty() }.joinToString(", ")
             if (kdo.isNotEmpty()) vzkazy.kus("\n$kdo", 26, Vzhled.TLUMENA)
@@ -253,7 +253,7 @@ class DomaObrazovka : Platno() {
         sloupce[0].text = if (s.vzkazy.isEmpty()) "Žádný vzkaz" else vzkazy.hotovo()
         val nakup = Pis(this, v)
         for ((i, x) in s.nakup.withIndex()) { if (i > 0) nakup.kus("\n", 34); nakup.kus(x, 34, vic = Tecka(v)) }
-        if (s.zbyva > s.nakup.size) nakup.kus((if (s.nakup.isEmpty()) "" else "\n") + "a ${s.zbyva - s.nakup.size} dalších", 28, Vzhled.TLUMENA)
+        if (s.zbyva > s.nakup.size) nakup.kus((if (s.nakup.isEmpty()) "" else "\n") + "a ${Prochazeni.pocet(s.zbyva - s.nakup.size, "další", "další", "dalších")}", 28, Vzhled.TLUMENA)
         sloupce[1].text = if (s.zbyva == 0) "Nic nechybí" else nakup.hotovo()
         sloupce[1].setLineSpacing(0f, 1.3f)
         val mycka = Pis(this, v)
@@ -298,7 +298,7 @@ class DomaObrazovka : Platno() {
 
     private fun napis(s: Doma.Stav, ted: Long) {
         sloupce[0].text = if (s.vzkazy.isEmpty()) "Žádný vzkaz" else s.vzkazy.joinToString("\n\n") { v -> v.text + listOf(v.kdo, Doma.kdy(v.kdy, ted)).filter { it.isNotEmpty() }.joinToString(", ").let { if (it.isEmpty()) "" else "\n$it" } }
-        sloupce[1].text = if (s.zbyva == 0) "Nic nechybí" else s.nakup.joinToString("\n") + if (s.zbyva > s.nakup.size) "\na ${s.zbyva - s.nakup.size} dalších" else ""
+        sloupce[1].text = if (s.zbyva == 0) "Nic nechybí" else s.nakup.joinToString("\n") + if (s.zbyva > s.nakup.size) "\na ${Prochazeni.pocet(s.zbyva - s.nakup.size, "další", "další", "dalších")}" else ""
         sloupce[2].text = if (s.naRade.isEmpty()) "Nikdo není na řadě" else "Na řadě je ${s.naRade}" +
             if (s.naposledy.isEmpty()) "" else "\n\nNaposledy ${s.naposledy}" + Doma.kdy(s.mylKdy, ted).let { if (it.isEmpty()) "" else ", $it" }
     }
