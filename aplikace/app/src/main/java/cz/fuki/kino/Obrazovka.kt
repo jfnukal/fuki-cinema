@@ -165,6 +165,8 @@ class Obrazovka : Platno() {
         val obsah = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(v.px(64), v.px(46), v.px(72), v.px(34))
+            // Záře vybraného řádku jde o kousek za okraj obsahu.
+            clipToPadding = false
             addView(LinearLayout(context).apply {
                 gravity = Gravity.CENTER_VERTICAL
                 addView(LinearLayout(context).apply {
@@ -181,7 +183,7 @@ class Obrazovka : Platno() {
                 }, LinearLayout.LayoutParams(WRAP_CONTENT, MATCH_PARENT))
             }, LinearLayout.LayoutParams(MATCH_PARENT, v.px(HLAVA)))
             addView(cisla, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = v.px(6) })
-            addView(radky, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f).apply { topMargin = v.px(18) })
+            addView(radky, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f).apply { topMargin = v.px(SeznamRadku.MEZERA_NAD) })
             addView(View(context).apply { setBackgroundColor(0x24FFFFFF) }, LinearLayout.LayoutParams(MATCH_PARENT, v.px(2).coerceAtLeast(1)))
             addView(zprava, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = v.px(14) })
             addView(veta, LinearLayout.LayoutParams(MATCH_PARENT, v.px(84)))

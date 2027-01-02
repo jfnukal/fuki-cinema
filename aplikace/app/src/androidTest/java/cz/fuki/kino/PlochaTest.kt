@@ -245,7 +245,7 @@ class PlochaTest {
             cas("OK"); klavesa(OK)
             val vse = i.waitForMonitorWithTimeout(hlidac, 10_000); assertNotNull("otevřely se Aplikace", vse); cas("vytvořené"); assertNotSame(minule, vse); minule = vse
             cekej("útržek je pryč") { utrzeno() == 1f }
-            if (podivaSe) { cekej("Aplikace jsou vidět") { na { vse.hasWindowFocus() } }; cas("vidět"); SystemClock.sleep(1_200) }
+            if (podivaSe) { cekej("Aplikace jsou vidět") { na { vse.hasWindowFocus() } }; cas("vidět"); snimek("97-aplikace") }
             na { vse.finish() }; cas("zavřené")
             cekej("po návratu je lístek celý") { utrzeno() == 0f }; cas("lístek celý")
             cekej("a karta pryč") { na { p.rozevreni.visibility } == View.GONE }; cas("karta pryč")

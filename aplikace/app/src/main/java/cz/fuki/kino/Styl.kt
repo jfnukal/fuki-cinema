@@ -62,7 +62,7 @@ internal object Styl {
         val klic = "$video $svetlejsi"
         hotove?.let { (k, b) -> if (k == klic) return Roztazeny(b) }
         val zdroj = Promitani.obrazek(c, video) ?: return puvodni()
-        val (vlevo, vpravo) = if (svetlejsi) .34f to .66f else .16f to .38f
+        val (vlevo, vpravo) = if (svetlejsi) .4f to .8f else .16f to .38f
         return Roztazeny(rozmaz(zdroj, 192, 108, 7) { x, _ -> Bod(vlevo + (vpravo - vlevo) * x) }.also { hotove = klic to it })
     }
 
