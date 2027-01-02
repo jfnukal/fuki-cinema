@@ -5,6 +5,8 @@ import android.content.Intent
 import android.net.Uri
 import android.os.SystemClock
 import android.view.KeyEvent
+import android.view.View
+import android.widget.TextView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After

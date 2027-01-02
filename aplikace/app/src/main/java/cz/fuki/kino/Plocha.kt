@@ -516,7 +516,7 @@ class Plocha : Platno() {
         fun nad(t: View) = (t.layoutParams as LinearLayout.LayoutParams).topMargin
         val nahore = (hlavaFilmu.layoutParams as FrameLayout.LayoutParams).topMargin
         // Dlouhý název je menší než [NAZEV]. Počítá se vždycky s velkým, ať řádků popisu není pokaždé jinak.
-        val vysNazvu = if (promitani == true) Math.ceil(v.px(NAZEV) * RADEK_PISMA).toInt() else nazev.lineHeight
+        val vysNazvu = if (promitani == true) (v.px(NAZEV) * RADEK_PISMA).toInt() + 1 else nazev.lineHeight
         val misto = vyska - v.px(40) - v.px(RADA) * naStrance - nahore - vysNazvu - radek.lineHeight - nad(radek) - nad(popis) + v.px(14)
         popis.maxLines = (misto / popis.lineHeight).coerceIn(1, 8)
     }

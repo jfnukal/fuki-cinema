@@ -166,6 +166,18 @@ class NastaveniTest {
         assertTrue("uříznuté texty (${vadne.size}):\n${vadne.joinToString("\n")}", vadne.isEmpty())
     }
 
+    /** Přepínač vzhledu platí v otevřeném nastavení hned a stránka, na které člověk stojí, se nehne. */
+    @Test fun vzhledSePrepneNaMiste() {
+        val o = velke()
+        klavesa(VPRAVO); while (!o.kde().startsWith("Vzhled plochy")) klavesa(DOLU)
+        klavesa(OK); assertEquals("Plocha: promítání", o.kde()); snimek("95-nastaveni-nove")
+        val misto = na { o.kdeNaPlatne }
+        klavesa(OK); assertEquals("Plocha: původní", o.kde()); snimek("96-nastaveni-puvodni")
+        assertEquals("řádek zůstal, kde byl", misto, na { o.kdeNaPlatne })
+        klavesa(OK); assertEquals("Plocha: promítání", o.kde()); assertEquals(misto, na { o.kdeNaPlatne })
+        na { o.finish() }
+    }
+
     /**
      * Kontrola Codexu u #72: po opakovaném pádu plochy stojí vpravo hlášení a OK na „Otevřít plochu Kino“ přitom vedlo
      * na něj, ne na plochu. Jediné OK ji musí zkusit otevřít, hlášení je vidět i bez něj a šipka nic nespustí.
