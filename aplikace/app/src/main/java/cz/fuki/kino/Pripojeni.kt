@@ -90,7 +90,7 @@ private fun pod(v: Vzhled, mezera: Int) = LinearLayout.LayoutParams(WRAP_CONTENT
 private fun Activity.radek(v: Vzhled, text: View, vpravo: View?) = LinearLayout(this).apply {
     gravity = Gravity.CENTER_VERTICAL
     setPadding(v.px(140), 0, v.px(140), 0)
-    setBackgroundResource(R.drawable.nahradni)
+    background = Styl.pozadi(context)
     addView(text, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
     if (vpravo != null) addView(vpravo, LinearLayout.LayoutParams(v.px(520), v.px(520)).apply { leftMargin = v.px(100) })
 }

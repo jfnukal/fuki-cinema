@@ -42,7 +42,7 @@ class VyberListku : Platno() {
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setBackgroundResource(R.drawable.nahradni)
+            background = Styl.pozadi(context)
             addView(TextView(context).apply { text = "Vyber lístek"; textSize = 32f; setTextColor(Color.WHITE); setPadding(0, 0, 0, d / 70) },
                 LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
             addView(mrizka, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))

@@ -108,6 +108,7 @@ class PlochaTest {
     private fun klavesa(k: Int) { i.sendKeyDownUpSync(k); SystemClock.sleep(500) }
     private fun vybrane(p: Plocha) = na { p.currentFocus?.contentDescription?.toString() }
     private fun texty(v: View): List<String> = if (v is TextView) listOf(v.text.toString()) else if (v is ViewGroup && v.visibility == View.VISIBLE) (0 until v.childCount).flatMap { texty(v.getChildAt(it)) } else emptyList()
+    private fun najdi(v: View, text: String): View? = if (v is TextView && v.text.toString() == text) v else (v as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { najdi(g.getChildAt(it), text) } }
     private fun cekej(co: String, kdy: () -> Boolean) { val k = SystemClock.uptimeMillis() + 15_000; while (!kdy()) { assertTrue(co, SystemClock.uptimeMillis() < k); SystemClock.sleep(100) } }
 
     /** Snímky si prohlíží člověk, zkouška na nich nestojí. */
@@ -218,6 +219,12 @@ class PlochaTest {
         klavesa(KeyEvent.KEYCODE_DPAD_RIGHT); je("Nastavení|Lasery 76 a 77 °C|"); snimek("65-promitani-nastaveni")
         // Nad filmy a v klidu světlo nesvítí, po návratu zase ano.
         klavesa(KeyEvent.KEYCODE_DPAD_DOWN); cekej("světlo zhaslo") { na { p.svetlo.alpha } == 0f }; snimek("66-promitani-filmy")
+        // Velký název, popis i obě řady se vejdou pod sebe a film bez vlastního obrázku má barvu plakátu.
+        val hlava = na { (p.barvaFilmu.parent as ViewGroup).let { s -> (0 until s.childCount).map(s::getChildAt).first { it is LinearLayout && it.height < p.window.decorView.height / 2 } } }
+        val nadpisRady = na { najdi(p.window.decorView, "Rozkoukané")!! }
+        assertTrue("hlava ${misto(hlava)} končí nad řadou ${misto(nadpisRady)}", misto(hlava).bottom <= misto(nadpisRady).top && misto(hlava).top >= 0)
+        assertEquals("barva podle plakátu je vidět", View.VISIBLE, na { p.barvaFilmu.visibility })
+        klavesa(KeyEvent.KEYCODE_DPAD_DOWN); klavesa(KeyEvent.KEYCODE_DPAD_RIGHT); snimek("69-promitani-nove")
         klavesa(KeyEvent.KEYCODE_BACK); cekej("světlo zase svítí") { na { p.svetlo.alpha } == 1f }
         na { p.klid(true) }; cekej("v klidu zhaslo") { na { p.svetlo.alpha } == 0f }; snimek("67-promitani-klid")
         na { p.klid(false) }; cekej("a zpátky") { na { p.svetlo.alpha } == 1f }
@@ -249,6 +256,7 @@ class PlochaTest {
         na { i.callActivityOnStop(p); i.callActivityOnStart(p) }
         assertEquals(View.GONE, na { p.napis.visibility }); assertEquals(View.GONE, na { p.svetlo.visibility })
         snimek("68-puvodni-plocha")
+        assertEquals("i filmy jsou jako dřív", View.GONE, na { p.barvaFilmu.visibility })
         v.promitani = true
         na { i.callActivityOnStop(p); i.callActivityOnStart(p) }
         assertEquals(View.VISIBLE, na { p.napis.visibility }); assertEquals("Aplikace", na { p.napis.text })

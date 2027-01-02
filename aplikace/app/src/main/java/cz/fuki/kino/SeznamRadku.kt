@@ -33,7 +33,7 @@ internal class SeznamRadku(c: Context, private val v: Vzhled, private val uzky: 
     private val naVyber: () -> Unit, private val proved: (Radek) -> Unit) : ScrollView(c) {
 
     /** Řádek nebo dlaždice na obrazovce. */
-    private interface Polozka { val r: Radek; fun obnov(); fun zvyrazni(ano: Boolean) }
+    private interface Polozka { val r: Radek; fun obnov(); fun zvyrazni(ano: Boolean); fun prekresli() }
 
     private val sloupec = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; setPadding(0, v.px(4), 0, v.px(24)) }
     private val polozky = ArrayList<Polozka>()
@@ -45,6 +45,19 @@ internal class SeznamRadku(c: Context, private val v: Vzhled, private val uzky: 
     /** Stojí ovladač tady? Ve velkém nastavení může stát vlevo na sekci, pak se tu nezvýrazní nic. */
     var drzi = true
         set(ano) { if (field != ano) { field = ano; zvyrazni() } }
+    /** Vzhled společný s plochou Promítání, viz [Styl]: plné řádky a záře kolem vybraného. */
+    var styl = false
+        set(ano) {
+            if (field == ano) return
+            field = ano
+            // Záře jde přes okraj řádku. Ořezává ji až okraj seznamu, proto se seznam o kousek rozšíří a řádky zůstanou, kde byly.
+            sloupec.clipChildren = !ano
+            sloupec.setPadding(if (ano) v.px(ZARE) else 0, v.px(4), if (ano) v.px(ZARE) else 0, v.px(24))
+            (layoutParams as? android.view.ViewGroup.MarginLayoutParams)?.let { it.leftMargin = if (ano) -v.px(ZARE) else 0; it.rightMargin = it.leftMargin; layoutParams = it }
+            for (p in polozky) p.prekresli()
+        }
+    /** Je na stránce mřížka videí? Vpravo nahoře pak bude snímek a nadpis vedle něj nemá poskakovat. */
+    val maVidea get() = polozky.any { it.r.video != null }
     val vybrany: Radek? get() = if (drzi) naRadku else null
     /** Řádek, na který by ovladač přišel, i když zrovna stojí jinde. */
     val naRadku: Radek? get() = polozky.getOrNull(stranka?.misto ?: 0)?.r
@@ -177,9 +190,9 @@ internal class SeznamRadku(c: Context, private val v: Vzhled, private val uzky: 
         }, hned)
     }
 
-    private fun plocha(vybrane: Boolean) = GradientDrawable().apply {
+    private fun plocha(vybrane: Boolean): android.graphics.drawable.Drawable = if (styl && vybrane) Zarici(v, 16, 0xFF2B3442.toInt()) else GradientDrawable().apply {
         cornerRadius = v.px(16).toFloat()
-        setColor(if (vybrane) 0xF22B3543.toInt() else 0x14FFFFFF)
+        setColor(if (vybrane) 0xF22B3543.toInt() else if (styl) 0xE61A2029.toInt() else 0x14FFFFFF)
         setStroke(v.px(4), if (vybrane) Vzhled.JANTAR else Color.TRANSPARENT)
     }
 
@@ -222,6 +235,7 @@ internal class SeznamRadku(c: Context, private val v: Vzhled, private val uzky: 
             contentDescription = listOf(r.popis, h).filter { it.isNotEmpty() }.joinToString(": ")
         }
 
+        override fun prekresli() { val ano = ukazane == true; ukazane = null; zvyrazni(ano) }
         override fun zvyrazni(ano: Boolean) {
             if (ukazane == ano) return
             ukazane = ano
@@ -284,6 +298,7 @@ internal class SeznamRadku(c: Context, private val v: Vzhled, private val uzky: 
             contentDescription = listOf(r.popis, h).filter { it.isNotEmpty() }.joinToString(": ")
         }
 
+        override fun prekresli() { val ano = ukazane == true; ukazane = null; zvyrazni(ano) }
         override fun zvyrazni(ano: Boolean) { if (ukazane != ano) { ukazane = ano; background = plocha(ano) } }
     }
 
@@ -312,6 +327,8 @@ internal class SeznamRadku(c: Context, private val v: Vzhled, private val uzky: 
         /** Kolik má být vidět nad a pod vybraným řádkem, ať je znát, co je dál. */
         const val OKRAJ = 78
         const val VNITRNI = 24
+        /** Kolik místa má záře vybraného řádku po stranách. */
+        const val ZARE = 26
     }
 }
 

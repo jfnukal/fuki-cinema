@@ -160,7 +160,7 @@ class Volby(c: Context) {
         get() = try { Listek.seznam(JSONArray(p.getString("listky", "[]"))) } catch (e: JSONException) { emptyList() }
         set(v) = p.edit().putString("listky", JSONArray(v.map { it.json() }).toString()).apply()
 
-    /** Plocha s velkým jménem lístku a barvou podle videa, viz [Promitani]. Ne = plocha, jaká byla do konce roku 2026. */
+    /** Plocha s velkým jménem lístku a barvou podle videa ([Promitani]) a stejně i ostatní obrazovky ([Styl]). Ne = jak Kino vypadalo do konce roku 2026. */
     var promitani: Boolean
         get() = p.getBoolean("promitani", true)
         set(v) = p.edit().putBoolean("promitani", v).apply()

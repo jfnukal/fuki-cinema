@@ -77,6 +77,8 @@ class TvObrazovka : Platno() {
         private const val POPISEK = 0xFF7D8794.toInt()
         private val HLASITOST = setOf(KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.KEYCODE_VOLUME_MUTE)
         private val MOZNOSTI = listOf("Zkusit znovu", "Jiná stanice")
+        /** Nejdelší stav stanice, který se vejde vpravo vedle jejího jména („nejde naladit“). */
+        private const val KRATKY_STAV = 14
         private const val NIC = "V tomhle dni tu není nic, co by šlo pustit"
         private const val ZPATKY = "Zpátky na program"
         private const val NAPOVEDA_STANIC = "OK přepnout     ► co už běželo     ◄ nastavení     Zpět"
@@ -100,6 +102,17 @@ class TvObrazovka : Platno() {
     private lateinit var cas: TextView
     private lateinit var seznam: View
     private lateinit var napoveda: TextView
+    /** Vzhled společný s plochou Promítání, viz [Styl]: velké jméno stanice, hodiny v rohu a seznam jako karta. */
+    private var styl = false
+    private var roh: View? = null
+    private lateinit var hlavickaSeznamu: TextView
+    /** Vedle seznamu: velké jméno stanice, na které stojí ovladač, a co na ní běží. */
+    internal lateinit var velke: LinearLayout
+        private set
+    private lateinit var velkeJmeno: TextView
+    private lateinit var velkaVeta: TextView
+    private lateinit var velkePak: TextView
+    private var velkePatri = ""
     private lateinit var radkySeznamu: LinearLayout
     private lateinit var posuv: android.widget.ScrollView
     private lateinit var karta: View
@@ -214,16 +227,28 @@ class TvObrazovka : Platno() {
         naladena = Tv.podleOznaceni(Volby(this).tvStanice, navic)
         val v = Vzhled(this)
         vzhled = v
+        styl = Styl.zapnuty(this)
         platno = SurfaceView(this)
 
         // Pruh dole: jméno stanice a hodiny. Po naladění sám zmizí.
-        jmeno = v.text(64, SVETLA, true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
+        jmeno = v.text(64, if (styl) Vzhled.BILA else SVETLA, true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
         podJmenem = v.text(32, VEDLEJSI).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
         potom = v.text(26, POPISEK).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
         prubeh = View(this).apply { setBackgroundColor(Vzhled.JANTAR); pivotX = 0f }
         drahaPrubehu = FrameLayout(this).apply { setBackgroundColor(0xFF323C4A.toInt()); addView(prubeh, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)) }
         cas = v.text(44, VEDLEJSI)
-        panel = LinearLayout(this).apply {
+        panel = if (styl) LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            // Stín musí nahoře doběhnout do nuly daleko nad jménem, jinak je na světlém obrazu vidět jeho kraj.
+            background = StinObrazu(seznam = false)
+            setPadding(v.px(96), v.px(330), v.px(96), v.px(76))
+            addView(jmeno)
+            addView(podJmenem, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = v.px(2) })
+            addView(drahaPrubehu.apply { setBackgroundColor(0x42FFFFFF) }, LinearLayout.LayoutParams(v.px(760), v.px(6)).apply { topMargin = v.px(18) })
+            potom.setTextColor(Vzhled.TLUMENA)
+            potom.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, v.px(31).toFloat())
+            addView(potom, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = v.px(18) })
+        } else LinearLayout(this).apply {
             gravity = Gravity.BOTTOM
             background = GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(0xE6000000.toInt(), Color.TRANSPARENT))
             setPadding(v.px(110), v.px(90), v.px(110), v.px(56))
@@ -240,12 +265,12 @@ class TvObrazovka : Platno() {
         // Seznam stanic vlevo přes obraz. Řádky se kreslí podle toho, co právě jde naladit.
         radkySeznamu = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         posuv = android.widget.ScrollView(this).apply { isVerticalScrollBarEnabled = false; isFocusable = false; addView(radkySeznamu) }
-        seznam = LinearLayout(this).apply {
+        napoveda = v.text(if (styl) 26 else 24, if (styl) Vzhled.TLUMENA else POPISEK, co = NAPOVEDA_STANIC)
+        seznam = if (styl) novySeznam() else LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(0xEB090C11.toInt())
             setPadding(v.px(60), v.px(50), v.px(60), v.px(40))
             addView(posuv, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
-            napoveda = v.text(24, POPISEK, co = NAPOVEDA_STANIC)
             addView(napoveda, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = v.px(20) })
             visibility = View.GONE
         }
@@ -267,12 +292,66 @@ class TvObrazovka : Platno() {
         koren = FrameLayout(this).apply {
             setBackgroundColor(Color.BLACK)
             addView(platno, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+            if (styl) roh = FrameLayout(context).apply {
+                addView(HodinyVRohu.stin(context, v), FrameLayout.LayoutParams(v.px(1100), v.px(HodinyVRohu.STIN + 20), Gravity.TOP or Gravity.END))
+                addView(HodinyVRohu(context, v), FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP or Gravity.END).apply { topMargin = v.px(HodinyVRohu.NAHORE); rightMargin = v.px(HodinyVRohu.VPRAVO) })
+                visibility = View.GONE
+            }.also { addView(it, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)) }
             addView(panel, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM))
             addView(karta, FrameLayout.LayoutParams(v.px(900), WRAP_CONTENT, Gravity.CENTER))
-            addView(seznam, FrameLayout.LayoutParams(v.px(680), MATCH_PARENT, Gravity.START))
+            addView(seznam, FrameLayout.LayoutParams(if (styl) MATCH_PARENT else v.px(680), MATCH_PARENT, Gravity.START))
         }
         setContentView(koren)
     }
+
+    /** Karta se stanicemi vlevo, vedle ní velké jméno té vybrané. Vysílání za nimi běží dál a vpravo je vidět. */
+    private fun novySeznam(): View {
+        val v = vzhled
+        hlavickaSeznamu = v.text(31, Vzhled.BILA, true, "Stanice")
+        velkeJmeno = v.text(165, Vzhled.BILA, true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
+        velkaVeta = v.text(46).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
+        velkePak = v.text(31, Vzhled.TLUMENA).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
+        velke = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(velkeJmeno); addView(velkaVeta); addView(velkePak, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = v.px(12) }) }
+        // Záře vybraného řádku jde přes jeho okraj. Seznam je proto o kousek širší než řádky v něm.
+        radkySeznamu.clipChildren = false
+        radkySeznamu.setPadding(v.px(26), v.px(22), v.px(26), v.px(22))
+        posuv.isVerticalFadingEdgeEnabled = true
+        posuv.setFadingEdgeLength(v.px(40))
+        return FrameLayout(this).apply {
+            background = StinObrazu(seznam = true)
+            visibility = View.GONE
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                background = v.sklo(34)
+                setPadding(0, v.px(32), 0, v.px(14))
+                addView(hlavickaSeznamu, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { leftMargin = v.px(56) })
+                addView(posuv, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+            }, FrameLayout.LayoutParams(v.px(560), MATCH_PARENT, Gravity.START).apply { setMargins(v.px(60), v.px(64), 0, v.px(64)) })
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(velke)
+                addView(napoveda, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = v.px(30) })
+            }, FrameLayout.LayoutParams(v.px(1130), WRAP_CONTENT, Gravity.BOTTOM or Gravity.START).apply { leftMargin = v.px(700); bottomMargin = v.px(64) })
+        }
+    }
+
+    /** [patri] = co je vybrané. Když se změní, jméno přijede zespodu, při obnovení programu se jen přepíše. */
+    private fun ukazVelke(patri: String, nazev: String, veta: String, pak: String) {
+        Styl.vejdi(velkeJmeno, vzhled, nazev, 165, 72, 1130)
+        velkaVeta.text = Styl.hlavniAVedle(this, vzhled, veta, 46, 36)
+        velkaVeta.visibility = if (veta.isEmpty()) View.GONE else View.VISIBLE
+        velkePak.text = pak
+        velkePak.visibility = if (pak.isEmpty()) View.GONE else View.VISIBLE
+        if (patri == velkePatri) return
+        velkePatri = patri
+        velke.animate().cancel()
+        velke.alpha = 0f; velke.translationY = vzhled.px(26).toFloat()
+        velke.animate().alpha(1f).translationY(0f).setDuration(220).setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+    }
+
+    private fun pisJmeno(co: String) { if (styl) Styl.vejdi(jmeno, vzhled, co, if (zaznam == null) 165 else 130, 72, 1400) else jmeno.text = co }
+    /** Pořad je velký, čas vedle něj menší. Nápověda a ladění nejsou pořad, ty zůstanou tlumené. */
+    private fun pisPodJmenem(co: String, porad: Boolean) { podJmenem.text = if (!styl) co else if (porad) Styl.hlavniAVedle(this, vzhled, co, 46, 36) else Pis(this, vzhled).kus(co, 34, Vzhled.TLUMENA).hotovo() }
 
     /**
      * Přehrávač žije, jen dokud je obrazovka navrchu. Plocha, na kterou se člověk vrací, si svoje video otevírá dřív,
@@ -660,7 +739,7 @@ class TvObrazovka : Platno() {
 
     private fun zavri() { ulozMisto(); posunNa = null; hodiny.removeCallbacks(posun); p?.let { it.release(); uvolneno++; hlas?.invoke("tv-") }; p = null; sLicenci = false }
 
-    private fun ramecek(vybrane: Boolean) = GradientDrawable().apply {
+    private fun ramecek(vybrane: Boolean): android.graphics.drawable.Drawable? = if (styl) (if (vybrane) Zarici(vzhled, 20, Vzhled.KARTA) else null) else GradientDrawable().apply {
         cornerRadius = vzhled.px(20).toFloat()
         setColor(if (vybrane) 0xF22B3543.toInt() else 0xD91F2630.toInt())
         if (vybrane) setStroke(vzhled.px(4), Vzhled.JANTAR)
@@ -722,6 +801,7 @@ class TvObrazovka : Platno() {
         nakresleno = otisk
         val v = vzhled
         radkySeznamu.removeAllViews()
+        if (styl) return kresliNovySeznam(p)
         var oddil = ""
         var vybranyRadek: View? = null
         for (x in p) {
@@ -738,8 +818,37 @@ class TvObrazovka : Platno() {
             radkySeznamu.addView(radek, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = v.px(if (radkySeznamu.childCount == 0) 0 else 14) })
             if (x.vybrana) vybranyRadek = radek
         }
-        // Vybraný řádek musí být vidět, i když je přenosů víc, než se vejde.
-        vybranyRadek?.let { r -> posuv.post { posuv.smoothScrollTo(0, (r.top - posuv.height / 3).coerceAtLeast(0)) } }
+        posunNaRadek(vybranyRadek)
+    }
+
+    /** Vybraný řádek musí být vidět, i když je přenosů víc, než se vejde. */
+    private fun posunNaRadek(r: View?) { r?.let { posuv.post { posuv.smoothScrollTo(0, (r.top - posuv.height / 3).coerceAtLeast(0)) } } }
+
+    private fun kresliNovySeznam(p: List<Polozka>) {
+        val v = vzhled
+        hlavickaSeznamu.text = "Stanice"
+        var oddil = ""
+        var vybranyRadek: View? = null
+        for (x in p) {
+            if (x.oddil != oddil) { oddil = x.oddil; radkySeznamu.addView(v.text(27, Vzhled.DATUM, co = oddil), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = v.px(20); leftMargin = v.px(30); bottomMargin = v.px(4) }) }
+            // Krátký stav stojí vpravo vedle jména, věta o ochraně nebo o prima+ potřebuje vlastní řádek.
+            val vpravo = x.stav.length in 1..KRATKY_STAV
+            val radek = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(v.px(30), v.px(11), v.px(26), v.px(14))
+                background = ramecek(x.vybrana)
+                addView(LinearLayout(context).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    addView(v.text(if (x.oddil.isEmpty()) 37 else 31, if (x.tlumena) POPISEK else SVETLA, true, x.nadpis).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+                    if (vpravo) addView(v.text(24, Vzhled.JANTAR, co = x.stav), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { leftMargin = v.px(16) })
+                })
+                for ((t, barva) in listOf((if (vpravo) "" else x.stav) to Vzhled.JANTAR, x.prvni to Vzhled.TLUMENA)) if (t.isNotEmpty())
+                    addView(v.text(25, barva, co = t).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = v.px(1) })
+            }
+            radkySeznamu.addView(radek, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = v.px(if (radkySeznamu.childCount == 0) 0 else 6) })
+            if (x.vybrana) { vybranyRadek = radek; ukazVelke(x.id, x.nadpis, x.prvni, x.druhy) }
+        }
+        posunNaRadek(vybranyRadek)
     }
 
     /** Řádky programu dne, které jsou vidět. [Polozka.stav] je čas začátku. */
@@ -768,9 +877,13 @@ class TvObrazovka : Platno() {
         if (otisk == nakresleno) return
         nakresleno = otisk
         radkySeznamu.removeAllViews()
-        radkySeznamu.addView(v.text(38, SVETLA, true, d.s.jmeno))
-        radkySeznamu.addView(v.text(30, Vzhled.JANTAR, co = kdy), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = v.px(4); bottomMargin = v.px(18) })
-        if (zprava.isNotEmpty()) radkySeznamu.addView(v.text(30, VEDLEJSI, co = zprava))
+        if (styl) {
+            hlavickaSeznamu.text = d.s.jmeno
+            val x = r.firstOrNull { it.vybrana }
+            if (x == null) ukazVelke("den ${d.s.id}", d.s.jmeno, zprava, "") else ukazVelke("den ${d.s.id} ${d.zpet} ${x.id}", x.nadpis, "${Zaznamy.jmenoDne(d.zpet, Zaznamy.ted())} v ${x.stav}", x.prvni)
+        } else radkySeznamu.addView(v.text(38, SVETLA, true, d.s.jmeno))
+        radkySeznamu.addView(v.text(30, Vzhled.JANTAR, co = kdy), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = v.px(4); bottomMargin = v.px(18); leftMargin = v.px(if (styl) 30 else 0) })
+        if (zprava.isNotEmpty() && !styl) radkySeznamu.addView(v.text(30, VEDLEJSI, co = zprava))
         for (x in r) radkySeznamu.addView(LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(v.px(20), v.px(10), v.px(20), v.px(12))
@@ -791,8 +904,8 @@ class TvObrazovka : Platno() {
         val exo = p
         val delka = exo?.duration?.takeIf { it > 0 } ?: 0L
         val misto = posunNa ?: exo?.currentPosition ?: 0L
-        jmeno.text = z.porad.nazev
-        podJmenem.text = if (!hraje) "Načítám záznam…" else "${if (exo?.playWhenReady == false) "Pozastaveno" else "Záznam"}  ·  ${naladena.jmeno}, ${Zaznamy.jmenoDne(z.zpet, Zaznamy.ted())} v ${Zaznamy.hodina(z.porad.od)}"
+        pisJmeno(z.porad.nazev)
+        pisPodJmenem(if (!hraje) "Načítám záznam…" else "${if (exo?.playWhenReady == false) "Pozastaveno" else "Záznam"}  ·  ${naladena.jmeno}, ${Zaznamy.jmenoDne(z.zpet, Zaznamy.ted())} v ${Zaznamy.hodina(z.porad.od)}", hraje)
         potom.text = Zaznamy.cas(misto) + (if (delka > 0) " z ${Zaznamy.cas(delka)}" else "") + "      OK ${if (exo?.playWhenReady == false) "pokračovat" else "pauza"}      ◄ ► posun      Zpět na program"
         potom.visibility = if (hraje) View.VISIBLE else View.GONE
         drahaPrubehu.visibility = if (hraje && delka > 0) View.VISIBLE else View.GONE
@@ -808,9 +921,9 @@ class TvObrazovka : Platno() {
         val (prvni, druhy) = Tv.popis(r, ted)
         // Na stanici je jen cedule: pruh zůstane a řekne proč. Jinak po naladění sám zmizí.
         val jenCedule = z == null && hraje && Tv.aktualni(r, ted)?.ted?.hratelny == false
-        jmeno.text = s.jmeno
+        if (z == null) pisJmeno(s.jmeno)
         cas.text = SimpleDateFormat("H:mm", Locale.ROOT).format(Date(ted))
-        podJmenem.text = when { !hraje -> "Ladím…"; prvni.isNotEmpty() -> prvni; else -> "OK stanice      ▲ ▼ přepnout" }
+        if (z == null) pisPodJmenem(when { !hraje -> "Ladím…"; prvni.isNotEmpty() -> prvni; else -> "OK stanice      ▲ ▼ přepnout" }, hraje && prvni.isNotEmpty())
         potom.text = druhy
         potom.visibility = if (hraje && druhy.isNotEmpty()) View.VISIBLE else View.GONE
         val kolik = Tv.prubeh(r, ted)
@@ -825,6 +938,8 @@ class TvObrazovka : Platno() {
         if (z != null && hraje && videt && panel.visibility == View.VISIBLE) hodiny.postDelayed(vterina, 1_000)
 
         seznam.visibility = if (seznamOtevreny) View.VISIBLE else View.GONE
+        roh?.visibility = if (panel.visibility == View.VISIBLE || seznamOtevreny) View.VISIBLE else View.GONE
+        if (!seznamOtevreny) velkePatri = ""
         val d = den
         napoveda.text = if (d != null) NAPOVEDA_DNE else NAPOVEDA_STANIC
         if (!seznamOtevreny) nakresleno = "" else if (d != null) kresliDen(d) else kresliSeznam()

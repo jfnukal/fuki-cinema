@@ -61,7 +61,7 @@ class TeplotyObrazovka : Platno() {
         vzduch = sloupec()
         prazdno = v.text(34, Vzhled.TLUMENA, co = "Měřím…")
         setContentView(LinearLayout(this).apply {
-            setBackgroundResource(R.drawable.nahradni)
+            background = Styl.pozadi(context)
             setPadding(v.px(110), 0, v.px(110), 0)
             addView(LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL

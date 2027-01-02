@@ -31,6 +31,12 @@ class Obrazovka : Platno() {
     private lateinit var co: TextView
     private lateinit var cisla: LinearLayout
     private lateinit var kresba: ImageView
+    private lateinit var pozadi: View
+    private lateinit var sloupecSekci: View
+    private lateinit var hlavicka: View
+    private val jmenaSkupin = ArrayList<Pair<TextView, String>>()
+    /** Vzhled společný s plochou Promítání, viz [Styl]. Null = ještě se nenastavil. */
+    private var styl: Boolean? = null
     private lateinit var zprava: TextView
     private lateinit var veta: TextView
     private lateinit var napoveda: TextView
@@ -151,7 +157,7 @@ class Obrazovka : Platno() {
             for (s in chod.obsah.sekce) {
                 if (s.skupina != skupina) {
                     skupina = s.skupina
-                    addView(v.text(21, Vzhled.DATUM, co = skupina.uppercase()).apply { letterSpacing = 0.08f }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { leftMargin = v.px(20); topMargin = v.px(20); bottomMargin = v.px(10) })
+                    addView(v.text(21, Vzhled.DATUM).also { jmenaSkupin += it to s.skupina }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { leftMargin = v.px(20); topMargin = v.px(20); bottomMargin = v.px(10) })
                 }
                 pridej(PolozkaMenu(s.jmeno, s.ikona, menu.size))
             }
@@ -165,11 +171,12 @@ class Obrazovka : Platno() {
                     orientation = LinearLayout.VERTICAL
                     addView(nadpis)
                     addView(co, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = v.px(14) })
+                    hlavicka = this
                     // Nadpis drží nahoře, ať při chůzi po sekcích neposkakuje podle délky popisu.
                 }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { rightMargin = v.px(40); gravity = Gravity.TOP; topMargin = v.px(16) })
                 addView(FrameLayout(context).apply {
                     clipChildren = false
-                    addView(kresba, FrameLayout.LayoutParams(v.px(400), v.px(184), Gravity.END or Gravity.CENTER_VERTICAL))
+                    addView(kresba, FrameLayout.LayoutParams(v.px(KRESBA), v.px(184), Gravity.END or Gravity.CENTER_VERTICAL))
                     addView(nahled, FrameLayout.LayoutParams(v.px(NAHLED), MATCH_PARENT, Gravity.END or Gravity.CENTER_VERTICAL))
                 }, LinearLayout.LayoutParams(WRAP_CONTENT, MATCH_PARENT))
             }, LinearLayout.LayoutParams(MATCH_PARENT, v.px(HLAVA)))
@@ -180,8 +187,9 @@ class Obrazovka : Platno() {
             addView(veta, LinearLayout.LayoutParams(MATCH_PARENT, v.px(84)))
             addView(napoveda)
         }
+        sloupecSekci = sekce
         return LinearLayout(this).apply {
-            setBackgroundResource(R.drawable.nahradni)
+            pozadi = this
             addView(sekce, LinearLayout.LayoutParams(v.px(566), MATCH_PARENT))
             addView(obsah, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
         }
@@ -223,12 +231,46 @@ class Obrazovka : Platno() {
 
     private fun kresliMenu() { for ((i, m) in menu.withIndex()) m.ukaz(i == kde, vlevo); radky.drzi = !vlevo }
 
+    /** Přepnutí Nastavení → Vzhled plochy → Plocha platí i tady a hned. */
+    private fun nastavStyl() {
+        val ano = Styl.zapnuty(this)
+        if (ano == styl) return
+        styl = ano
+        pozadi.background = Styl.pozadi(this)
+        sloupecSekci.setBackgroundColor(if (ano) 0xB0060809.toInt() else 0x66060809)
+        for ((t, jmeno) in jmenaSkupin) {
+            t.text = if (ano) jmeno else jmeno.uppercase()
+            t.letterSpacing = if (ano) 0f else 0.08f
+            t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, v.px(if (ano) 25 else 21).toFloat())
+        }
+        (hlavicka.layoutParams as LinearLayout.LayoutParams).let { it.topMargin = if (ano) 0 else v.px(16); hlavicka.layoutParams = it }
+        nadpis.tag = null
+        if (!ano) { nadpis.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, v.px(66).toFloat()); (co.layoutParams as LinearLayout.LayoutParams).let { it.topMargin = v.px(14); co.layoutParams = it } }
+        radky.styl = ano
+    }
+
+    /**
+     * Velký nadpis sekce. Když jsou pod ním dva řádky popisu nebo vedle něj náhled, je menší: hlavička má pevnou výšku
+     * a řádky pod ní nesmějí poskakovat. Dlouhý nadpis zůstane na dvou řádcích jako v původním vzhledu.
+     */
+    private fun kresliNadpis(s: Stranka) {
+        val popis = s.popis()
+        val vedle = if (s.nahled) NAHLED else if (radky.maVidea) KRESBA else 0
+        if (styl != true) { if (nadpis.text.toString() != s.nadpis) nadpis.text = s.nadpis; return }
+        val sirka = SIRKA_OBSAHU - vedle
+        val dvaRadky = co.paint.measureText(popis) > v.px(sirka) * .98f
+        val nejvic = if (dvaRadky) 80 else 106
+        Styl.vejdi(nadpis, v, s.nadpis, nejvic, 66, sirka)
+        (co.layoutParams as LinearLayout.LayoutParams).let { l -> v.px(2).let { if (l.topMargin != it) { l.topMargin = it; co.layoutParams = l } } }
+    }
+
     private fun kresliOkolo() {
         if (!::nadpis.isInitialized || chod.cesta.isEmpty()) return
         val s = chod.tady
+        nastavStyl()
         // Stejný text se znovu nenastavuje: obnova běží každé dvě vteřiny a rozložení by se zbytečně počítalo.
         fun pis(t: TextView, co: String) { if (t.text.toString() != co) t.text = co }
-        pis(nadpis, s.nadpis)
+        kresliNadpis(s)
         pis(co, s.popis())
         val c = s.cisla?.invoke().orEmpty()
         if (cisla.childCount != c.size) { cisla.removeAllViews(); for (x in c) cisla.addView(LinearLayout(this).apply { gravity = Gravity.BOTTOM; addView(v.text(30, Vzhled.TLUMENA, co = x.jmeno)); addView(v.text(66, tucne = true), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { leftMargin = v.px(20) }) }, LinearLayout.LayoutParams(v.px(420), WRAP_CONTENT)) }
@@ -256,7 +298,8 @@ class Obrazovka : Platno() {
         val r = radky.vybrany
         val p: Any? = if (s.nahled) (r?.podoba ?: chod.volby.podoba) to Spousteni.listky(this) else r?.video
         nahled.visibility = if (p == null) View.GONE else View.VISIBLE
-        kresba.visibility = if (p == null) View.VISIBLE else View.INVISIBLE
+        // V novém vzhledu je vpravo nahoře místo pro velký nadpis. Kresba zůstává, jen kde se střídá se snímky videí.
+        kresba.visibility = if (p != null) View.INVISIBLE else if (styl == true && !radky.maVidea) View.GONE else View.VISIBLE
         val k = if (kde == 0) R.drawable.kresba_plocha else chod.obsah.sekce[kde - 1].kresba
         if (kresba.tag != k) { kresba.tag = k; kresba.setImageResource(k) }
         if (p == ukazanyNahled) return
@@ -370,6 +413,9 @@ class Obrazovka : Platno() {
         /** Výška hlavičky s kresbou a šířka náhledu vpravo nahoře. */
         const val HLAVA = 214
         const val NAHLED = 640
+        const val KRESBA = 400
+        /** Kolik místa na šířku má hlavička bez náhledu a mezery před ním. */
+        const val SIRKA_OBSAHU = 1920 - 566 - 64 - 72 - 40
         /** Náhled se má postavit znovu, ať ukazoval cokoli. */
         val ZADNY = Any()
     }

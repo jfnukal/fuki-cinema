@@ -308,7 +308,12 @@ class TvObrazovkaTest {
         cekej("v pruhu je pořad: ${panel(a)}") { panel(a) == "ČT sport|Lyžování  ·  do ${v(30)}" }
         assertEquals("Pak ${v(30)}  Studio ČT sport", na { a.potomNaPanelu })
         assertEquals("pořad je v půlce", 0.5f, na { a.prubehNaPanelu }, 0.05f)
+        snimek("92-tv-pruh")
         klavesa(OK)
+        // Velké jméno vedle seznamu patří stanici, na které stojí ovladač, a jede s ním.
+        fun velke() = na { (0 until a.velke.childCount).map { a.velke.getChildAt(it) as TextView }.filter { it.visibility == View.VISIBLE }.joinToString("|") { it.text } }
+        assertEquals("ČT sport|Lyžování  ·  do ${v(30)}|Pak ${v(30)}  Studio ČT sport", velke())
+        klavesa(DOLU); assertEquals("ČT2|Film  ·  do ${v(50)}", velke()); snimek("93-tv-seznam"); klavesa(NAHORU)
         assertEquals("▶ ČT sport (právě hraje)|ČT2$DALSI|Super G žen|Skikros", seznam(a))
         assertEquals(" / ČT sport / Lyžování  ·  do ${v(30)} / Pak ${v(30)}  Studio ČT sport\n / ČT2 / Film  ·  do ${v(50)} / \n$RADKY_OSTATNICH\n" +
             "ČT sport Plus / Super G žen / do ${v(40)} / \nČT sport Plus / Skikros /  / ", program(a))
@@ -372,6 +377,18 @@ class TvObrazovkaTest {
     }
 
     /** ČT u pořadu řekne, že ho na internetu nevysílá. Pruh pak nezmizí a řekne to, jinak by člověk koukal na ceduli a nevěděl proč. */
+    /** Vzhled vypnutý v nastavení: seznam je zase jen vlevo a všechno v něm je. */
+    @Test fun puvodniVzhledSeznamu() {
+        Volby(c).promitani = false
+        Tv.zdrojProgramu = { listOf(Tv.Radek(SPORT, Tv.Porad("Lyžování", za(-30), za(30)), Tv.Porad("Studio ČT sport", za(30), za(60)))) }
+        val a = otevri()
+        cekej("ČT sport hraje") { hraje(a, 0) }
+        cekej("v pruhu je pořad: ${panel(a)}") { panel(a) == "ČT sport|Lyžování  ·  do ${v(30)}" }
+        klavesa(OK); klavesa(DOLU)
+        assertTrue(seznam(a), seznam(a).startsWith("ČT sport (právě hraje)|▶ ČT2"))
+        snimek("94-tv-puvodni")
+    }
+
     @Test fun poradKteryCtNaInternetuNevysila() {
         TvObrazovka.panelMs = 500
         var hratelny = false

@@ -142,13 +142,20 @@ class DomaObrazovka : Platno() {
         private set
     internal lateinit var posuvy: List<ScrollView>
         private set
+    private lateinit var v: Vzhled
+    /** Vzhled společný s plochou Promítání, viz [Styl]. */
+    private var styl = false
+    private lateinit var veta: TextView
+    private lateinit var dodatek: TextView
     private var bezi = false
     private var mam = false
     private val obnova = object : Runnable { override fun run() { nacti(); hodiny.postDelayed(this, 120_000) } }
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
-        val v = Vzhled(this)
+        v = Vzhled(this)
+        styl = Styl.zapnuty(this)
+        if (styl) return setContentView(novy())
         stav = v.text(28, Vzhled.TLUMENA)
         sloupce = List(3) { v.text(34, Vzhled.BILA).apply { setLineSpacing(0f, 1.3f) } }
         val nadpisy = listOf("Vzkazy", "Nákup", "Myčka")
@@ -185,6 +192,79 @@ class DomaObrazovka : Platno() {
         })
     }
 
+    /** Velké jméno s větou, hodiny a pod nimi tři karty na rozmazaném videu z plochy. Listuje se jimi jako v původní. */
+    private fun novy(): View {
+        stav = v.text(28, Vzhled.TLUMENA)
+        veta = v.text(42, tucne = true).apply { visibility = View.GONE }
+        dodatek = v.text(35, Vzhled.TLUMENA).apply { maxLines = 1; visibility = View.GONE }
+        sloupce = List(3) { v.text(34).apply { setLineSpacing(0f, 1.12f) } }
+        posuvy = sloupce.map { t -> ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            isVerticalFadingEdgeEnabled = true
+            setFadingEdgeLength(v.px(70))
+            isFocusable = false
+            addView(t)
+        } }
+        val karty = LinearLayout(this).apply {
+            clipChildren = false
+            posuvy.forEachIndexed { i, posuv ->
+                val karta = LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    background = v.sklo(34)
+                    setPadding(v.px(42), v.px(34), v.px(42), v.px(34))
+                    addView(v.text(31, Vzhled.JANTAR, true, listOf("Vzkazy", "Nákup", "Myčka")[i]))
+                    addView(posuv, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f).apply { topMargin = v.px(18) })
+                }
+                // Sloupec, kterým se právě listuje, září jako vybraný lístek.
+                posuv.setOnFocusChangeListener { _, ma -> karta.background = if (ma) Zarici(v, 34, 0xE6090C11.toInt()) else v.sklo(34) }
+                addView(karta, LinearLayout.LayoutParams(0, MATCH_PARENT, listOf(800f, 460f, 404f)[i]).apply { if (i > 0) leftMargin = v.px(32) })
+            }
+        }
+        return android.widget.FrameLayout(this).apply {
+            background = Styl.pozadi(context, svetlejsi = true)
+            clipChildren = false
+            fun kam(s: Int, d: Int, kde: Int, l: Int = 0, n: Int = 0, p: Int = 0, dole: Int = 0) = android.widget.FrameLayout.LayoutParams(s, d, kde).apply { setMargins(v.px(l), v.px(n), v.px(p), v.px(dole)) }
+            addView(v.text(155, tucne = true, co = "Doma"), kam(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP or Gravity.START, l = 92, n = 62))
+            addView(LinearLayout(context).apply {
+                gravity = Gravity.BOTTOM
+                addView(veta, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { rightMargin = v.px(30) })
+                addView(dodatek, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { rightMargin = v.px(30); bottomMargin = v.px(1) })
+                addView(stav, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { bottomMargin = v.px(2) })
+            }, kam(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP or Gravity.START, l = 98, n = 286))
+            addView(karty, kam(MATCH_PARENT, MATCH_PARENT, Gravity.TOP, l = 96, n = 396, p = 96, dole = 64))
+            addView(HodinyVRohu(context, v), kam(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP or Gravity.END, n = HodinyVRohu.NAHORE, p = HodinyVRohu.VPRAVO))
+        }
+    }
+
+    /** Totéž co v původním vzhledu, jen nejnovější vzkaz a jméno u myčky jsou velké. */
+    private fun napisNove(s: Doma.Stav, ted: Long) {
+        veta.text = if (s.zbyva > 0) "V nákupu: ${Prochazeni.pocet(s.zbyva, "věc", "věci", "věcí")}" else "V nákupu nic nechybí"
+        dodatek.text = "Myčka: ${s.naRade}"
+        veta.visibility = View.VISIBLE
+        dodatek.visibility = if (s.naRade.isBlank()) View.GONE else View.VISIBLE
+        val vzkazy = Pis(this, v)
+        for ((i, z) in s.vzkazy.withIndex()) {
+            if (i > 0) { vzkazy.kus("\n", 33); if (i == 1) vzkazy.kus("\n", 46, vic = Cara(v)) else vzkazy.kus("\n", 20) }
+            vzkazy.kus(z.text, if (i == 0) 42 else 33, tucne = i == 0)
+            val kdo = listOf(z.kdo, Doma.kdy(z.kdy, ted)).filter { it.isNotEmpty() }.joinToString(", ")
+            if (kdo.isNotEmpty()) vzkazy.kus("\n$kdo", 26, Vzhled.TLUMENA)
+        }
+        sloupce[0].text = if (s.vzkazy.isEmpty()) "Žádný vzkaz" else vzkazy.hotovo()
+        val nakup = Pis(this, v)
+        for ((i, x) in s.nakup.withIndex()) { if (i > 0) nakup.kus("\n", 34); nakup.kus(x, 34, vic = Tecka(v)) }
+        if (s.zbyva > s.nakup.size) nakup.kus((if (s.nakup.isEmpty()) "" else "\n") + "a ${s.zbyva - s.nakup.size} dalších", 28, Vzhled.TLUMENA)
+        sloupce[1].text = if (s.zbyva == 0) "Nic nechybí" else nakup.hotovo()
+        sloupce[1].setLineSpacing(0f, 1.3f)
+        val mycka = Pis(this, v)
+        if (s.naRade.isEmpty()) mycka.kus("Nikdo není na řadě", 34) else {
+            // Delší jméno se zmenší, ať zůstane na jednom řádku.
+            val sirka = android.text.TextPaint().apply { typeface = Vzhled.pismo(this@DomaObrazovka, true); textSize = v.px(112).toFloat() }.measureText(s.naRade)
+            mycka.kus("Na řadě je\n", 30, Vzhled.TLUMENA).kus(s.naRade, (112 * v.px(310) / maxOf(sirka, v.px(310).toFloat())).toInt().coerceAtLeast(40), tucne = true)
+        }
+        if (s.naposledy.isNotEmpty()) mycka.kus("\n\nNaposledy ${s.naposledy}" + Doma.kdy(s.mylKdy, ted).let { if (it.isEmpty()) "" else ", $it" }, 28, Vzhled.TLUMENA)
+        sloupce[2].text = mycka.hotovo()
+    }
+
     override fun onStart() { super.onStart(); if (!mam) stav.text = "Načítám…"; obnova.run() }
     override fun onStop() { hodiny.removeCallbacksAndMessages(null); super.onStop() }
 
@@ -201,19 +281,24 @@ class DomaObrazovka : Platno() {
     /** Výpadek se nikdy neukáže jako prázdná nástěnka: zůstane to, co bylo, a řekne se to. */
     private fun ukaz(s: Doma.Stav?) {
         val ted = System.currentTimeMillis()
+        stav.setTextColor(if (s == null && styl) Vzhled.JANTAR else Vzhled.TLUMENA)
         if (s == null) { stav.text = if (mam) "Panel teď neodpovídá, tohle je starší stav" else "Domácí panel teď neodpovídá. Zkouším to znovu."; return }
         mam = true
         // Člověk to má před očima: značky u hodin na ploše zhasnou.
         Znamky.videl(this, s)
         stav.text = "načteno v " + SimpleDateFormat("H:mm", Locale.ROOT).format(Date(ted))
-        sloupce[0].text = if (s.vzkazy.isEmpty()) "Žádný vzkaz" else s.vzkazy.joinToString("\n\n") { v -> v.text + listOf(v.kdo, Doma.kdy(v.kdy, ted)).filter { it.isNotEmpty() }.joinToString(", ").let { if (it.isEmpty()) "" else "\n$it" } }
-        sloupce[1].text = if (s.zbyva == 0) "Nic nechybí" else s.nakup.joinToString("\n") + if (s.zbyva > s.nakup.size) "\na ${s.zbyva - s.nakup.size} dalších" else ""
-        sloupce[2].text = if (s.naRade.isEmpty()) "Nikdo není na řadě" else "Na řadě je ${s.naRade}" +
-            if (s.naposledy.isEmpty()) "" else "\n\nNaposledy ${s.naposledy}" + Doma.kdy(s.mylKdy, ted).let { if (it.isEmpty()) "" else ", $it" }
+        if (styl) napisNove(s, ted) else napis(s, ted)
         // Až se text rozloží: listovat jde jen sloupcem, který se nevešel, a první takový dostane výběr.
         posuvy[0].post {
             for (p in posuvy) { val ano = p.getChildAt(0).height > p.height; p.isFocusable = ano; p.isFocusableInTouchMode = ano; if (!ano) p.scrollTo(0, 0) }
             if (posuvy.none { it.isFocused }) posuvy.firstOrNull { it.isFocusable }?.requestFocus()
         }
+    }
+
+    private fun napis(s: Doma.Stav, ted: Long) {
+        sloupce[0].text = if (s.vzkazy.isEmpty()) "Žádný vzkaz" else s.vzkazy.joinToString("\n\n") { v -> v.text + listOf(v.kdo, Doma.kdy(v.kdy, ted)).filter { it.isNotEmpty() }.joinToString(", ").let { if (it.isEmpty()) "" else "\n$it" } }
+        sloupce[1].text = if (s.zbyva == 0) "Nic nechybí" else s.nakup.joinToString("\n") + if (s.zbyva > s.nakup.size) "\na ${s.zbyva - s.nakup.size} dalších" else ""
+        sloupce[2].text = if (s.naRade.isEmpty()) "Nikdo není na řadě" else "Na řadě je ${s.naRade}" +
+            if (s.naposledy.isEmpty()) "" else "\n\nNaposledy ${s.naposledy}" + Doma.kdy(s.mylKdy, ted).let { if (it.isEmpty()) "" else ", $it" }
     }
 }

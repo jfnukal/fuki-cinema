@@ -9,7 +9,9 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.text.SpannableString
 import android.text.TextUtils
+import android.text.style.ForegroundColorSpan
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
@@ -83,6 +85,10 @@ class Plocha : Platno() {
     private lateinit var nazev: TextView
     private lateinit var radek: TextView
     private lateinit var popis: TextView
+    /** Pozadí nad řadami filmů: tma jako dřív, nebo barvy vybraného plakátu, viz [Styl]. */
+    private lateinit var tmaFilmu: View
+    internal lateinit var barvaFilmu: BarvaFilmu
+    private lateinit var hlavaFilmu: LinearLayout
     private val casovac = Handler(Looper.getMainLooper())
     private val prace = Executors.newSingleThreadExecutor()
     /** Procházení velké knihovny trvá, ostatní obnovy na něj nesmějí čekat. */
@@ -235,11 +241,15 @@ class Plocha : Platno() {
         radek = v.text(30, Vzhled.DATUM).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
         popis = v.text(28, Vzhled.BILA).apply { ellipsize = TextUtils.TruncateAt.END; setLineSpacing(0f, 1.3f) }
         // Pozadí z Plexu bývá světlé: vlevo a dole přitmavit, aby šlo číst.
-        addView(View(context).apply { background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(0xC8000000.toInt(), 0x98000000.toInt(), 0x80000000.toInt())) }, MATCH_PARENT, MATCH_PARENT)
-        addView(LinearLayout(context).apply {
+        tmaFilmu = View(context).apply { background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(0xC8000000.toInt(), 0x98000000.toInt(), 0x80000000.toInt())) }
+        barvaFilmu = BarvaFilmu(context)
+        addView(tmaFilmu, MATCH_PARENT, MATCH_PARENT)
+        addView(barvaFilmu, MATCH_PARENT, MATCH_PARENT)
+        hlavaFilmu = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             addView(nazev); addView(radek, mezera(nahore = 14)); addView(popis, mezera(nahore = 16))
-        }, FrameLayout.LayoutParams(v.px(1100), WRAP_CONTENT).apply { leftMargin = v.px(96); topMargin = v.px(NAHORE) })
+        }
+        addView(hlavaFilmu, FrameLayout.LayoutParams(v.px(1100), WRAP_CONTENT).apply { leftMargin = v.px(96); topMargin = v.px(NAHORE) })
         rady = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; clipChildren = false }
         addView(rady, MATCH_PARENT, 0)
     }
@@ -475,12 +485,66 @@ class Plocha : Platno() {
         for (w in listOf(napis, podJmenem, svetlo)) w.visibility = if (ano) View.VISIBLE else View.GONE
         dnes.background = if (ano) skloDnes else tmaveSklo
         dnes.setPadding(v.px(32), v.px(24), v.px(36), v.px(26))
+        nastavFilmy(ano)
         if (ano) { obarvi(videoVidet); jmenovany?.let { napis.ukaz(it.jmeno); napisVetu() } }
         ukazDnes(den)
     }
 
+    /** Totéž pro filmy: velký název, pod ním menší popis a řádek, a barvy podle plakátu místo jednotné tmy. */
+    private fun nastavFilmy(ano: Boolean) {
+        tmaFilmu.visibility = if (ano) View.GONE else View.VISIBLE
+        barvaFilmu.visibility = if (ano) View.VISIBLE else View.GONE
+        nazev.tag = null
+        fun velikost(t: TextView, px: Int) = t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, v.px(px).toFloat())
+        velikost(nazev, if (ano) NAZEV else 64); velikost(radek, if (ano) 34 else 30)
+        radek.setTextColor(if (ano) Vzhled.TLUMENA else Vzhled.DATUM)
+        popis.setTextColor(if (ano) 0xFFDCE2E9.toInt() else Vzhled.BILA)
+        fun nad(t: View, px: Int) { t.layoutParams = (t.layoutParams as LinearLayout.LayoutParams).apply { topMargin = v.px(px) } }
+        nad(radek, if (ano) 2 else 14); nad(popis, if (ano) 10 else 16)
+        popis.maxWidth = v.px(1100)
+        hlavaFilmu.layoutParams = (hlavaFilmu.layoutParams as FrameLayout.LayoutParams).apply { width = v.px(if (ano) SIRKA_NAZVU else 1100); topMargin = v.px(if (ano) 30 else NAHORE) }
+        for (i in 0 until rady.childCount) pas(i).let { p -> for (j in 0 until p.childCount) (p.getChildAt(j) as? Karta)?.styl = ano }
+        radkyPopisu()
+        vybranaRada = -1
+        nazvyRad(0)
+        vybranyTitul?.let { pisNazev(it.nazev); napisRadek() }
+    }
+
+    /** Popis smí mít jen tolik řádků, kolik se vejde nad nadpis první řady (ten má nad sebou ještě 18). */
+    private fun radkyPopisu() {
+        val naStrance = minOf(rady.childCount, 2)
+        fun nad(t: View) = (t.layoutParams as LinearLayout.LayoutParams).topMargin
+        val nahore = (hlavaFilmu.layoutParams as FrameLayout.LayoutParams).topMargin
+        // Dlouhý název je menší než [NAZEV]. Počítá se vždycky s velkým, ať řádků popisu není pokaždé jinak.
+        val vysNazvu = if (promitani == true) Math.ceil(v.px(NAZEV) * RADEK_PISMA).toInt() else nazev.lineHeight
+        val misto = vyska - v.px(40) - v.px(RADA) * naStrance - nahore - vysNazvu - radek.lineHeight - nad(radek) - nad(popis) + v.px(14)
+        popis.maxLines = (misto / popis.lineHeight).coerceIn(1, 8)
+    }
+
+    private fun pisNazev(co: String) { if (promitani == true) Styl.vejdi(nazev, v, co, NAZEV, 64, SIRKA_NAZVU) else nazev.text = co }
+
+    private var vybranaRada = -1
+    /** Řada, ve které ovladač stojí, má nadpis plný, ostatní tlumený. */
+    private fun nazvyRad(i: Int) {
+        if (vybranaRada == i) return
+        vybranaRada = i
+        for (n in 0 until rady.childCount) ((rady.getChildAt(n) as LinearLayout).getChildAt(0) as TextView).run {
+            val tady = promitani != true || n == i
+            typeface = Vzhled.pismo(context, promitani == true && tady)
+            setTextColor(if (tady) Vzhled.BILA else Vzhled.TLUMENA)
+        }
+    }
+
+    /** Barva podle plakátu. Obrázek filmu z Plexu, který je už vidět, pod ní zůstává, dokud nepřijde nový. */
+    private fun obarviFilm(t: Titul?, obrazek: Boolean) {
+        if (promitani != true) return
+        val plakat = (currentFocus as? Plakat)?.takeIf { it.titul == t }?.obrazek?.drawable as? android.graphics.drawable.BitmapDrawable
+        barvaFilmu.ukaz(plakat?.bitmap, obrazek)
+    }
+
     private fun obarvi(jmeno: String?) {
         videoVidet = jmeno
+        Styl.video = jmeno
         if (promitani != true) return
         skloDnes.obraz(Promitani.obrazek(this, jmeno))
         val nova = Promitani.barva(jmeno)
@@ -573,8 +637,11 @@ class Plocha : Platno() {
         if (co is ListekView) ukazJmeno(co.listek)
         if (co is KartaCasu) return popisCasu()
         if (t != null) {
-            vybranyTitul = t; nazev.text = t.nazev; napisRadek(); popis.text = t.popis
-            za(250) { obrazky.dej(fotka, Plex.obrazekZ(t, t.pozadi), 1280, 720) { b -> if (strana == 1) { fotka.setImageBitmap(b); fotka.animate().alpha(1f).setDuration(400).start() } } }
+            vybranyTitul = t; pisNazev(t.nazev); napisRadek(); popis.text = t.popis
+            // Film bez vlastního obrázku nesmí zůstat na obrázku toho předchozího.
+            if (t.pozadi.isEmpty()) { fotka.tag = null; fotka.animate().alpha(0f).setDuration(300).start() }
+            obarviFilm(t, t.pozadi.isNotEmpty() && fotka.alpha > .5f)
+            za(250) { obrazky.dej(fotka, Plex.obrazekZ(t, t.pozadi), 1280, 720) { b -> if (strana == 1) { fotka.setImageBitmap(b); fotka.animate().alpha(1f).setDuration(400).start(); obarviFilm(t, true) } } }
         } else {
             fotka.tag = null
             fotka.animate().alpha(0f).setDuration(300).start()
@@ -586,7 +653,8 @@ class Plocha : Platno() {
     private fun popisCasu() {
         val cas = Stihnu.cas(volby)
         vybranyTitul = null
-        nazev.text = if (cas == null) "Stihnu do…" else "Stihnu do ${Stihnu.slovy(cas)}"
+        pisNazev(if (cas == null) "Stihnu do…" else "Stihnu do ${Stihnu.slovy(cas)}")
+        obarviFilm(null, false)
         radek.text = if (cas == null) "" else when (ukazane.stihnu) {
             Stihnu.Stav.HLEDA -> "Hledám filmy…"
             Stihnu.Stav.CHYBA -> "Plex teď neodpovídá, zkus to za chvíli"
@@ -603,7 +671,11 @@ class Plocha : Platno() {
 
     private fun napisRadek() {
         val t = vybranyTitul ?: return
-        radek.text = listOfNotNull(t.radek.ifEmpty { null }, if (t.doKonce > 0) Plex.skonci(t.doKonce, Calendar.getInstance()) else null, if ((currentFocus as? Plakat)?.nestihne == true) "už ho nestihneš" else null).joinToString("  •  ")
+        val s = listOfNotNull(t.radek.ifEmpty { null }, if (t.doKonce > 0) Plex.skonci(t.doKonce, Calendar.getInstance()) else null, if ((currentFocus as? Plakat)?.nestihne == true) "už ho nestihneš" else null).joinToString("  •  ")
+        radek.text = if (promitani != true) s else SpannableString(s).apply {
+            // Kolik z filmu zbývá, je to hlavní, ostatní je vedle toho tlumené.
+            Regex("zbývá [^•]+").find(s)?.range?.let { r -> setSpan(ForegroundColorSpan(Vzhled.BILA), r.first, r.last + 1, 0); setSpan(Rez(Vzhled.pismo(this@Plocha, true)), r.first, r.last + 1, 0) }
+        }
     }
 
     private fun za(ms: Long, co: () -> Unit) = casovac.postAtTime({ co() }, SCENA, android.os.SystemClock.uptimeMillis() + ms)
@@ -620,6 +692,7 @@ class Plocha : Platno() {
 
     /** Na obrazovku se vejdou dvě řady. Vybraná je vždy celá, ty nad ní by ležely přes popis filmu a ty pod ní by dole vykukovaly, proto zmizí. */
     private fun naRadu(i: Int, hned: Boolean = false) {
+        nazvyRad(i)
         val prvni = minOf(i, rady.childCount - 2).coerceAtLeast(0)
         val posun = -prvni * v.px(RADA).toFloat()
         if (hned) rady.translationY = posun else rady.animate().translationY(posun).setDuration(220).start()
@@ -727,9 +800,6 @@ class Plocha : Platno() {
         radaStihnu = null
         val naStrance = minOf(t.size, 2)
         rady.layoutParams = FrameLayout.LayoutParams(MATCH_PARENT, v.px(RADA) * t.size).apply { topMargin = vyska - v.px(40) - v.px(RADA) * naStrance }
-        // Popis smí mít jen tolik řádků, kolik se vejde nad nadpis první řady (ten má nad sebou ještě 18).
-        val misto = vyska - v.px(40) - v.px(RADA) * naStrance - v.px(NAHORE) - nazev.lineHeight - radek.lineHeight - v.px(14 + 16) + v.px(14)
-        popis.maxLines = (misto / popis.lineHeight).coerceIn(1, 8)
         for ((i, x) in t.withIndex()) {
             val (co, r) = x
             val sloupec = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; clipChildren = false }
@@ -738,7 +808,7 @@ class Plocha : Platno() {
             sloupec.addView(nadpis, mezera(nahore = 18).apply { leftMargin = v.px(96) })
             val rada = LinearLayout(this).apply { clipChildren = false; clipToPadding = false; setPadding(v.px(96), v.px(16), v.px(96), v.px(10)) }
             if (co.druh == "stihnu") {
-                val karta = KartaCasu(this, v, i).apply { setOnClickListener { otevriVyber() } }
+                val karta = KartaCasu(this, v, i).apply { styl = promitani == true; setOnClickListener { otevriVyber() } }
                 rada.addView(karta, rozmer())
                 radaStihnu = RadaStihnu(nadpis, karta, rada)
                 naplnStihnu(r)
@@ -746,6 +816,8 @@ class Plocha : Platno() {
             } else for (x in r) rada.addView(plakat(x, i), rozmer())
             sloupec.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; isFocusable = false; clipToPadding = false; clipChildren = false; overScrollMode = View.OVER_SCROLL_NEVER; addView(rada) }, MATCH_PARENT, WRAP_CONTENT)
         }
+        radkyPopisu()
+        vybranaRada = -1
         naRadu(0, hned = true)
         napoveda.text = "Dolů: ${t.joinToString(", ") { it.first.jmeno }}"
         napoveda.visibility = if (rady.childCount > 0) View.VISIBLE else View.GONE
@@ -754,7 +826,8 @@ class Plocha : Platno() {
     private fun rozmer() = LinearLayout.LayoutParams(v.px(168), v.px(252)).apply { rightMargin = v.px(22) }
     private fun plakat(x: Titul, i: Int) = Plakat(this, v, x, i).apply {
         oznac(plex.znacky(x))
-        obrazky.dej(obrazek, Plex.obrazekZ(x, x.plakat), 184, 276)
+        styl = promitani == true
+        obrazky.dej(obrazek, Plex.obrazekZ(x, x.plakat), 184, 276) { b -> obrazek.setImageBitmap(b); if (isFocused && strana == 1) obarviFilm(x, barvaFilmu.sObrazkem) }
         setOnClickListener { Spousteni.plex(this@Plocha, x.server, x.klic)?.let { t -> Toast.makeText(context, t, Toast.LENGTH_LONG).show() } }
     }
 
@@ -951,6 +1024,11 @@ class Plocha : Platno() {
         private const val PATA_JMENA = 424
         /** Odkud shora začíná název filmu. */
         private const val NAHORE = 48
+        /** Největší název filmu ve vzhledu Promítání a kolik má místa vlevo od hodin. */
+        private const val NAZEV = 112
+        private const val SIRKA_NAZVU = 1220
+        /** Kolikrát je řádek písma Antonio vyšší než jeho velikost. */
+        private const val RADEK_PISMA = 1.3f
     }
 }
 
@@ -1078,17 +1156,18 @@ class VsechnyAplikace : Platno() {
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         v = Vzhled(this)
+        val styl = Styl.zapnuty(this)
         rada = v.text(26, Vzhled.TLUMENA)
         obsah = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false; setPadding(0, v.px(10), 0, v.px(80)) }
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             clipChildren = false
-            setBackgroundResource(R.drawable.nahradni)
+            background = Styl.pozadi(context)
             addView(LinearLayout(context).apply {
                 gravity = Gravity.BOTTOM
-                addView(v.text(56, tucne = true, co = "Aplikace"), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+                addView(v.text(if (styl) 112 else 56, tucne = true, co = "Aplikace"), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
                 addView(rada, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { bottomMargin = v.px(12) })
-            }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { setMargins(v.px(110), v.px(60), v.px(110), v.px(10)) })
+            }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { setMargins(v.px(110), v.px(if (styl) 26 else 60), v.px(110), v.px(10)) })
             addView(android.widget.ScrollView(context).apply { isVerticalScrollBarEnabled = false; clipChildren = false; addView(obsah) })
         })
     }
