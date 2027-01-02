@@ -1,0 +1,24 @@
+vydana 1 smycka: 213 snimku, nejdelsi mezery [66, 66, 55, 49, 49, 49] ms ROZDIL -86 ROZDIL -86 
+vydana 1 smycka: 214 snimku, nejdelsi mezery [66, 66, 66, 53, 51, 50] ms ROZDIL -13 ROZDIL -13 
+vydana 1 smycka: 214 snimku, nejdelsi mezery [66, 66, 66, 66, 66, 50] ms ROZDIL -59 ROZDIL -59 
+vydana 1 smycka: 214 snimku, nejdelsi mezery [66, 66, 50, 49, 49, 49] ms ROZDIL -70 ROZDIL -70 
+nova 1 smycka: 214 snimku, nejdelsi mezery [66, 66, 66, 55, 51, 50] ms ROZDIL -54 ROZDIL -44 
+nova 1 smycka: 213 snimku, nejdelsi mezery [66, 66, 66, 52, 51, 50] ms ROZDIL -55 ROZDIL -55 
+nova 1 smycka: 213 snimku, nejdelsi mezery [66, 66, 66, 50, 49, 49] ms ROZDIL -85 ROZDIL -81 
+nova 1 smycka: 214 snimku, nejdelsi mezery [66, 66, 57, 55, 52, 51] ms ROZDIL -50 ROZDIL -50 
+vydana 1 smycka: 214 snimku, nejdelsi mezery [66, 66, 66, 53, 52, 51] ms ROZDIL -82 ROZDIL -82 
+vydana 1 smycka: 214 snimku, nejdelsi mezery [66, 66, 66, 66, 49, 49] ms ROZDIL -136 ROZDIL -136 
+vydana 1 smycka: 213 snimku, nejdelsi mezery [66, 50, 49, 49, 49, 49] ms ROZDIL -87 ROZDIL -80 
+vydana 1 smycka: 213 snimku, nejdelsi mezery [66, 66, 56, 51, 49, 49] ms ROZDIL -70 ROZDIL -70 
+nova 1 smycka: 214 snimku, nejdelsi mezery [66, 66, 66, 66, 52, 49] ms ROZDIL -38 ROZDIL -38 
+nova 1 smycka: 214 snimku, nejdelsi mezery [66, 55, 49, 49, 49, 49] ms ROZDIL -138 ROZDIL -138 
+nova 1 smycka: 214 snimku, nejdelsi mezery [66, 66, 66, 54, 51, 49] ms ROZDIL -15 ROZDIL -56 
+nova 1 smycka: 215 snimku, nejdelsi mezery [66, 66, 66, 52, 49, 49] ms ROZDIL -82 ROZDIL -82 
+vydana 1 smycka: 214 snimku, nejdelsi mezery [66, 66, 66, 49, 49, 49] ms ROZDIL -27 ROZDIL -27 
+vydana 1 smycka: 214 snimku, nejdelsi mezery [66, 66, 66, 66, 66, 53] ms ROZDIL -54 ROZDIL -54 
+vydana 1 smycka: 214 snimku, nejdelsi mezery [66, 66, 66, 52, 50, 50] ms ROZDIL -48 ROZDIL -48 
+vydana 1 smycka: 214 snimku, nejdelsi mezery [66, 66, 66, 54, 53, 51] ms ROZDIL -68 ROZDIL -68 
+nova 1 smycka: 213 snimku, nejdelsi mezery [66, 66, 66, 66, 66, 57] ms ROZDIL -57 ROZDIL -57 
+nova 1 smycka: 214 snimku, nejdelsi mezery [66, 54, 53, 49, 49, 49] ms ROZDIL -63 ROZDIL -54 
+nova 1 smycka: 213 snimku, nejdelsi mezery [66, 66, 66, 51, 49, 49] ms ROZDIL -94 ROZDIL -60 
+nova 1 smycka: 213 snimku, nejdelsi mezery [66, 66, 66, 57, 55, 51] ms ROZDIL -54 ROZDIL -54 
